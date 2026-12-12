@@ -792,7 +792,12 @@ export class PlayerSwitcher {
   private readonly stream: AudioStream
   private readonly candidates: readonly StreamPlayer[]
   private readonly appName: string
-  private readonly onChange: PlayerSwitcherOptions['onChange']
+  /**
+  Called when sound moves to another player (`name`), or stops for good
+  (`undefined`), with a line to show. Set it here to listen after
+  `openStream` has started the first player.
+  */
+  onChange: PlayerSwitcherOptions['onChange']
   private readonly launch: LaunchPlayer
   private readonly available: (player: StreamPlayer) => boolean
   private readonly clock: Clock
@@ -807,8 +812,14 @@ export class PlayerSwitcher {
   */
   private stuckChild: PlayerProcess | undefined
   private switching = false
+  /**
+  The player playing out what it holds after the stream closed, until it
+  exits.
+  */
+  private finishing: PlayerProcess | undefined
   private readonly killOnExit = () => {
     this.child?.kill()
+    this.finishing?.kill()
   }
 
   constructor(options: PlayerSwitcherOptions) {
@@ -832,10 +843,21 @@ export class PlayerSwitcher {
     const previousClose = this.stream.onClose
     this.stream.onClose = () => {
       previousClose?.()
-      process.off('exit', this.killOnExit)
       // The stream has asked the player to finish what it holds; it stops
-      // on its own.
+      // on its own. Until it does, the app quitting still stops it, so a
+      // player that ignores the end of its input can't outlive the app.
+      const finishing = this.child
       this.child = undefined
+      if (finishing === undefined) {
+        process.off('exit', this.killOnExit)
+        return
+      }
+
+      this.finishing = finishing
+      finishing.once('exit', () => {
+        this.finishing = undefined
+        process.off('exit', this.killOnExit)
+      })
     }
 
     process.once('exit', this.killOnExit)
@@ -880,7 +902,7 @@ export class PlayerSwitcher {
 
     if (stream.isClosed) {
       result.kill()
-      return `${this.appName} closed`
+      return `${player.name}: ${this.appName} closed before it started`
     }
 
     this.current = player

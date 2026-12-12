@@ -684,6 +684,94 @@ test('a switcher can drive a stream made by hand', async (t) => {
   stream.close()
 })
 
+test('a player that starts as the stream closes is named in the reason', async (t) => {
+  const stream = new AudioStream({
+    name: 'none',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+  })
+  const child = fakeProcess()
+  const switcher = new PlayerSwitcher({
+    stream,
+    candidates: [player('aplay')],
+    appName: 'tTest',
+    async launch(_candidate, { attach }) {
+      attach(fakeSink().sink)
+      stream.close()
+      return child
+    },
+    available: () => true,
+  })
+  t.is(
+    await switcher.start(player('aplay')),
+    'aplay: tTest closed before it started'
+  )
+  t.deepEqual(child.signals, [undefined])
+})
+
+test('a listener for player changes can be set after opening', async (t) => {
+  const launcher = fakeLauncher(() => true)
+  const { stream, switcher } = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    limiter: false,
+    players: [player('pacat')],
+    launch: launcher.launch,
+    available: () => true,
+  })
+  const changes: Array<[string | undefined, string]> = []
+  switcher!.onChange = (name, message) => {
+    changes.push([name, message])
+  }
+
+  launcher.processes.get('pacat')!.emit('exit', 1, null)
+  await settle()
+  t.deepEqual(changes, [
+    ['pacat', 'pacat stopped (exit code 1) and started again'],
+  ])
+  stream!.close()
+})
+
+test.serial(
+  'a player still finishing when the app quits is stopped',
+  async (t) => {
+    const before = new Set(process.listeners('exit'))
+    const { stream, launcher } = await switching(() => true)
+    const added = process
+      .listeners('exit')
+      .filter((listener) => !before.has(listener))
+    t.is(added.length, 1)
+    const child = launcher.processes.get('pacat')!
+    stream!.close()
+    // The player is still playing out what it holds when the app quits.
+    t.true(process.listeners('exit').includes(added[0]!))
+    added[0]!(0)
+    t.deepEqual(child.signals, [undefined])
+    t.false(process.listeners('exit').includes(added[0]!))
+  }
+)
+
+test.serial(
+  'a player that finished on its own is not stopped when the app quits',
+  async (t) => {
+    const before = new Set(process.listeners('exit'))
+    const { stream, launcher } = await switching(() => true)
+    const added = process
+      .listeners('exit')
+      .find((listener) => !before.has(listener))
+    const child = launcher.processes.get('pacat')!
+    stream!.close()
+    child.emit('exit', 0, null)
+    t.false(process.listeners('exit').includes(added!))
+    t.deepEqual(child.signals, [])
+  }
+)
+
 test('the reason given is the last line that names a failure', (t) => {
   t.is(
     failureReason(
