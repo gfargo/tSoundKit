@@ -1,12 +1,32 @@
-# tSoundKit
+# tSoundKit 🎛️
 
-The pieces that [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums) and [tBand](https://github.com/gfargo/tBand) share. Each app used to carry its own copy of these files, and the copies drifted apart. A fix here now reaches all three.
+[![npm](https://img.shields.io/npm/v/@gfargo/tsoundkit)](https://www.npmjs.com/package/@gfargo/tsoundkit)
+[![CI](https://github.com/gfargo/tSoundKit/actions/workflows/ci.yml/badge.svg)](https://github.com/gfargo/tSoundKit/actions/workflows/ci.yml)
+[![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums) and [tBand](https://github.com/gfargo/tBand), three instruments that play live sound in a terminal.
+
+Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
+
+- **Clean output:** a look-ahead limiter that turns peaks down before they clip, and dithered 16-bit PCM
+- **Players on every platform:** PulseAudio, ALSA, SoX, ffplay, afplay and others, tried in a sensible order or picked with `--player`
+- **Sound that keeps playing:** a stream that stays in step with the player, and moves to another player without a gap if one quits or stalls
+- **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
+- **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
+- **Sound design helpers:** filters, seeded noise, normalize, drive, bit crush, fades and silence trimming
+- **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
+- **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
+
+## Install
+
+tSoundKit needs Node.js 22 or newer.
 
 ```sh
 npm install @gfargo/tsoundkit
 ```
 
-Every part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink` and `@gfargo/tsoundkit/keys`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink` and `@gfargo/tsoundkit/keys`.
 
 | Import                          | What it does                                                                                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -20,12 +40,12 @@ Every part is its own entry point, so an app loads only what it imports. `ink` a
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                    |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                             |
 
-## Streaming
+## Streaming sound to a player
 
 Give `openStream` anything that renders interleaved float audio, and it plays through the first sound player that starts:
 
 ```ts
-import { openStream, installHint } from '@gfargo/tsoundkit/stream'
+import { installHint, openStream } from '@gfargo/tsoundkit/stream'
 
 let frame = 0
 const renderer = {
@@ -53,13 +73,38 @@ if (stream === undefined) {
 }
 ```
 
-The stream keeps a few milliseconds rendered ahead of its clock, and the clock follows what the player reports it has played, so sounds never pile up in the pipe and drift late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
+The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 
-Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. Closing the stream fades the last few milliseconds to silence and lets the player finish, so quitting doesn't click.
+Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
 
 If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
 
-## Example
+The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`.
+
+## Held keys in a terminal
+
+Most terminals send a key's character when it's pressed, then a stream of repeats, and nothing when it's let go. Terminals with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2, foot and others) can report the release. `KeyTracker` uses real releases when they arrive and estimates them from the auto-repeat timing when they don't:
+
+```tsx
+import { useInput } from 'ink'
+import { KeyTracker } from '@gfargo/tsoundkit/key-tracker'
+
+const tracker = new KeyTracker({
+  onDown: (key) => startNote(key),
+  onUp: (key) => stopNote(key),
+})
+
+useInput((input, key) => {
+  // key.eventType is set only when the kitty protocol is on.
+  tracker.handle(input.toLowerCase(), key.eventType)
+})
+```
+
+Turn the protocol on in Ink's `render` options with `kittyKeyboard: { mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes'] }`. Letters report releases only when every key is sent as an escape code.
+
+`tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
+
+## Starting without a terminal
 
 ```ts
 import { launchProblem } from '@gfargo/tsoundkit/launch'

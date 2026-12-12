@@ -1,9 +1,10 @@
 {
   "name": "@gfargo/tsoundkit",
   "version": "0.1.0",
-  "description": "Shared pieces of tPiano, tDrums and tBand: sound players, WAV and DSP helpers, key tracking and terminal handling for Ink apps",
+  "description": "The audio and keyboard toolkit behind tPiano, tDrums and tBand: stream clean sound to any player, limit, dither and resample it, and track held keys in the terminal",
   "license": "MIT",
   "repository": "gfargo/tSoundKit",
+  "homepage": "https://github.com/gfargo/tSoundKit#readme",
   "author": "Griffen Fargo <ghfargo@gmail.com>",
   "type": "module",
   "exports": {
@@ -40,11 +41,20 @@
     "changelog.md"
   ],
   "keywords": [
-    "ink",
-    "terminal",
     "audio",
-    "wav",
-    "tui"
+    "cli",
+    "dsp",
+    "ink",
+    "keyboard",
+    "kitty-keyboard-protocol",
+    "limiter",
+    "music",
+    "pcm",
+    "resampler",
+    "sound",
+    "terminal",
+    "tui",
+    "wav"
   ],
   "devDependencies": {
     "@types/node": "^22",
