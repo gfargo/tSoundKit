@@ -11,8 +11,8 @@ Every part is its own entry point, so an app loads only what it imports. `ink` a
 | Import                          | What it does                                                                                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing |
-| `@gfargo/tsoundkit/wav`         | Read and write 16-bit WAV files, and resample                                                                                                   |
-| `@gfargo/tsoundkit/dsp`         | Filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                                                                  |
+| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                 |
+| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                         |
 | `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't  |
 | `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                               |
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                        |
