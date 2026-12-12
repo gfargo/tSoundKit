@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/gfargo/tSoundKit/compare/v0.1.0...v0.1.1) (2026-12-12)
+
+
+### 📝 Documentation
+
+* rework the readme with badges, features and examples ([f7cfffc](https://github.com/gfargo/tSoundKit/commit/f7cfffc76ad05bb721d28309d1f13766ca168c17))
+* rework the readme with badges, features and examples ([be40b5f](https://github.com/gfargo/tSoundKit/commit/be40b5f829ce6198e38a4a3292fede2f0f5b6cff))
+
 ## 0.1.0 (2026-12-12)
 
 
