@@ -136,3 +136,40 @@ test('the limiter recovers after a peak', (t) => {
 
   t.true(tail > 0.29)
 })
+
+test('the limiter turns a loud bass note down without buzz', (t) => {
+  // A low piano note well over the ceiling. Were the gain to rise between
+  // its peaks, it would ripple at twice the note's pitch: distortion.
+  const sampleRate = 44_100
+  const frequency = 27.5
+  const limiter = new Limiter({ sampleRate })
+  const input = stereo(sineWave(frequency, 2, sampleRate, 1.4))
+  // 10 ms blocks of stereo frames.
+  for (let at = 0; at < input.length; at += 882) {
+    limiter.process(input.subarray(at, at + 882))
+  }
+
+  // Fit the note to the last second; what's left over is distortion.
+  const start = sampleRate
+  let sine = 0
+  let cosine = 0
+  for (let index = start; index < 2 * sampleRate; index++) {
+    const phase = (2 * Math.PI * frequency * index) / sampleRate
+    sine += input[index * 2]! * Math.sin(phase)
+    cosine += input[index * 2]! * Math.cos(phase)
+  }
+
+  sine *= 2 / sampleRate
+  cosine *= 2 / sampleRate
+  let residual = 0
+  let signal = 0
+  for (let index = start; index < 2 * sampleRate; index++) {
+    const phase = (2 * Math.PI * frequency * index) / sampleRate
+    const fit = sine * Math.sin(phase) + cosine * Math.cos(phase)
+    residual += (input[index * 2]! - fit) ** 2
+    signal += fit ** 2
+  }
+
+  const distortion = 10 * Math.log10(residual / signal)
+  t.true(distortion < -80, `distortion ${distortion.toFixed(1)} dB`)
+})
