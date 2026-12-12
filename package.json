@@ -18,6 +18,7 @@
     "./players": "./dist/players.js",
     "./settings": "./dist/settings.js",
     "./stream": "./dist/stream.js",
+    "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
