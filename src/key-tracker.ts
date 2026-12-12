@@ -36,7 +36,24 @@ export type KeyTrackerOptions = {
   Characters closer together than this are auto-repeat, not a new strike.
   */
   repeatGapMs?: number
+  /**
+  In terminals that report key releases, a second press of a key that still
+  looks held counts as a fresh strike only after this long; sooner, it is the
+  terminal sending auto-repeat as presses.
+  */
+  lostReleaseMs?: number
 }
+
+/**
+How far the gap before a key's first auto-repeat may stray from the delay
+seen before.
+*/
+const INITIAL_DELAY_SLACK_MS = 40
+
+/**
+The longest a key counts as held after an auto-repeat character.
+*/
+const MAX_REPEAT_HOLD_MS = 250
 
 const defaultTimers: TrackerTimers = {
   set: (callback, ms) => setTimeout(callback, ms),
@@ -49,7 +66,29 @@ export class KeyTracker {
   private readonly held = new Set<string>()
   private readonly timers = new Map<string, unknown>()
   private readonly lastSeen = new Map<string, number>()
+  /**
+  Characters seen for each key since it was last struck.
+  */
+  private readonly followUps = new Map<string, number>()
+  /**
+  The gap before a key's latest re-strike, which may turn out to have been
+  the OS's delay before auto-repeat.
+  */
+  private readonly maybeDelay = new Map<string, number>()
   private readonly options: Required<KeyTrackerOptions>
+  /**
+  Whether the terminal has sent a release or a repeat yet. Some terminals
+  speak the protocol but send every key as a press, held keys included.
+  */
+  private reportsEventTypes = false
+  /**
+  The OS's delay before auto-repeat starts, once seen.
+  */
+  private initialDelay: number | undefined
+  /**
+  The gap between auto-repeat characters, once seen.
+  */
+  private repeatInterval: number | undefined
 
   mode: InputMode = 'unknown'
 
@@ -59,7 +98,9 @@ export class KeyTracker {
       timers: defaultTimers,
       firstHoldMs: 550,
       repeatHoldMs: 120,
-      repeatGapMs: 80,
+      // Auto-repeat comes every 90 ms on macOS by default, 30 to 40 on Linux.
+      repeatGapMs: 140,
+      lostReleaseMs: 1000,
       ...options,
     }
   }
@@ -73,11 +114,17 @@ export class KeyTracker {
    when the kitty keyboard protocol is active.
    */
   handle(key: string, type: KeyEventType | undefined): void {
-    if (type === undefined) {
-      if (this.mode === 'unknown') {
+    if (type === 'release' || type === 'repeat') {
+      this.reportsEventTypes = true
+    }
+
+    if (type === undefined || !this.reportsEventTypes) {
+      if (type === undefined && this.mode === 'unknown') {
         this.mode = 'estimated'
       }
 
+      // Until the terminal shows that it reports releases, presses are
+      // treated like plain characters: a held key arrives as a run of them.
       this.handleEstimated(key)
       return
     }
@@ -88,15 +135,20 @@ export class KeyTracker {
       this.mode = 'native'
     }
 
+    const time = this.options.now()
+    const gap = time - (this.lastSeen.get(key) ?? -Infinity)
+    this.lastSeen.set(key, time)
     if (type === 'release') {
       this.up(key)
     } else if (type === 'press') {
-      // A press for a key that still looks held means its release got lost
-      // (focus moved, the program was suspended): strike it again.
-      if (this.held.has(key)) {
-        this.up(key)
+      if (this.held.has(key) && gap < this.options.lostReleaseMs) {
+        // Auto-repeat sent as presses: the key is still down.
+        return
       }
 
+      // A press for a key that still looks held, long after its last event,
+      // means its release was lost (focus moved, say): strike it again.
+      this.up(key)
       this.down(key)
     } else if (!this.held.has(key)) {
       this.down(key)
@@ -132,15 +184,41 @@ export class KeyTracker {
     const time = now()
     const gap = time - (this.lastSeen.get(key) ?? -Infinity)
     this.lastSeen.set(key, time)
+    const held = this.held.has(key)
+    const followUps = this.followUps.get(key) ?? 0
+    const isFastRepeat = held && gap < repeatGapMs
+    // The first character after a strike comes after the OS's longer delay.
+    const isFirstRepeat =
+      held &&
+      followUps === 0 &&
+      this.initialDelay !== undefined &&
+      Math.abs(gap - this.initialDelay) <= INITIAL_DELAY_SLACK_MS
+    const isAutoRepeat = isFastRepeat || isFirstRepeat
 
-    const isAutoRepeat = this.held.has(key) && gap < repeatGapMs
-    if (!isAutoRepeat) {
+    if (isFastRepeat) {
+      this.repeatInterval = gap
+      const delay = this.maybeDelay.get(key)
+      if (followUps === 0 && delay !== undefined) {
+        // Fast repeats straight after a re-strike: that re-strike was really
+        // the first auto-repeat, so its gap is the OS's delay.
+        this.initialDelay = delay
+      }
+    }
+
+    this.maybeDelay.delete(key)
+    if (isAutoRepeat) {
+      this.followUps.set(key, followUps + 1)
+    } else {
       // A fresh strike, even if the key still looked held: play it again.
-      if (this.held.has(key)) {
+      if (held) {
         this.up(key)
+        if (gap < firstHoldMs) {
+          this.maybeDelay.set(key, gap)
+        }
       }
 
       this.down(key)
+      this.followUps.set(key, 0)
     }
 
     const existing = this.timers.get(key)
@@ -148,15 +226,21 @@ export class KeyTracker {
       timers.clear(existing)
     }
 
+    const hold = isAutoRepeat
+      ? Math.min(
+          MAX_REPEAT_HOLD_MS,
+          Math.max(repeatHoldMs, (this.repeatInterval ?? 0) * 1.6)
+        )
+      : Math.max(
+          firstHoldMs,
+          (this.initialDelay ?? 0) + INITIAL_DELAY_SLACK_MS * 2
+        )
     this.timers.set(
       key,
-      timers.set(
-        () => {
-          this.timers.delete(key)
-          this.up(key)
-        },
-        isAutoRepeat ? repeatHoldMs : firstHoldMs
-      )
+      timers.set(() => {
+        this.timers.delete(key)
+        this.up(key)
+      }, hold)
     )
   }
 
