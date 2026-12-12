@@ -1,9 +1,9 @@
 {
-  "name": "@gfargo/tkit",
+  "name": "@gfargo/tsoundkit",
   "version": "0.0.0",
   "description": "Shared pieces of tPiano, tDrums and tBand: sound players, WAV and DSP helpers, key tracking and terminal handling for Ink apps",
   "license": "MIT",
-  "repository": "gfargo/tkit",
+  "repository": "gfargo/tSoundKit",
   "author": "Griffen Fargo <ghfargo@gmail.com>",
   "type": "module",
   "exports": {

@@ -156,7 +156,9 @@ test('pacat names the app in the volume controls', (t) => {
   t.is(pacat?.name, 'pacat')
   t.true(pacat?.args(44_100, 2).includes('--client-name=tBand'))
   t.true(
-    streamPlayers('linux')[0]?.args(44_100, 2).includes('--client-name=tkit')
+    streamPlayers('linux')[0]
+      ?.args(44_100, 2)
+      .includes('--client-name=tSoundKit')
   )
 })
 

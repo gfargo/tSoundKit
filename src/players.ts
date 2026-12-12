@@ -87,7 +87,7 @@ how PulseAudio and PipeWire list the app in their volume controls.
 */
 export const streamPlayers = (
   platform: NodeJS.Platform = process.platform,
-  clientName = 'tkit'
+  clientName = 'tSoundKit'
 ): StreamPlayer[] => {
   const sox: StreamPlayer = {
     name: 'sox',

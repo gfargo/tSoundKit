@@ -5,7 +5,7 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "@gfargo/tkit",
+      "package-name": "@gfargo/tsoundkit",
       "include-component-in-tag": false,
       "changelog-sections": [
         {
