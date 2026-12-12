@@ -1,0 +1,696 @@
+import { EventEmitter } from 'node:events'
+import process from 'node:process'
+import test from 'ava'
+import type { StreamPlayer } from '../players.js'
+import {
+  AudioStream,
+  failureReason,
+  installHint,
+  launchStreamPlayer,
+  openStream,
+  PLAY_HEADROOM,
+  PlayerSwitcher,
+  READ_HEADROOM,
+  STARTUP_SECONDS,
+  STUCK_SECONDS,
+  type AudioStreamOptions,
+  type LaunchPlayer,
+  type Renderer,
+  type Sink,
+  type Timers,
+} from '../stream.js'
+
+const RATE = 1000
+const LEAD = 0.04
+
+/**
+A renderer that plays a full-scale frame wherever a note was started.
+*/
+class FakeRenderer implements Renderer {
+  frame = 0
+  private readonly starts: number[] = []
+
+  noteNow(): void {
+    this.starts.push(this.frame)
+  }
+
+  render(frames: number): Float32Array {
+    const out = new Float32Array(frames * 2)
+    for (const start of this.starts) {
+      const index = start - this.frame
+      if (index < 0 || index >= frames) {
+        continue
+      }
+
+      out[index * 2] = 0.5
+      out[index * 2 + 1] = 0.5
+    }
+
+    this.frame += frames
+    return out
+  }
+}
+
+/**
+A renderer that plays a steady full-scale tone.
+*/
+class ToneRenderer implements Renderer {
+  frame = 0
+
+  render(frames: number): Float32Array {
+    const out = new Float32Array(frames * 2)
+    for (let index = 0; index < frames; index++) {
+      const value = Math.sin((2 * Math.PI * 100 * (this.frame + index)) / RATE)
+      out[index * 2] = value
+      out[index * 2 + 1] = value
+    }
+
+    this.frame += frames
+    return out
+  }
+}
+
+const manualTimers: Timers = {
+  set: () => undefined,
+  clear() {
+    // Nothing to clear.
+  },
+  repeat: (callback) => callback,
+  clearRepeat() {
+    // Nothing to clear.
+  },
+}
+
+type FakeSink = {
+  sink: Sink
+  chunks: Uint8Array[]
+  frames: () => number
+  take: (value: boolean) => void
+  drain: () => void
+  readonly closed: boolean
+  readonly finished: boolean
+}
+
+const fakeSink = (): FakeSink => {
+  const chunks: Uint8Array[] = []
+  let taking = true
+  let closed = false
+  let finished = false
+  let drain: (() => void) | undefined
+  return {
+    sink: {
+      write(chunk) {
+        chunks.push(chunk)
+        return taking
+      },
+      onDrain(callback) {
+        drain = callback
+      },
+      close() {
+        closed = true
+      },
+      finish() {
+        finished = true
+      },
+    },
+    chunks,
+    frames: () => chunks.reduce((sum, chunk) => sum + chunk.length, 0) / 4,
+    take(value) {
+      taking = value
+    },
+    drain() {
+      taking = true
+      drain?.()
+    },
+    get closed() {
+      return closed
+    },
+    get finished() {
+      return finished
+    },
+  }
+}
+
+const samples = (chunks: Uint8Array[]): number[] => {
+  const values: number[] = []
+  for (const chunk of chunks) {
+    const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.length)
+    for (let index = 0; index < chunk.length; index += 2) {
+      values.push(view.getInt16(index, true))
+    }
+  }
+
+  return values
+}
+
+const setUp = (
+  options: Partial<AudioStreamOptions> & { startFrame?: number } = {}
+) => {
+  let time = 0
+  const out = fakeSink()
+  const renderer = new FakeRenderer()
+  renderer.frame = options.startFrame ?? 0
+  const stream = new AudioStream({
+    name: 'test',
+    sink: out.sink,
+    renderer,
+    clock: () => time,
+    timers: manualTimers,
+    sampleRate: RATE,
+    lead: LEAD,
+    sinkLatency: 0,
+    limiter: false,
+    ...options,
+  })
+  let stuck = 0
+  stream.onStuck = () => {
+    stuck++
+  }
+
+  return {
+    stream,
+    renderer,
+    out,
+    stuck: () => stuck,
+    /**
+    Let time pass, pumping every 5 ms.
+    */
+    advance(seconds: number, each?: () => void) {
+      const end = time + seconds
+      while (time < end - 1e-9) {
+        each?.()
+        time = Math.min(end, time + 0.005)
+        stream.pump()
+      }
+    },
+    /**
+    Let time pass with no pump, as between two timer ticks.
+    */
+    pass(seconds: number) {
+      time += seconds
+    },
+    firstNote(): number | undefined {
+      const index = samples(out.chunks).findIndex((value) => value !== 0)
+      return index === -1 ? undefined : Math.floor(index / 2)
+    },
+  }
+}
+
+test('keeps the lead rendered ahead of the clock', (t) => {
+  const { renderer, advance } = setUp()
+  t.is(renderer.frame, LEAD * RATE)
+  advance(1)
+  t.is(renderer.frame, (1 + LEAD) * RATE)
+})
+
+test('a player that starts reading late does not leave every sound late', (t) => {
+  const { stream, renderer, out, advance, firstNote } = setUp()
+  // A second of audio goes out, but the player has only read a fifth of it.
+  advance(1)
+  stream.syncToPlayer({ readSeconds: 0.2 })
+  const written = out.frames()
+  advance(0.5)
+  t.is(out.frames(), written)
+  advance(0.5)
+  stream.syncToPlayer({ readSeconds: 1.2 })
+  renderer.noteNow()
+  advance(0.2)
+  const ahead = firstNote()! / RATE - 1.2
+  t.true(ahead >= 0, `${ahead}`)
+  t.true(ahead <= READ_HEADROOM + LEAD + 0.006, `${ahead}`)
+})
+
+test('small differences from the player leave the clock alone', (t) => {
+  const { stream, out, advance } = setUp()
+  advance(1)
+  const inStep = out.frames() / RATE - LEAD - READ_HEADROOM
+  stream.syncToPlayer({ readSeconds: inStep - 0.04 })
+  stream.syncToPlayer({ readSeconds: inStep + 0.01 })
+  const before = stream.heardFrame()
+  stream.syncToPlayer({ readSeconds: inStep + 0.05 })
+  t.true(Math.abs(stream.heardFrame() - before - 0.05 * RATE) <= 1)
+  stream.syncToPlayer({ readSeconds: inStep - 0.2 })
+  t.true(Math.abs(stream.heardFrame() - before + 0.2 * RATE) <= 1)
+})
+
+test('a player that reports what it is playing gets headroom past it', (t) => {
+  const { stream, out, advance } = setUp()
+  advance(1)
+  stream.syncToPlayer({ playingSeconds: 0.5 })
+  t.true(Math.abs(stream.heardFrame() - (0.5 + PLAY_HEADROOM) * RATE) <= 1)
+  const written = out.frames()
+  advance(0.3)
+  t.is(out.frames(), written)
+  advance(0.2)
+  t.true(out.frames() > written)
+})
+
+test('a player that reports its queue is kept just that far behind', (t) => {
+  const { stream, renderer, advance } = setUp()
+  advance(1)
+  stream.syncToPlayer({ queuedBytes: 0 })
+  t.true(Math.abs(stream.heardFrame() - renderer.frame) <= 1)
+  stream.syncToPlayer({ queuedBytes: RATE * 4 * 0.5 })
+  t.true(Math.abs(stream.heardFrame() - (renderer.frame - 0.5 * RATE)) <= 1)
+})
+
+test('the player counts from where the renderer was when it started', (t) => {
+  const { stream, out, advance } = setUp({ startFrame: 2 * RATE })
+  advance(1)
+  const written = out.frames()
+  stream.syncToPlayer({ readSeconds: 0.2 })
+  advance(0.5)
+  t.is(out.frames(), written)
+  stream.syncToPlayer({ readSeconds: 0.9 })
+  advance(0.1)
+  t.true(out.frames() > written)
+  t.true(out.frames() / RATE <= 0.9 + READ_HEADROOM + LEAD + 0.15)
+})
+
+test('a sound played between pumps lands one lead later', (t) => {
+  const { stream, advance, pass } = setUp()
+  advance(0.5)
+  for (const gap of [0, 0.001, 0.003, 0.0049]) {
+    pass(gap)
+    const now = stream.now()
+    t.is(stream.playFrame(), Math.round((now + LEAD) * RATE))
+    advance(0.005 - gap)
+  }
+
+  // A sound scheduled well ahead keeps its time.
+  t.is(stream.frameAt(stream.now() + 1), Math.round((stream.now() + 1) * RATE))
+})
+
+test('after a long stall the stream skips ahead instead of sending a backlog', (t) => {
+  const { renderer, out, advance, pass } = setUp()
+  advance(0.1)
+  const written = out.frames()
+  pass(5)
+  advance(0.005)
+  t.true(out.frames() - written <= (LEAD + 0.006) * RATE)
+  // The clock moved instead: sounds go on from where they were.
+  t.true(renderer.frame < RATE)
+})
+
+test('a player that never starts reading is reported stuck once', (t) => {
+  const { out, advance, stuck } = setUp()
+  out.take(false)
+  advance(STARTUP_SECONDS - 0.5)
+  t.is(stuck(), 0)
+  advance(2)
+  t.is(stuck(), 1)
+})
+
+test('a player slow to open its sound device is given time', (t) => {
+  const { out, advance, stuck } = setUp()
+  out.take(false)
+  advance(3)
+  out.drain()
+  advance(5)
+  t.is(stuck(), 0)
+})
+
+test('a player that stops taking audio after playing is stuck soon', (t) => {
+  const { out, advance, stuck } = setUp()
+  out.take(false)
+  advance(0.1)
+  out.drain()
+  advance(1)
+  out.take(false)
+  advance(STUCK_SECONDS - 0.2)
+  t.is(stuck(), 0)
+  advance(0.5)
+  t.is(stuck(), 1)
+})
+
+test('a player that still reports progress is not stuck', (t) => {
+  const { stream, out, advance, stuck } = setUp()
+  out.drain()
+  advance(1)
+  out.take(false)
+  let read = 1
+  advance(4, () => {
+    read += 0.005
+    stream.syncToPlayer({ readSeconds: read })
+  })
+  t.is(stuck(), 0)
+})
+
+test('with no player the renderer keeps time', (t) => {
+  const { stream, renderer, out, advance } = setUp()
+  out.take(false)
+  advance(0.1)
+  stream.replacePlayer(undefined, 'none')
+  const before = renderer.frame
+  const writes = out.chunks.length
+  advance(0.5)
+  t.true(renderer.frame >= before + 0.49 * RATE)
+  t.is(out.chunks.length, writes)
+  t.false(stream.hasPlayer)
+})
+
+test('a new player takes over the stream and counts from where it starts', (t) => {
+  const { stream, renderer, out, advance } = setUp()
+  out.take(false)
+  advance(0.1)
+  stream.replacePlayer(undefined, 'none')
+  advance(0.9)
+  const next = fakeSink()
+  const startFrame = renderer.frame
+  stream.replacePlayer(next.sink, 'new')
+  t.is(stream.name, 'new')
+  t.false(stream.usesSink(out.sink))
+  t.true(stream.usesSink(next.sink))
+  // It gets a whole lead to open with.
+  t.is(next.frames(), LEAD * RATE)
+  // The old player's drain moves nothing.
+  out.drain()
+  stream.syncToPlayer({ readSeconds: 0 })
+  advance(0.1)
+  const expected = Math.floor(
+    (startFrame / RATE + READ_HEADROOM + 0.1 + LEAD) * RATE
+  )
+  t.true(Math.abs(renderer.frame - expected) <= 1, `${renderer.frame}`)
+})
+
+test('closing fades the sound to silence and lets the player finish', (t) => {
+  let time = 0
+  const out = fakeSink()
+  const stream = new AudioStream({
+    name: 'test',
+    sink: out.sink,
+    renderer: new ToneRenderer(),
+    clock: () => time,
+    timers: manualTimers,
+    sampleRate: 44_100,
+    sinkLatency: 0,
+    limiter: false,
+  })
+  time = 0.5
+  stream.pump()
+  const before = out.chunks.length
+  stream.close()
+  t.true(stream.isClosed)
+  t.true(out.finished)
+  t.false(out.closed)
+  const fade = samples(out.chunks.slice(before))
+  t.is(fade.length, Math.round(0.012 * 44_100) * 2)
+  t.true(Math.abs(fade.at(-1)!) <= 1)
+  // Each sample is no louder than the tone at full scale times its gain.
+  t.true(fade.every((value) => Math.abs(value) <= 32_767))
+  // Nothing more is written.
+  time = 1
+  stream.pump()
+  t.is(out.chunks.length, before + 1)
+})
+
+test('closing a player that is not reading stops it at once', (t) => {
+  const { stream, out, advance } = setUp()
+  out.take(false)
+  advance(0.1)
+  stream.close()
+  t.true(out.closed)
+  t.false(out.finished)
+})
+
+test('the limiter keeps loud audio under its ceiling', (t) => {
+  let time = 0
+  const out = fakeSink()
+  const renderer: Renderer = {
+    frame: 0,
+    render(frames) {
+      ;(this as { frame: number }).frame += frames
+      return new Float32Array(frames * 2).fill(1.5)
+    },
+  }
+  const stream = new AudioStream({
+    name: 'test',
+    sink: out.sink,
+    renderer,
+    clock: () => time,
+    timers: manualTimers,
+    sampleRate: 44_100,
+    sinkLatency: 0,
+  })
+  time = 0.5
+  stream.pump()
+  const peak = Math.max(...samples(out.chunks).map((value) => Math.abs(value)))
+  t.true(peak <= Math.ceil(0.89 * 32_767) + 1, `${peak}`)
+  t.true(stream.takeReduction() < 0.7)
+  t.true(stream.renderDelay > 0)
+  t.true(stream.latency > LEAD)
+})
+
+const player = (name: string): StreamPlayer => ({
+  name,
+  command: name,
+  args: () => [],
+  latency: 0.05,
+})
+
+const fakeProcess = () => {
+  const signals: Array<string | undefined> = []
+  // eslint-disable-next-line unicorn/prefer-event-target -- a stand-in for a ChildProcess
+  const child = Object.assign(new EventEmitter(), {
+    signals,
+    word: '',
+    lastWord: () => child.word,
+    kill(signal?: NodeJS.Signals) {
+      signals.push(signal)
+      child.emit('exit', null, signal ?? 'SIGTERM')
+      return true
+    },
+  })
+  return child
+}
+
+/**
+A launcher that starts the named players and refuses the rest.
+*/
+const fakeLauncher = (starts: (name: string) => boolean) => {
+  const tried: string[] = []
+  const sinks = new Map<string, FakeSink>()
+  const processes = new Map<string, ReturnType<typeof fakeProcess>>()
+  const launch: LaunchPlayer = async (candidate, { attach }) => {
+    tried.push(candidate.name)
+    const sink = fakeSink()
+    sinks.set(candidate.name, sink)
+    attach(sink.sink)
+    if (!starts(candidate.name)) {
+      sink.sink.close()
+      return `${candidate.name}: no device`
+    }
+
+    const child = fakeProcess()
+    processes.set(candidate.name, child)
+    return child
+  }
+
+  return { launch, tried, sinks, processes }
+}
+
+const settle = async () =>
+  new Promise((resolve) => {
+    setImmediate(resolve)
+  })
+
+const switching = async (starts: (name: string) => boolean) => {
+  let time = 0
+  const launcher = fakeLauncher(starts)
+  const changes: Array<[string | undefined, string]> = []
+  const opened = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => time,
+    timers: manualTimers,
+    limiter: false,
+    players: [player('pacat'), player('sox'), player('ffplay')],
+    launch: launcher.launch,
+    available: () => true,
+    onChange(name, message) {
+      changes.push([name, message])
+    },
+  })
+  return {
+    ...opened,
+    launcher,
+    changes,
+    tick(seconds: number) {
+      time += seconds
+    },
+  }
+}
+
+test('the first player that starts gets the stream', async (t) => {
+  const { stream, problems, launcher } = await switching(
+    (name) => name === 'sox'
+  )
+  t.is(stream?.name, 'sox')
+  t.deepEqual(launcher.tried, ['pacat', 'sox'])
+  t.deepEqual(problems, ['pacat: no device'])
+})
+
+test('when no player starts there is no stream', async (t) => {
+  const { stream, problems } = await switching(() => false)
+  t.is(stream, undefined)
+  t.is(problems.length, 3)
+})
+
+test('when the player quits, the same one is tried again first', async (t) => {
+  const { stream, launcher, changes } = await switching(() => true)
+  launcher.processes.get('pacat')!.word = 'Connection terminated'
+  launcher.processes.get('pacat')!.emit('exit', 1, null)
+  await settle()
+  t.deepEqual(launcher.tried, ['pacat', 'pacat'])
+  t.is(stream?.name, 'pacat')
+  t.deepEqual(changes, [
+    ['pacat', 'pacat stopped (Connection terminated) and started again'],
+  ])
+})
+
+test('a player that stops again soon gives way to the next one', async (t) => {
+  const { stream, launcher, changes, tick } = await switching(() => true)
+  launcher.processes.get('pacat')!.emit('exit', 1, null)
+  await settle()
+  tick(5)
+  launcher.processes.get('pacat')!.emit('exit', 1, null)
+  await settle()
+  t.deepEqual(launcher.tried, ['pacat', 'pacat', 'sox'])
+  t.is(stream?.name, 'sox')
+  t.is(
+    changes.at(-1)?.[1],
+    'pacat stopped (exit code 1), so sound moved to sox'
+  )
+})
+
+test('a player that stops reading is killed and replaced', async (t) => {
+  const { stream, launcher, changes } = await switching(() => true)
+  const stuck = launcher.processes.get('pacat')!
+  stream!.onStuck!()
+  await settle()
+  t.deepEqual(stuck.signals, ['SIGKILL'])
+  t.is(changes[0]?.[1], 'pacat stopped taking audio and started again')
+})
+
+test('a player that keeps stopping is given up on', async (t) => {
+  const { stream, launcher, changes, tick } = await switching(() => true)
+  for (let round = 0; round < 3; round++) {
+    const current = launcher.processes.get(stream!.name)!
+    launcher.processes.delete(stream!.name)
+    current.emit('exit', 1, null)
+    // eslint-disable-next-line no-await-in-loop -- one stop at a time
+    await settle()
+    tick(1)
+  }
+
+  launcher.processes.get(stream!.name)!.emit('exit', 1, null)
+  await settle()
+  t.false(stream!.hasPlayer)
+  t.deepEqual(changes.at(-1), [
+    undefined,
+    'Sound players keep stopping, so sound is off. Restart tTest to try again.',
+  ])
+})
+
+test('when no other player starts, sound stops but time goes on', async (t) => {
+  let ready = true
+  const { stream, launcher, changes } = await switching(() => ready)
+  ready = false
+  launcher.processes.get('pacat')!.emit('exit', 0, null)
+  await settle()
+  t.false(stream!.hasPlayer)
+  t.deepEqual(changes, [
+    [
+      undefined,
+      "pacat stopped (exit code 0) and no other player started, so there's no sound",
+    ],
+  ])
+  t.false(stream!.isClosed)
+})
+
+test('closing the stream starts no other player', async (t) => {
+  const { stream, launcher } = await switching(() => true)
+  const child = launcher.processes.get('pacat')!
+  stream!.close()
+  child.emit('exit', 0, null)
+  await settle()
+  t.deepEqual(launcher.tried, ['pacat'])
+  t.true(launcher.sinks.get('pacat')!.finished)
+})
+
+test('a switcher can drive a stream made by hand', async (t) => {
+  const launcher = fakeLauncher(() => true)
+  const stream = new AudioStream({
+    name: 'none',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+  })
+  const switcher = new PlayerSwitcher({
+    stream,
+    candidates: [player('aplay')],
+    appName: 'tTest',
+    launch: launcher.launch,
+    available: () => true,
+  })
+  t.is(await switcher.start(player('aplay')), undefined)
+  t.is(switcher.player?.name, 'aplay')
+  t.true(stream.hasPlayer)
+  stream.close()
+})
+
+test('the reason given is the last line that names a failure', (t) => {
+  t.is(
+    failureReason(
+      'ALSA lib confmisc.c:767:(parse_card) cannot find card 0\nALSA lib pcm.c:2664: Unknown PCM default\naplay: main:850: audio open error: No such file or directory\n',
+      1
+    ),
+    'aplay: main:850: audio open error: No such file or directory'
+  )
+  t.is(failureReason('some noise\nlast line\n', 1), 'last line')
+  t.is(failureReason('', 3), 'quit with code 3')
+})
+
+test('a real player that quits at once is reported, and one that runs is used', async (t) => {
+  const node = (script: string): StreamPlayer => ({
+    name: 'node',
+    command: process.execPath,
+    args: () => ['-e', script],
+    latency: 0.05,
+  })
+  const callbacks = {
+    sampleRate: RATE,
+    channels: 2,
+    attach() {
+      // Nothing to stream.
+    },
+    onProgress() {
+      // No progress.
+    },
+  }
+  const failed = await launchStreamPlayer(
+    node(
+      'console.error("play FAIL: no default audio device"); process.exit(2)'
+    ),
+    callbacks,
+    { settleMs: 2000 }
+  )
+  t.is(failed, 'node: play FAIL: no default audio device')
+  const running = await launchStreamPlayer(
+    node('process.stdin.resume(); console.error("warming up")'),
+    callbacks,
+    { settleMs: 300 }
+  )
+  t.is(typeof running, 'object')
+  const child = running as Exclude<typeof running, string>
+  t.is(child.lastWord?.(), 'warming up')
+  child.kill()
+})
+
+test('the install hint names what to install on each platform', (t) => {
+  t.regex(installHint('tTest', 'darwin'), /brew install sox/v)
+  t.regex(installHint('tTest', 'linux'), /pacat/v)
+  t.regex(installHint('tTest', 'win32'), /PATH/v)
+})
