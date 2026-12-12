@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/gfargo/tSoundKit/compare/v0.3.0...v0.3.1) (2026-12-12)
+
+
+### 🐞 Bug Fixes
+
+* stop a finishing player when the app quits, and name the player in every start failure ([3255987](https://github.com/gfargo/tSoundKit/commit/3255987976d96496827622bd2069cb46d51ee2d9))
+* stop a finishing player when the app quits, and name the player in every start failure ([ec47dbb](https://github.com/gfargo/tSoundKit/commit/ec47dbb487bbbeb929448cec10289e790ca5e6fd))
+
 ## [0.3.0](https://github.com/gfargo/tSoundKit/compare/v0.2.1...v0.3.0) (2026-12-12)
 
 
