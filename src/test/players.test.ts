@@ -159,3 +159,16 @@ test('pacat names the app in the volume controls', (t) => {
     streamPlayers('linux')[0]?.args(44_100, 2).includes('--client-name=tkit')
   )
 })
+
+test('SoX keeps a bigger buffer on macOS, where it also feeds the device', (t) => {
+  const bufferOf = (platform: NodeJS.Platform) => {
+    const playerArguments =
+      streamPlayers(platform)
+        .find((player) => player.name === 'sox')
+        ?.args(44_100, 2) ?? []
+    return playerArguments[playerArguments.indexOf('--buffer') + 1]
+  }
+
+  t.is(bufferOf('darwin'), '2048')
+  t.is(bufferOf('linux'), '512')
+})
