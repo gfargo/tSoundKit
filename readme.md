@@ -26,7 +26,7 @@ tSoundKit needs Node.js 22 or newer.
 npm install @gfargo/tsoundkit
 ```
 
-Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink` and `@gfargo/tsoundkit/keys`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
 | Import                          | What it does                                                                                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,6 +39,12 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                        |
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                    |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                             |
+| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes              |
+| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                            |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, and a file writer that never overwrites                                              |
+| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                             |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                         |
+| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                    |
 
 ## Streaming sound to a player
 
@@ -128,6 +134,106 @@ const last = history.takeBack({
 ```
 
 Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does.
+
+## Keys the apps share
+
+`SHARED_KEYS` puts the actions all three apps have on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+
+```ts
+import {
+  actionFor,
+  helpRows,
+  keyClashes,
+  keyMap,
+} from '@gfargo/tsoundkit/keymap'
+
+// tPiano's Space is the sustain pedal, so its loop plays and stops on Tab.
+const keys = keyMap({ playStop: { keys: [{ name: 'tab' }] }, clear: undefined })
+
+useInput((input, key) => {
+  switch (actionFor(keys, input, key)) {
+    case 'tapTempo': {
+      // ...
+    }
+  }
+})
+
+helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the loop, overdub' }, ...]
+keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
+```
+
+## Saving MIDI files
+
+`encodeMidi` writes one or more tracks as a Standard MIDI File: one track gives a type 0 file, more give type 1 with a tempo track. With `end`, a loop keeps its full length even when its last bar is silent, and notes that run past it are cut short. A note that ends where the next one starts stays separate.
+
+```ts
+import { DRUM_CHANNEL, encodeMidi, writeNewFile } from '@gfargo/tsoundkit/midi'
+
+const bytes = encodeMidi(
+  [
+    {
+      name: 'Drums',
+      channel: DRUM_CHANNEL,
+      notes: [{ tick: 0, note: 36, velocity: 110, duration: 12 }],
+    },
+  ],
+  { tempo: 96, name: 'tDrums', end: 16 * 24 }
+)
+writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then pattern-a-2.mid, ...
+```
+
+## Settings
+
+Each app keeps a `settings.json` in its config folder: `$XDG_CONFIG_HOME/app` where that is set, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. Flags still win:
+
+```ts
+import {
+  loadSettings,
+  mergeOptions,
+  settingsPath,
+  SHARED_SETTINGS,
+  updateSettings,
+} from '@gfargo/tsoundkit/settings'
+
+const file = settingsPath('tdrums')
+const { values, problems } = loadSettings(file, {
+  ...SHARED_SETTINGS,
+  tempo: 'number',
+})
+const options = mergeOptions(
+  { output: 'auto', latency: 0, tempo: 100 },
+  values,
+  typedFlags
+)
+
+updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
+```
+
+`SHARED_SETTINGS` names the ones every app reads: `output`, `stream`, `player` and `latency` (in seconds).
+
+## Measuring the output latency
+
+Play a click, have the player tap along, and `measureLatency` gives the typical gap between each click and its tap. That gap is how late the output plays, and saved as the `latency` setting it lines recorded notes up with what was heard. Stray taps are left out, and taps too uneven to trust give a problem to show instead of a number.
+
+```ts
+import { calibrationClicks, measureLatency } from '@gfargo/tsoundkit/calibrate'
+
+const { all, counted } = calibrationClicks(output.now() + 0.5, { tempo: 90 })
+// Schedule a click at each time in `all`, and record output.now() at each tap.
+const result = measureLatency(counted, taps)
+if (result.ok) {
+  updateSettings(file, { latency: result.latency })
+}
+```
+
+## Tapping the tempo
+
+```ts
+import { TapTempo } from '@gfargo/tsoundkit/tempo'
+
+const taps = new TapTempo({ min: 40, max: 240 })
+const bpm = taps.tap(output.now()) // undefined after the first tap, then the tempo
+```
 
 ## Starting without a terminal
 
