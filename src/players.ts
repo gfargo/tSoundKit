@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -72,6 +73,38 @@ export const ffplayProgress = (line: string): PlayerProgress | undefined => {
 }
 
 /**
+The arguments that give ffplay's raw-audio input its channel count, from
+what its help for that input lists: `-ch_layout` from FFmpeg 5.1 on (and the
+only way from 7.0), `-channels` before that, as in Ubuntu 22.04's 4.4.
+*/
+export const ffplayChannelArguments = (
+  help: string,
+  channels: number
+): string[] => {
+  const options = new Set(
+    help.split('\n').map((line) => line.trim().split(/\s/v, 1)[0])
+  )
+  return options.has('-channels') && !options.has('-ch_layout')
+    ? ['-channels', String(channels)]
+    : ['-ch_layout', channels === 1 ? 'mono' : 'stereo']
+}
+
+let ffplayHelp: string | undefined
+/**
+The help ffplay gives for its raw-audio input, asked for once, when ffplay is
+first started. Empty when it can't be read.
+*/
+const readFfplayHelp = (): string => {
+  ffplayHelp ??=
+    spawnSync('ffplay', ['-hide_banner', '-h', 'demuxer=s16le'], {
+      encoding: 'utf8',
+      timeout: 3000,
+      windowsHide: true,
+    }).stdout ?? ''
+  return ffplayHelp
+}
+
+/**
 A command that plays one sound file and exits. The fallback when no stream
 player is installed: each hit starts its own process, so timing is looser.
 */
@@ -141,8 +174,7 @@ export const streamPlayers = (
       's16le',
       '-sample_rate',
       String(rate),
-      '-ch_layout',
-      channels === 1 ? 'mono' : 'stereo',
+      ...ffplayChannelArguments(readFfplayHelp(), channels),
       '-i',
       '-',
     ],

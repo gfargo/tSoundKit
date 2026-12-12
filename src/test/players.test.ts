@@ -1,6 +1,7 @@
 import test from 'ava'
 import {
   commandProblem,
+  ffplayChannelArguments,
   ffplayProgress,
   filePlayers,
   installHint,
@@ -63,6 +64,25 @@ test('reads the progress SoX and ffplay print', (t) => {
   t.true(sox?.args(44_100, 2).includes('-S'))
   t.false(sox?.args(44_100, 2).includes('-q'))
   t.true(ffplay?.args(44_100, 2).includes('-stats'))
+})
+
+test('ffplay gets its channel count the way its version takes it', (t) => {
+  const newer = [
+    'pcm demuxer AVOptions:',
+    '  -sample_rate       <int>        .D.........',
+    '  -channels          <int>        .D........P',
+    '  -ch_layout         <channel_layout> .D.........',
+  ].join('\n')
+  const older = [
+    'pcm demuxer AVOptions:',
+    '  -sample_rate       <int>        .D.........',
+    '  -channels          <int>        .D.........',
+  ].join('\n')
+  t.deepEqual(ffplayChannelArguments(newer, 2), ['-ch_layout', 'stereo'])
+  t.deepEqual(ffplayChannelArguments(newer, 1), ['-ch_layout', 'mono'])
+  t.deepEqual(ffplayChannelArguments(older, 2), ['-channels', '2'])
+  // With no help to go on, the current way.
+  t.deepEqual(ffplayChannelArguments('', 2), ['-ch_layout', 'stereo'])
 })
 
 test('custom commands keep quoted words and backslash-escaped spaces together', (t) => {

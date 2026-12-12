@@ -159,6 +159,12 @@ while something rings stops without a click.
 export const CLOSE_FADE_SECONDS = 0.012
 
 /**
+Seconds over which the sound fades in on a player that takes over from one
+that stopped, so it doesn't start mid-waveform with a click.
+*/
+export const SWITCH_FADE_SECONDS = 0.01
+
+/**
 The longest stretch rendered at once. After a longer stall (a suspended
 process, say) the stream skips ahead instead of sending a backlog that would
 play late.
@@ -280,6 +286,15 @@ export class AudioStream {
   private lastProgressAt: number | undefined
   private playerStartedAt: number
   private closed = false
+  /**
+  Whether sound has gone to a player before, so the next one fades in.
+  */
+  private hadPlayer: boolean
+  /**
+  Frames of the fade in still to go on the current player, and its length.
+  */
+  private fadeInLeft = 0
+  private fadeInFrames = 0
   private readonly interval: unknown
 
   constructor(options: AudioStreamOptions) {
@@ -303,6 +318,7 @@ export class AudioStream {
             sampleRate: this.sampleRate,
             channels: this.channels,
           })
+    this.hadPlayer = options.sink !== undefined
     this.playerStartedAt = this.clock()
     this.startedAt = this.clock() - this.renderer.frame / this.sampleRate
     this.firstFrame = this.renderer.frame
@@ -427,10 +443,22 @@ export class AudioStream {
     this.playerStartedAt = this.clock()
     this.firstFrame = this.renderer.frame
     this.listenForDrain(sink)
+    this.fadeInLeft = 0
     if (!sink) {
       return
     }
 
+    if (this.hadPlayer) {
+      // Whatever was ringing carries on into the new player: bring it in
+      // over a few milliseconds instead of starting mid-waveform.
+      this.fadeInFrames = Math.max(
+        1,
+        Math.round(SWITCH_FADE_SECONDS * this.sampleRate)
+      )
+      this.fadeInLeft = this.fadeInFrames
+    }
+
+    this.hadPlayer = true
     // The new player starts with nothing: give it a whole lead of audio to
     // open with.
     this.realign(0)
@@ -496,6 +524,10 @@ export class AudioStream {
     this.onBlock?.(from, from + frames)
     // Limited even with no player, so a new one picks up a current limiter.
     const audio = this.limit(this.renderer.render(frames))
+    if (this.sink && this.fadeInLeft > 0) {
+      this.fadeIn(audio)
+    }
+
     if (!this.sink || this.sink.write(this.encoder.encode(audio))) {
       return
     }
@@ -545,6 +577,22 @@ export class AudioStream {
     }
 
     return audio
+  }
+
+  private fadeIn(audio: Float32Array): void {
+    const { channels } = this
+    const frames = Math.min(audio.length / channels, this.fadeInLeft)
+    const done = this.fadeInFrames - this.fadeInLeft
+    for (let frame = 0; frame < frames; frame++) {
+      const gain =
+        0.5 - 0.5 * Math.cos((Math.PI * (done + frame)) / this.fadeInFrames)
+      for (let channel = 0; channel < channels; channel++) {
+        const index = frame * channels + channel
+        audio[index] = audio[index]! * gain
+      }
+    }
+
+    this.fadeInLeft -= frames
   }
 
   private limit(audio: Float32Array): Float32Array {

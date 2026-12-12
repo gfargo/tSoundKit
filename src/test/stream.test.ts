@@ -374,6 +374,46 @@ test('a new player takes over the stream and counts from where it starts', (t) =
   t.true(Math.abs(renderer.frame - expected) <= 1, `${renderer.frame}`)
 })
 
+test('a player that takes over fades the sound in', (t) => {
+  let time = 0
+  const first = fakeSink()
+  const stream = new AudioStream({
+    name: 'first',
+    sink: first.sink,
+    renderer: new ToneRenderer(),
+    clock: () => time,
+    timers: manualTimers,
+    sampleRate: 44_100,
+    sinkLatency: 0,
+    limiter: false,
+  })
+  time = 0.5
+  stream.pump()
+  // The first player starts at full level.
+  t.true(
+    Math.max(...samples(first.chunks).map((value) => Math.abs(value))) > 30_000
+  )
+  stream.replacePlayer(undefined, 'none')
+  time = 0.6
+  const next = fakeSink()
+  stream.replacePlayer(next.sink, 'next')
+  time = 0.7
+  stream.pump()
+  const left = samples(next.chunks).filter((_, index) => index % 2 === 0)
+  const fade = Math.round(0.01 * 44_100)
+  // Silent at the join, rising through the fade, full after it.
+  t.true(Math.abs(left[0]!) <= 1)
+  const peak = (from: number, to: number) =>
+    Math.max(...left.slice(from, to).map((value) => Math.abs(value)))
+  t.true(peak(0, fade / 4) < 0.2 * 32_767)
+  t.true(peak(fade, fade * 3) > 0.95 * 32_767)
+  // So does the next player after another stop.
+  stream.replacePlayer(undefined, 'none')
+  const again = fakeSink()
+  stream.replacePlayer(again.sink, 'again')
+  t.true(Math.abs(samples(again.chunks)[0]!) <= 1)
+})
+
 test('closing fades the sound to silence and lets the player finish', (t) => {
   let time = 0
   const out = fakeSink()
