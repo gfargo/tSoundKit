@@ -1,12 +1,31 @@
-# tSoundKit
+# tSoundKit 🎛️
 
-The pieces that [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums) and [tBand](https://github.com/gfargo/tBand) share. Each app used to carry its own copy of these files, and the copies drifted apart. A fix here now reaches all three.
+[![npm](https://img.shields.io/npm/v/@gfargo/tsoundkit)](https://www.npmjs.com/package/@gfargo/tsoundkit)
+[![CI](https://github.com/gfargo/tSoundKit/actions/workflows/ci.yml/badge.svg)](https://github.com/gfargo/tSoundKit/actions/workflows/ci.yml)
+[![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums) and [tBand](https://github.com/gfargo/tBand), three instruments that play live sound in a terminal.
+
+Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
+
+- **Clean output:** a look-ahead limiter that turns peaks down before they clip, and dithered 16-bit PCM
+- **Players on every platform:** PulseAudio, ALSA, SoX, ffplay, afplay and others, tried in a sensible order or picked with `--player`
+- **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
+- **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
+- **Sound design helpers:** filters, seeded noise, normalize, drive, bit crush, fades and silence trimming
+- **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
+- **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
+
+## Install
+
+tSoundKit needs Node.js 22 or newer.
 
 ```sh
 npm install @gfargo/tsoundkit
 ```
 
-Every part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink` and `@gfargo/tsoundkit/keys`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink` and `@gfargo/tsoundkit/keys`.
 
 | Import                          | What it does                                                                                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -19,7 +38,62 @@ Every part is its own entry point, so an app loads only what it imports. `ink` a
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                    |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                             |
 
-## Example
+## Streaming sound to a player
+
+Find a player on the `PATH`, then send it blocks of float audio through the limiter and the encoder:
+
+```ts
+import { spawn } from 'node:child_process'
+import { Limiter } from '@gfargo/tsoundkit/dsp'
+import { isOnPath, streamPlayers } from '@gfargo/tsoundkit/players'
+import { Pcm16Encoder } from '@gfargo/tsoundkit/wav'
+
+const sampleRate = 48_000
+const player = streamPlayers().find((candidate) => isOnPath(candidate.command))
+if (player === undefined) {
+  throw new Error('No sound player found')
+}
+
+const child = spawn(player.command, player.args(sampleRate, 2), {
+  stdio: ['pipe', 'ignore', 'ignore'],
+})
+const limiter = new Limiter({ sampleRate })
+const encoder = new Pcm16Encoder()
+
+// Each block is interleaved stereo, -1 to 1, from your own mixer.
+const send = (block: Float32Array) => {
+  child.stdin.write(encoder.encode(limiter.process(block)))
+}
+```
+
+The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it. It holds the level for 20 ms after a peak, which keeps loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. All of these are options. `limiter.takeReduction()` gives the lowest gain since the last call, for a meter.
+
+The encoder adds a tiny amount of dither, so quiet fades don't turn gritty, and leaves true silence as exact zeros.
+
+## Held keys in a terminal
+
+Most terminals send a key's character when it's pressed, then a stream of repeats, and nothing when it's let go. Terminals with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2, foot and others) can report the release. `KeyTracker` uses real releases when they arrive and estimates them from the auto-repeat timing when they don't:
+
+```tsx
+import { useInput } from 'ink'
+import { KeyTracker } from '@gfargo/tsoundkit/key-tracker'
+
+const tracker = new KeyTracker({
+  onDown: (key) => startNote(key),
+  onUp: (key) => stopNote(key),
+})
+
+useInput((input, key) => {
+  // key.eventType is set only when the kitty protocol is on.
+  tracker.handle(input.toLowerCase(), key.eventType)
+})
+```
+
+Turn the protocol on in Ink's `render` options with `kittyKeyboard: { mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes'] }`. Letters report releases only when every key is sent as an escape code.
+
+`tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
+
+## Starting without a terminal
 
 ```ts
 import { launchProblem } from '@gfargo/tsoundkit/launch'
