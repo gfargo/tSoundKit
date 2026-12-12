@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/gfargo/tSoundKit/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### 📝 Documentation
+
+* say the apps share the stream module and keep their own mixers ([#9](https://github.com/gfargo/tSoundKit/issues/9)) ([d8261f7](https://github.com/gfargo/tSoundKit/commit/d8261f70c2855e4e2e3f376fdf13e626d8e65dd2))
+
 ## [0.2.0](https://github.com/gfargo/tSoundKit/compare/v0.1.1...v0.2.0) (2026-12-12)
 
 
