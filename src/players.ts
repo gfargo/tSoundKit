@@ -385,3 +385,67 @@ export const commandProblem = (
     return `${label} ${(error as Error).message}`
   }
 }
+
+/**
+What to install to hear `appName` on `platform`.
+*/
+export const installHint = (
+  appName: string,
+  platform: NodeJS.Platform = process.platform
+): string => {
+  if (platform === 'darwin') {
+    return `Install SoX (brew install sox) or FFmpeg to hear ${appName}.`
+  }
+
+  if (platform === 'win32') {
+    return `Install SoX (winget install sox) or FFmpeg and put it on your PATH to hear ${appName}.`
+  }
+
+  return `Install pulseaudio-utils (pacat), alsa-utils (aplay), SoX or FFmpeg to hear ${appName}.`
+}
+
+/**
+Why the player asked for by name (as with `--output`) can't be used:
+`appName` doesn't know it, or it isn't installed. Nothing when it is known
+and installed, or when it is "none" or "off".
+*/
+export const unavailablePlayer = (
+  name: string,
+  {
+    appName,
+    players,
+    available = (player) => isOnPath(player.command),
+    platform = process.platform,
+  }: {
+    appName: string
+    /**
+    Every player the app knows, stream and file players alike.
+    */
+    players: ReadonlyArray<{ name: string; command: string }>
+    available?: (player: { name: string; command: string }) => boolean
+    platform?: NodeJS.Platform
+  }
+): string | undefined => {
+  if (name === 'none' || name === 'off') {
+    return undefined
+  }
+
+  const player = players.find((known) => known.name === name)
+  if (!player) {
+    const known = [...new Set(players.map((known) => known.name))]
+    return `${name} isn't a player ${appName} knows. Try ${[...known, 'none'].join(', ')}.`
+  }
+
+  if (available(player)) {
+    return undefined
+  }
+
+  const installed = [
+    ...new Set(
+      players.filter((known) => available(known)).map((known) => known.name)
+    ),
+  ]
+  return installed.length > 0
+    ? `${name} isn't installed. Installed here: ${installed.join(', ')}.`
+    : `${name} isn't installed. ${installHint(appName, platform)}`
+}
