@@ -1,0 +1,54 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "changelog-path": "changelog.md",
+  "bump-minor-pre-major": true,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "@gfargo/tkit",
+      "include-component-in-tag": false,
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "\ud83c\udf1f New Features"
+        },
+        {
+          "type": "fix",
+          "section": "\ud83d\udc1e Bug Fixes"
+        },
+        {
+          "type": "refactor",
+          "section": "\ud83d\udce6 Code Refactoring"
+        },
+        {
+          "type": "docs",
+          "section": "\ud83d\udcdd Documentation"
+        },
+        {
+          "type": "style",
+          "section": "\ud83c\udfa8 Styles"
+        },
+        {
+          "type": "test",
+          "section": "\u2705 Tests"
+        },
+        {
+          "type": "perf",
+          "section": "\ud83d\ude80 Performance Improvements"
+        },
+        {
+          "type": "chore",
+          "hidden": true
+        },
+        {
+          "type": "build",
+          "hidden": true
+        },
+        {
+          "type": "ci",
+          "hidden": true
+        }
+      ]
+    }
+  }
+}

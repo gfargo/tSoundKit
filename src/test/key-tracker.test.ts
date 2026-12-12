@@ -1,0 +1,125 @@
+import test from 'ava'
+import { KeyTracker, type TrackerTimers } from '../key-tracker.js'
+
+const setup = () => {
+  let time = 0
+  const pending = new Map<number, { at: number; callback: () => void }>()
+  let nextId = 1
+  const timers: TrackerTimers = {
+    set(callback, ms) {
+      const id = nextId++
+      pending.set(id, { at: time + ms, callback })
+      return id
+    },
+    clear(handle) {
+      pending.delete(handle as number)
+    },
+  }
+  const events: string[] = []
+  const tracker = new KeyTracker({
+    onDown(key) {
+      events.push(`down ${key}`)
+    },
+    onUp(key) {
+      events.push(`up ${key}`)
+    },
+    now: () => time,
+    timers,
+  })
+  const advance = (ms: number) => {
+    const end = time + ms
+    for (;;) {
+      const due = [...pending]
+        .filter(([, timer]) => timer.at <= end)
+        .toSorted((a, b) => a[1].at - b[1].at)[0]
+      if (!due) {
+        break
+      }
+
+      time = due[1].at
+      pending.delete(due[0])
+      due[1].callback()
+    }
+
+    time = end
+  }
+
+  return { tracker, events, advance }
+}
+
+test('uses real key releases when the terminal reports them', (t) => {
+  const { tracker, events } = setup()
+  tracker.handle('a', 'press')
+  tracker.handle('a', 'repeat')
+  tracker.handle('a', 'repeat')
+  tracker.handle('s', 'press')
+  tracker.handle('a', 'release')
+  tracker.handle('s', 'release')
+  t.is(tracker.mode, 'native')
+  t.deepEqual(events, ['down a', 'down s', 'up a', 'up s'])
+})
+
+test('a repeat for a key it missed counts as a press', (t) => {
+  const { tracker, events } = setup()
+  tracker.handle('a', 'repeat')
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('estimates the release from auto-repeat in legacy terminals', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', undefined)
+  t.is(tracker.mode, 'estimated')
+  advance(500)
+  // OS auto-repeat starts after the initial delay: one re-strike, then held.
+  for (let index = 0; index < 10; index++) {
+    tracker.handle('a', undefined)
+    advance(33)
+  }
+
+  t.true(tracker.isHeld('a'))
+  advance(200)
+  t.false(tracker.isHeld('a'))
+  t.deepEqual(events, ['down a', 'up a', 'down a', 'up a'])
+})
+
+test('a quick tap releases on its own', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('d', undefined)
+  advance(600)
+  t.deepEqual(events, ['down d', 'up d'])
+})
+
+test('switches to real releases once the protocol turns on', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', undefined)
+  tracker.handle('a', 'release')
+  advance(1000)
+  t.is(tracker.mode, 'native')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('releaseAll lets go of every key', (t) => {
+  const { tracker, events } = setup()
+  tracker.handle('a', 'press')
+  tracker.handle('s', 'press')
+  tracker.releaseAll()
+  t.deepEqual(events, ['down a', 'down s', 'up a', 'up s'])
+})
+
+test('a press for a key that still looks held strikes it again', (t) => {
+  const { tracker, events } = setup()
+  tracker.handle('a', 'press')
+  // The release was lost (focus moved away).
+  tracker.handle('a', 'press')
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'up a', 'down a', 'up a'])
+})
+
+test('releaseAll lets the next press play', (t) => {
+  const { tracker, events } = setup()
+  tracker.handle('a', 'press')
+  tracker.releaseAll()
+  tracker.handle('a', 'press')
+  t.deepEqual(events, ['down a', 'up a', 'down a'])
+})

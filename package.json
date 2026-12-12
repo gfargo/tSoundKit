@@ -1,0 +1,76 @@
+{
+  "name": "@gfargo/tkit",
+  "version": "0.0.0",
+  "description": "Shared pieces of tPiano, tDrums and tBand: sound players, WAV and DSP helpers, key tracking and terminal handling for Ink apps",
+  "license": "MIT",
+  "repository": "gfargo/tkit",
+  "author": "Griffen Fargo <ghfargo@gmail.com>",
+  "type": "module",
+  "exports": {
+    "./dsp": "./dist/dsp.js",
+    "./ink": "./dist/ink.js",
+    "./key-tracker": "./dist/key-tracker.js",
+    "./keys": "./dist/keys.js",
+    "./launch": "./dist/launch.js",
+    "./players": "./dist/players.js",
+    "./terminal": "./dist/terminal.js",
+    "./wav": "./dist/wav.js",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "prepack": "yarn build",
+    "lint": "prettier --check . && xo",
+    "lint:fix": "prettier --write . && xo --fix",
+    "pretest": "yarn build",
+    "test": "ava"
+  },
+  "files": [
+    "dist",
+    "!dist/test",
+    "changelog.md"
+  ],
+  "keywords": [
+    "ink",
+    "terminal",
+    "audio",
+    "wav",
+    "tui"
+  ],
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19.3.0",
+    "ava": "^8.6.0",
+    "eslint-config-xo-react": "^0.34.0",
+    "ink": "^8.0.0",
+    "prettier": "^3.10.0",
+    "react": "^19.3.0",
+    "typescript": "^6.0.3",
+    "xo": "^5.0.1"
+  },
+  "peerDependencies": {
+    "ink": "^8.0.0",
+    "react": "^19.3.0"
+  },
+  "peerDependenciesMeta": {
+    "ink": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "ava": {
+    "files": [
+      "dist/**/*.test.js"
+    ]
+  }
+}
