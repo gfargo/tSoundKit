@@ -11,6 +11,7 @@ Making sound in a terminal app means streaming raw audio to whatever player the 
 
 - **Clean output:** a look-ahead limiter that turns peaks down before they clip, and dithered 16-bit PCM
 - **Players on every platform:** PulseAudio, ALSA, SoX, ffplay, afplay and others, tried in a sensible order or picked with `--player`
+- **Sound that keeps playing:** a stream that stays in step with the player, and moves to another player without a gap if one quits or stalls
 - **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
 - **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
 - **Sound design helpers:** filters, seeded noise, normalize, drive, bit crush, fades and silence trimming
@@ -29,6 +30,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 
 | Import                          | What it does                                                                                                                                    |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music         |
 | `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing |
 | `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                 |
 | `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                         |
@@ -40,35 +42,44 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 
 ## Streaming sound to a player
 
-Find a player on the `PATH`, then send it blocks of float audio through the limiter and the encoder:
+Give `openStream` anything that renders interleaved float audio, and it plays through the first sound player that starts:
 
 ```ts
-import { spawn } from 'node:child_process'
-import { Limiter } from '@gfargo/tsoundkit/dsp'
-import { isOnPath, streamPlayers } from '@gfargo/tsoundkit/players'
-import { Pcm16Encoder } from '@gfargo/tsoundkit/wav'
+import { installHint, openStream } from '@gfargo/tsoundkit/stream'
 
-const sampleRate = 48_000
-const player = streamPlayers().find((candidate) => isOnPath(candidate.command))
-if (player === undefined) {
-  throw new Error('No sound player found')
+let frame = 0
+const renderer = {
+  get frame() {
+    return frame
+  },
+  render(frames: number) {
+    const audio = new Float32Array(frames * 2)
+    // Mix your sounds into `audio` here.
+    frame += frames
+    return audio
+  },
 }
 
-const child = spawn(player.command, player.args(sampleRate, 2), {
-  stdio: ['pipe', 'ignore', 'ignore'],
+const { stream, problems } = await openStream({
+  appName: 'tdrums',
+  renderer,
+  sampleRate: 44_100,
+  onChange(player, message) {
+    console.error(message)
+  },
 })
-const limiter = new Limiter({ sampleRate })
-const encoder = new Pcm16Encoder()
-
-// Each block is interleaved stereo, -1 to 1, from your own mixer.
-const send = (block: Float32Array) => {
-  child.stdin.write(encoder.encode(limiter.process(block)))
+if (stream === undefined) {
+  console.error(problems.join('\n'), installHint('tDrums'))
 }
 ```
 
-The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it. It holds the level for 20 ms after a peak, which keeps loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. All of these are options. `limiter.takeReduction()` gives the lowest gain since the last call, for a meter.
+The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 
-The encoder adds a tiny amount of dither, so quiet fades don't turn gritty, and leaves true silence as exact zeros.
+Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
+
+If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
+
+The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`.
 
 ## Held keys in a terminal
 
