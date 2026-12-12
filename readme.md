@@ -108,6 +108,27 @@ Turn the protocol on in Ink's `render` options with `kittyKeyboard: { mode: 'aut
 
 `tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
 
+## Taking back what was recorded
+
+`UndoHistory` keeps the newest recorded things, like loop notes or drum hits, so a key can take them back one at a time, newest first. Its budget caps how far back that goes (50 by default, 0 to 1000, and 0 turns it off). `undoBudgetProblem` checks the matching `--undo` flag:
+
+```ts
+import { UndoHistory, undoBudgetProblem } from '@gfargo/tsoundkit/undo'
+
+const problem = undoBudgetProblem(flags.undo)
+const history = new UndoHistory<Note>(flags.undo)
+
+history.add(note) // as each note is recorded
+
+// Backspace: the newest note on this track that still exists.
+const last = history.takeBack({
+  matches: (note) => note.track === track,
+  isGone: (note) => !loop.has(note),
+})
+```
+
+Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does.
+
 ## Starting without a terminal
 
 ```ts
