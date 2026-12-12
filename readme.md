@@ -9,12 +9,12 @@ The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano)
 
 Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
 
-- **Clean output:** a look-ahead limiter that turns peaks down before they clip, and dithered 16-bit PCM
+- **Clean output:** a look-ahead, true-peak limiter that turns peaks down before they clip, and dithered 16-bit PCM
 - **Players on every platform:** PulseAudio, ALSA, SoX, ffplay, afplay and others, tried in a sensible order or picked with `--player`
 - **Sound that keeps playing:** a stream that stays in step with the player, and moves to another player without a gap if one quits or stalls
 - **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
 - **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
-- **Sound design helpers:** filters, seeded noise, normalize, drive, bit crush, fades and silence trimming
+- **Sound design helpers:** filters, seeded noise, normalize, oversampled drive, bit crush, fades and silence trimming
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
 - **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
 
@@ -79,7 +79,7 @@ For a player asked for by name, `unavailablePlayer` from `players` says why it c
 
 The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 
-Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
+Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89, measured between samples as well as at them, so the wave a player or converter rebuilds doesn't clip either. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
 
 If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
 

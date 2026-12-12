@@ -1,5 +1,7 @@
 import test from 'ava'
 import {
+  crush,
+  drive,
   fadeEdges,
   filter,
   Limiter,
@@ -7,6 +9,30 @@ import {
   normalize,
   trimSilence,
 } from '../dsp.js'
+
+/**
+The amplitude of one frequency in `data`, read through a Hann window.
+*/
+const toneLevel = (
+  data: Float32Array,
+  frequency: number,
+  sampleRate: number
+) => {
+  let real = 0
+  let imaginary = 0
+  let weights = 0
+  for (let index = 0; index < data.length; index++) {
+    const weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / data.length)
+    const phase = (2 * Math.PI * frequency * index) / sampleRate
+    real += data[index]! * weight * Math.cos(phase)
+    imaginary += data[index]! * weight * Math.sin(phase)
+    weights += weight
+  }
+
+  return (2 * Math.hypot(real, imaginary)) / weights
+}
+
+const decibels = (ratio: number) => 20 * Math.log10(ratio)
 
 test('noise is repeatable and in range', (t) => {
   const a = noise(7)
@@ -172,4 +198,108 @@ test('the limiter turns a loud bass note down without buzz', (t) => {
 
   const distortion = 10 * Math.log10(residual / signal)
   t.true(distortion < -80, `distortion ${distortion.toFixed(1)} dB`)
+})
+
+test('a filtered sound decays to true silence, not to subnormal numbers', (t) => {
+  // A short burst, then a second of nothing: the filter's ring decays past
+  // anything audible, and numbers this small run many times slower.
+  const sound = new Float32Array(44_100)
+  for (let index = 0; index < 2000; index++) {
+    sound[index] = Math.sin(index / 3)
+  }
+
+  filter(sound, { type: 'lowpass', frequency: 800, q: 0.7, sampleRate: 44_100 })
+  const tiny = sound.filter((value) => value !== 0 && Math.abs(value) < 1e-30)
+  t.is(tiny.length, 0)
+  t.is(sound.at(-1), 0)
+})
+
+test('drive adds overtones without folding them back down', (t) => {
+  // A high A at heavy drive: its 7th overtone, 24.6 kHz, is past the
+  // Nyquist frequency and would fold back to 19.5 kHz.
+  const sampleRate = 44_100
+  const frequency = 3520
+  const sound = Float32Array.from(
+    { length: 16_384 },
+    (_, index) => 0.8 * Math.sin((2 * Math.PI * frequency * index) / sampleRate)
+  )
+  drive(sound, 4)
+  const fundamental = toneLevel(sound, frequency, sampleRate)
+  // Overtones below the Nyquist frequency are the drive working.
+  t.true(toneLevel(sound, frequency * 3, sampleRate) / fundamental > 0.01)
+  for (const overtone of [7, 9, 11, 13]) {
+    const folded = sampleRate - frequency * overtone
+    const alias = Math.abs(folded)
+    const ratio = decibels(toneLevel(sound, alias, sampleRate) / fundamental)
+    t.true(
+      ratio < -60,
+      `overtone ${overtone} folded back at ${ratio.toFixed(1)} dB`
+    )
+  }
+})
+
+test('drive keeps the sound in time with the dry signal', (t) => {
+  // Gently driven, a quiet low tone comes out the same shape, only louder:
+  // the oversampling filters add no delay.
+  const sound = Float32Array.from(
+    { length: 4000 },
+    (_, index) => 0.01 * Math.sin((2 * Math.PI * 100 * index) / 44_100)
+  )
+  const driven = drive(Float32Array.from(sound), 2)
+  const gain = 2 / Math.tanh(2)
+  for (let index = 100; index < 3900; index++) {
+    t.true(Math.abs(driven[index]! - sound[index]! * gain) < 1e-4)
+  }
+})
+
+test('crush holds each sample a whole number of samples, at least one', (t) => {
+  const ramp = () => Float32Array.from({ length: 8 }, (_, index) => index / 8)
+  // A hold of 0 used to leave silence.
+  const unheld = crush(ramp(), 16, 0)
+  t.deepEqual([...unheld], [...ramp()])
+  // 1.5 rounds to 2, where it used to take one sample in three.
+  const held = crush(ramp(), 16, 1.5)
+  t.deepEqual([...held], [0, 0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75])
+})
+
+test('trimming silence fades the cut instead of stepping down', (t) => {
+  // A decaying tone: the cut lands where it is still at the threshold.
+  const sound = Float32Array.from(
+    { length: 44_100 },
+    (_, index) => Math.exp(-index / 2000) * Math.sin(index * 0.3)
+  )
+  const trimmed = trimSilence(sound)
+  t.true(trimmed.length < sound.length)
+  t.is(Math.abs(trimmed.at(-1)!), 0)
+  // The fade is short: the sound well before the cut is untouched.
+  const index = trimmed.length - 200
+  t.is(
+    trimmed[index],
+    Math.fround(Math.exp(-index / 2000) * Math.sin(index * 0.3))
+  )
+})
+
+test('the limiter keeps the wave between samples under the ceiling too', (t) => {
+  // A quarter of the sample rate at 45 degrees: every sample lands at 71% of
+  // the crest, so the samples look 3 dB quieter than the wave they carry.
+  const sampleRate = 44_100
+  const limiter = new Limiter({ sampleRate, ceiling: 0.89 })
+  const input = stereo(
+    Float32Array.from(
+      { length: sampleRate / 2 },
+      (_, index) => 2 * Math.sin((Math.PI / 2) * index + Math.PI / 4)
+    )
+  )
+  for (let at = 0; at < input.length; at += 512) {
+    limiter.process(input.subarray(at, at + 512))
+  }
+
+  const left = Float32Array.from(
+    { length: sampleRate / 4 },
+    (_, index) => input[(sampleRate / 4 + index) * 2]!
+  )
+  // The wave's crest is the tone's amplitude.
+  const crest = toneLevel(left, sampleRate / 4, sampleRate)
+  t.true(crest <= 0.89 * 1.01, `crest ${crest.toFixed(3)}`)
+  t.true(crest > 0.85)
 })
