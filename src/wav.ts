@@ -234,22 +234,47 @@ const sampleReader = (
 
 /**
 Zero crossings of the resampling filter on each side. More is sharper and
-slower; 16 keeps aliasing about 80 dB down.
+slower; with the window and cutoff below, 20 keeps aliasing and images about
+90 dB down everywhere but the last sliver below the Nyquist frequency.
 */
-const SINC_ZEROS = 16
+const SINC_ZEROS = 20
+/**
+Where the filter's cutoff sits, as a share of the lower of the two Nyquist
+frequencies. At the Nyquist frequency itself the filter is only half way
+down, so a tone just above it folds back barely quieter; a little below, the
+filter is fully closed by then. 0.91 keeps everything to about 80% of the
+Nyquist frequency (17.6 kHz at 44.1 kHz) untouched.
+*/
+const CUTOFF = 0.91
+/**
+Shape of the Kaiser window on the sinc: higher is quieter outside the band
+and softer at its edge.
+*/
+const KAISER_BETA = 8.5
 /**
 Table entries per zero crossing; the filter between entries is interpolated.
 */
 const SINC_STEPS = 512
 
 /**
-A Blackman-windowed sinc from 0 to `SINC_ZEROS`, one entry past the end so
+A Kaiser-windowed sinc from 0 to `SINC_ZEROS`, one entry past the end so
 interpolation never reads outside it.
 */
 let sincTable: Float64Array | undefined
 const sinc = (): Float64Array => {
   if (sincTable) {
     return sincTable
+  }
+
+  const bessel = (x: number): number => {
+    let sum = 1
+    let term = 1
+    for (let k = 1; k < 50; k++) {
+      term *= (x / (2 * k)) ** 2
+      sum += term
+    }
+
+    return sum
   }
 
   const size = SINC_ZEROS * SINC_STEPS + 2
@@ -261,9 +286,9 @@ const sinc = (): Float64Array => {
     }
 
     const value = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)
-    const t = 0.5 + x / (2 * SINC_ZEROS)
+    const r = x / SINC_ZEROS
     const window =
-      0.42 - 0.5 * Math.cos(2 * Math.PI * t) + 0.08 * Math.cos(4 * Math.PI * t)
+      bessel(KAISER_BETA * Math.sqrt(1 - r * r)) / bessel(KAISER_BETA)
     sincTable[index] = value * window
   }
 
@@ -321,7 +346,7 @@ export const resampleInto = (
   const ratio = from / to
   const table = sinc()
   // Going down, the filter's cutoff follows the new, lower Nyquist.
-  const cutoff = Math.min(1, 1 / ratio)
+  const cutoff = CUTOFF * Math.min(1, 1 / ratio)
   // Table steps per input sample, and the end of the table.
   const step = cutoff * SINC_STEPS
   const limit = SINC_ZEROS * SINC_STEPS

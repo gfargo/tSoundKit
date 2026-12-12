@@ -179,3 +179,42 @@ test('resampling keeps every whole sample of the new length', (t) => {
   t.is(resampledLength(960, 48_000, 44_100), 882)
   t.is(resampledLength(4320, 48_000, 44_100), 3969)
 })
+
+const toneLevel = (
+  data: Float32Array,
+  frequency: number,
+  sampleRate: number
+) => {
+  let real = 0
+  let imaginary = 0
+  let weights = 0
+  for (let index = 0; index < data.length; index++) {
+    const weight = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / data.length)
+    const phase = (2 * Math.PI * frequency * index) / sampleRate
+    real += data[index]! * weight * Math.cos(phase)
+    imaginary += data[index]! * weight * Math.sin(phase)
+    weights += weight
+  }
+
+  return (2 * Math.hypot(real, imaginary)) / weights
+}
+
+test('resampling down drops a tone just past the new Nyquist too', (t) => {
+  // 23.15 kHz is 5% past the Nyquist frequency of 44.1 kHz. A filter that is
+  // only half way down there folds it back to 20.95 kHz at -14 dB.
+  const down = resample(tone(23_150, 88_200), 88_200, 44_100)
+  const folded = toneLevel(down.subarray(2000, -2000), 20_950, 44_100)
+  t.true(20 * Math.log10(folded / 0.5) < -80)
+})
+
+test('resampling up leaves no mirror image of the top end', (t) => {
+  // A 10.47 kHz tone at 22.05 kHz would leave an image at 11.58 kHz once
+  // played at 44.1 kHz, well inside what people hear.
+  const up = resample(tone(10_470, 22_050), 22_050, 44_100)
+  const image = toneLevel(up.subarray(2000, -2000), 11_580, 44_100)
+  t.true(20 * Math.log10(image / 0.5) < -80)
+  // What fits the rate, to 80% of its Nyquist frequency, is kept as it was.
+  const kept = resample(tone(8820, 22_050), 22_050, 44_100)
+  const keptLevel = toneLevel(kept.subarray(2000, -2000), 8820, 44_100)
+  t.true(Math.abs(keptLevel - 0.5) < 0.005)
+})
