@@ -61,7 +61,7 @@ const renderer = {
 }
 
 const { stream, problems } = await openStream({
-  appName: 'tdrums',
+  appName: 'tDrums',
   renderer,
   sampleRate: 44_100,
   onChange(player, message) {
@@ -69,9 +69,13 @@ const { stream, problems } = await openStream({
   },
 })
 if (stream === undefined) {
-  console.error(problems.join('\n'), installHint('tDrums'))
+  console.error(problems.join('\n') || installHint('tDrums'))
 }
 ```
+
+`problems` says why each player that was tried didn't start, and `failures` gives the same as `{player, reason}`. `unavailable` lists the players that aren't installed. Pass `players` to try your own list or a custom command from `parseStreamPlayer`, `playerLatency` to override every player's delay (for a `--latency` option), and `settleMs` to change how long a player must keep running to count as started.
+
+For a player asked for by name, `unavailablePlayer` from `players` says why it can't be used, for example "sox isn't installed. Installed here: ffplay." or "winamp isn't a player tDrums knows. Try pacat, aplay, sox, ffplay, none."
 
 The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 

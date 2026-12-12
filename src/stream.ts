@@ -734,16 +734,21 @@ export const launchStreamPlayer = async (
     attach(sink)
 
     const timer = setTimeout(() => {
-      if (settled) {
-        return
-      }
+      // On a busy machine the settle time can run out in the same turn that
+      // the player's exit arrives. Wait one turn so a player that has
+      // already quit is reported as not starting.
+      setImmediate(() => {
+        if (settled) {
+          return
+        }
 
-      settled = true
-      resolve(
-        Object.assign(child, {
-          lastWord: () => lastWord,
-        })
-      )
+        settled = true
+        resolve(
+          Object.assign(child, {
+            lastWord: () => lastWord,
+          })
+        )
+      })
     }, settleMs)
   })
 
@@ -770,6 +775,11 @@ export type PlayerSwitcherOptions = {
   */
   maxSwitches?: number
   windowSeconds?: number
+  /**
+  The delay to allow for in every player, in seconds, in place of each
+  player's own `latency`.
+  */
+  latency?: number
 }
 
 /**
@@ -788,6 +798,7 @@ export class PlayerSwitcher {
   private readonly clock: Clock
   private readonly maxSwitches: number
   private readonly windowSeconds: number
+  private readonly latency: number | undefined
   private switches: number[] = []
   private current: StreamPlayer | undefined
   private child: PlayerProcess | undefined
@@ -810,6 +821,7 @@ export class PlayerSwitcher {
     this.clock = options.clock ?? realClock
     this.maxSwitches = options.maxSwitches ?? 3
     this.windowSeconds = options.windowSeconds ?? 60
+    this.latency = options.latency
     this.stream.onStuck = () => {
       // A player that won't read may not answer a polite signal either. Its
       // exit moves the sound on.
@@ -842,13 +854,14 @@ export class PlayerSwitcher {
   */
   async start(player: StreamPlayer): Promise<string | undefined> {
     const { stream } = this
+    const latency = this.latency ?? player.latency
     let sink: Sink | undefined
     const result = await this.launch(player, {
       sampleRate: stream.sampleRate,
       channels: stream.channels,
       attach(attached) {
         sink = attached
-        stream.replacePlayer(attached, player.name, player.latency)
+        stream.replacePlayer(attached, player.name, latency)
       },
       onProgress(progress) {
         if (sink && stream.usesSink(sink)) {
@@ -987,6 +1000,24 @@ export type OpenStreamOptions = Omit<AudioStreamOptions, 'name' | 'sink'> & {
   available?: (player: StreamPlayer) => boolean
   maxSwitches?: number
   windowSeconds?: number
+  /**
+  The delay to allow for in every player, in seconds, in place of each
+  player's own `latency`, as for a `--latency` option.
+  */
+  playerLatency?: number
+  /**
+  How long a player must keep running to count as started, in ms. Ignored
+  when `launch` is given.
+  */
+  settleMs?: number
+}
+
+/**
+A player that was tried and didn't start.
+*/
+export type StartFailure = {
+  player: string
+  reason: string
 }
 
 export type OpenedStream = {
@@ -997,9 +1028,17 @@ export type OpenedStream = {
   stream: AudioStream | undefined
   switcher: PlayerSwitcher | undefined
   /**
-  Why players that were tried didn't start.
+  Why players that were tried didn't start, as lines to show.
   */
   problems: string[]
+  /**
+  The same, as the player's name and the reason apart.
+  */
+  failures: StartFailure[]
+  /**
+  Players that were left out because they aren't installed.
+  */
+  unavailable: string[]
 }
 
 /**
@@ -1013,20 +1052,44 @@ export const openStream = async (
     appName,
     platform,
     onChange,
-    launch,
+    launch: givenLaunch,
+    settleMs,
     available = (player: StreamPlayer) => isOnPath(player.command),
     maxSwitches,
     windowSeconds,
+    playerLatency,
+    players: _players,
     ...streamOptions
   } = options
   const players = options.players ?? streamPlayers(platform, appName)
+  const launch: LaunchPlayer | undefined =
+    givenLaunch ??
+    (settleMs === undefined
+      ? undefined
+      : async (player, callbacks) =>
+          launchStreamPlayer(player, callbacks, { settleMs }))
   const problems: string[] = []
-  const candidates = players.filter((player) => available(player))
-  if (candidates.length === 0) {
-    return { stream: undefined, switcher: undefined, problems }
+  const failures: StartFailure[] = []
+  const candidates: StreamPlayer[] = []
+  const unavailable: string[] = []
+  for (const player of players) {
+    if (available(player)) {
+      candidates.push(player)
+    } else {
+      unavailable.push(player.name)
+    }
   }
 
-  const stream = new AudioStream({ ...streamOptions, name: 'none' })
+  const none = { stream: undefined, switcher: undefined }
+  if (candidates.length === 0) {
+    return { ...none, problems, failures, unavailable }
+  }
+
+  const stream = new AudioStream({
+    ...streamOptions,
+    sinkLatency: playerLatency ?? streamOptions.sinkLatency,
+    name: 'none',
+  })
   const switcher = new PlayerSwitcher({
     stream,
     candidates,
@@ -1037,35 +1100,27 @@ export const openStream = async (
     clock: streamOptions.clock,
     maxSwitches,
     windowSeconds,
+    latency: playerLatency,
   })
   for (const player of candidates) {
     // eslint-disable-next-line no-await-in-loop -- one player at a time
     const problem = await switcher.start(player)
     if (problem === undefined) {
-      return { stream, switcher, problems }
+      return { stream, switcher, problems, failures, unavailable }
     }
 
     problems.push(problem)
+    const prefix = `${player.name}: `
+    failures.push({
+      player: player.name,
+      reason: problem.startsWith(prefix)
+        ? problem.slice(prefix.length)
+        : problem,
+    })
   }
 
   stream.close()
-  return { stream: undefined, switcher: undefined, problems }
+  return { ...none, problems, failures, unavailable }
 }
 
-/**
-What to install to hear `appName` on `platform`.
-*/
-export const installHint = (
-  appName: string,
-  platform: NodeJS.Platform = process.platform
-): string => {
-  if (platform === 'darwin') {
-    return `Install SoX (brew install sox) or FFmpeg to hear ${appName}.`
-  }
-
-  if (platform === 'win32') {
-    return `Install SoX (winget install sox) or FFmpeg and put it on your PATH to hear ${appName}.`
-  }
-
-  return `Install pulseaudio-utils (pacat), alsa-utils (aplay), SoX or FFmpeg to hear ${appName}.`
-}
+export { installHint } from './players.js'

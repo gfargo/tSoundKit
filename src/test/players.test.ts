@@ -3,11 +3,13 @@ import {
   commandProblem,
   ffplayProgress,
   filePlayers,
+  installHint,
   parseFilePlayer,
   parseStreamPlayer,
   splitCommand,
   soxProgress,
   streamPlayers,
+  unavailablePlayer,
 } from '../players.js'
 
 test('players are chosen per platform', (t) => {
@@ -173,4 +175,29 @@ test('SoX keeps a bigger buffer on macOS, where it also feeds the device', (t) =
 
   t.is(bufferOf('darwin'), '2048')
   t.is(bufferOf('linux'), '512')
+})
+
+test('a player asked for by name says why it cannot be used', (t) => {
+  const players = [...streamPlayers('linux', 'tTest'), ...filePlayers('linux')]
+  const options = {
+    appName: 'tTest',
+    players,
+    platform: 'linux' as const,
+    available: (player: { name: string }) =>
+      player.name === 'ffplay' || player.name === 'paplay',
+  }
+  t.is(unavailablePlayer('ffplay', options), undefined)
+  t.is(unavailablePlayer('none', options), undefined)
+  t.is(
+    unavailablePlayer('sox', options),
+    "sox isn't installed. Installed here: ffplay, paplay."
+  )
+  t.regex(
+    unavailablePlayer('winamp', options) ?? '',
+    /^winamp isn't a player tTest knows\. Try pacat, .*, none\.$/v
+  )
+  t.is(
+    unavailablePlayer('sox', { ...options, available: () => false }),
+    `sox isn't installed. ${installHint('tTest', 'linux')}`
+  )
 })

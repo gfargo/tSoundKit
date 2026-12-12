@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import process from 'node:process'
 import test from 'ava'
@@ -531,6 +532,48 @@ test('the first player that starts gets the stream', async (t) => {
   t.deepEqual(problems, ['pacat: no device'])
 })
 
+test('opening says which players failed and which are not installed', async (t) => {
+  const launcher = fakeLauncher((name) => name === 'ffplay')
+  const opened = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    players: [player('pacat'), player('sox'), player('ffplay')],
+    launch: launcher.launch,
+    available: (candidate) => candidate.name !== 'pacat',
+  })
+  t.is(opened.stream?.name, 'ffplay')
+  t.deepEqual(opened.unavailable, ['pacat'])
+  t.deepEqual(opened.failures, [{ player: 'sox', reason: 'no device' }])
+  opened.stream?.close()
+})
+
+test('a latency set for the app holds for every player', async (t) => {
+  const launcher = fakeLauncher((name) => name === 'sox')
+  const { stream } = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    limiter: false,
+    lead: LEAD,
+    playerLatency: 0.2,
+    players: [player('sox'), player('ffplay')],
+    launch: launcher.launch,
+    available: () => true,
+  })
+  t.truthy(stream)
+  t.is(stream?.latency, LEAD + 0.2)
+  // A restart keeps it too.
+  launcher.processes.get('sox')?.kill()
+  await settle()
+  t.is(stream?.latency, LEAD + 0.2)
+  stream?.close()
+})
+
 test('when no player starts there is no stream', async (t) => {
   const { stream, problems } = await switching(() => false)
   t.is(stream, undefined)
@@ -652,6 +695,56 @@ test('the reason given is the last line that names a failure', (t) => {
   t.is(failureReason('some noise\nlast line\n', 1), 'last line')
   t.is(failureReason('', 3), 'quit with code 3')
 })
+
+test.serial(
+  'a player that quits just as it would count as started is reported',
+  async (t) => {
+    // Hold the settle timer so its end and the player's exit land in the same
+    // turn, as they can on a busy machine.
+    const realSetTimeout = setTimeout
+    let settleEnds: (() => void) | undefined
+    // eslint-disable-next-line unicorn/no-global-object-property-assignment -- put back below, before anything else runs
+    globalThis.setTimeout = ((callback: () => void) => {
+      settleEnds = callback
+      return realSetTimeout(() => undefined, 0)
+    }) as typeof setTimeout
+    let child: ChildProcess | undefined
+    const launching = launchStreamPlayer(
+      {
+        name: 'node',
+        command: process.execPath,
+        args: () => ['-e', 'process.stdin.resume()'],
+        latency: 0.05,
+      },
+      {
+        sampleRate: RATE,
+        channels: 2,
+        attach() {
+          // Nothing to stream.
+        },
+        onProgress() {
+          // No progress.
+        },
+      },
+      {
+        spawn: ((
+          command: string,
+          arguments_: string[],
+          options: SpawnOptions
+        ) => {
+          child = spawn(command, arguments_, options)
+          return child
+        }) as typeof spawn,
+      }
+    )
+    // eslint-disable-next-line unicorn/no-global-object-property-assignment -- puts the real one back
+    globalThis.setTimeout = realSetTimeout
+    settleEnds?.()
+    child?.emit('exit', 1, null)
+    t.is(await launching, 'node: quit with code 1')
+    child?.kill()
+  }
+)
 
 test('a real player that quits at once is reported, and one that runs is used', async (t) => {
   const node = (script: string): StreamPlayer => ({
