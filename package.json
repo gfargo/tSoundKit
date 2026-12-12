@@ -8,6 +8,7 @@
   "author": "Griffen Fargo <ghfargo@gmail.com>",
   "type": "module",
   "exports": {
+    "./calibrate": "./dist/calibrate.js",
     "./dsp": "./dist/dsp.js",
     "./ink": "./dist/ink.js",
     "./key-tracker": "./dist/key-tracker.js",
