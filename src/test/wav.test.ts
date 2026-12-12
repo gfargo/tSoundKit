@@ -1,5 +1,12 @@
 import test from 'ava'
-import { decodeWav, encodeWav, Pcm16Encoder, resample } from '../wav.js'
+import {
+  decodeWav,
+  encodeWav,
+  Pcm16Encoder,
+  resample,
+  resampledLength,
+  resampleInto,
+} from '../wav.js'
 
 test('WAV files survive a round trip', (t) => {
   const samples = Float32Array.from([0, 0.5, -0.5, 1, -1, 0.25])
@@ -123,4 +130,27 @@ test('dither makes a signal below one step come through on average', (t) => {
   }
 
   t.true(Math.abs(sum / pcm.length - 0.3) < 0.03)
+})
+
+test('resampling a slice at a time gives the same sound as all at once', (t) => {
+  const data = Float32Array.from(
+    { length: 5000 },
+    (_, index) => Math.sin(index * 0.37) * Math.cos(index * 0.011)
+  )
+  const from = 44_100 * 2 ** (-5 / 12)
+  const whole = resample(data, from, 44_100)
+  const sliced = new Float32Array(resampledLength(data.length, from, 44_100))
+  t.is(sliced.length, whole.length)
+  for (let start = 0; start < sliced.length; start += 777) {
+    resampleInto(
+      data,
+      from,
+      44_100,
+      sliced,
+      start,
+      Math.min(sliced.length, start + 777)
+    )
+  }
+
+  t.deepEqual(sliced, whole)
 })

@@ -286,9 +286,35 @@ export const resample = (
     return data
   }
 
+  const output = new Float32Array(resampledLength(data.length, from, to))
+  resampleInto(data, from, to, output)
+  return output
+}
+
+/**
+How many samples `resample` returns for `length` samples.
+*/
+export const resampledLength = (
+  length: number,
+  from: number,
+  to: number
+): number =>
+  from === to ? length : Math.max(1, Math.floor(length / (from / to)))
+
+/**
+Fill `output[start..end)` with what `resample` would put there. Doing a long
+sound a slice at a time keeps a busy thread (one that also feeds a player)
+from stalling.
+*/
+export const resampleInto = (
+  data: Float32Array,
+  from: number,
+  to: number,
+  output: Float32Array,
+  start = 0,
+  end = output.length
+): void => {
   const ratio = from / to
-  const length = Math.max(1, Math.floor(data.length / ratio))
-  const output = new Float32Array(length)
   const table = sinc()
   // Going down, the filter's cutoff follows the new, lower Nyquist.
   const cutoff = Math.min(1, 1 / ratio)
@@ -296,7 +322,7 @@ export const resample = (
   const step = cutoff * SINC_STEPS
   const limit = SINC_ZEROS * SINC_STEPS
   const count = data.length
-  for (let index = 0; index < length; index++) {
+  for (let index = start; index < end; index++) {
     const position = index * ratio
     const center = Math.floor(position)
     const fraction = position - center
@@ -336,6 +362,4 @@ export const resample = (
     // where part of the filter falls outside the sound.
     output[index] = weights === 0 ? 0 : sum / weights
   }
-
-  return output
 }
