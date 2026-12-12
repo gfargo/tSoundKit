@@ -13,6 +13,7 @@
     "./key-tracker": "./dist/key-tracker.js",
     "./keys": "./dist/keys.js",
     "./launch": "./dist/launch.js",
+    "./midi": "./dist/midi.js",
     "./players": "./dist/players.js",
     "./stream": "./dist/stream.js",
     "./terminal": "./dist/terminal.js",
