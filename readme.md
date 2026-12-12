@@ -128,7 +128,7 @@ if (problem !== undefined) {
 
 ## What stays in each app
 
-The mixers and the code that streams audio to the player are still separate. tPiano plays held notes, tDrums plays one-shot hits with choke groups, and tBand renders synth tracks, so their engines differ by design.
+All three apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, and tBand renders synth tracks, so their engines differ by design.
 
 ## Development
 
