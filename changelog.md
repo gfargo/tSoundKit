@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0](https://github.com/gfargo/tSoundKit/compare/v0.3.2...v0.4.0) (2026-12-12)
+
+
+### 🌟 New Features
+
+* play the apps together on one beat grid ([3e9bec9](https://github.com/gfargo/tSoundKit/commit/3e9bec9788223518492719a9947e57f4b6204bac))
+* play the apps together on one beat grid ([345c0b9](https://github.com/gfargo/tSoundKit/commit/345c0b9a316cdd86516b820c0c4d338157ad2431))
+* shared MIDI writer, settings file, latency check, key map and tap tempo ([6709d57](https://github.com/gfargo/tSoundKit/commit/6709d579937ca077a3860c11cdb43805449c3377))
+
+
+### 🐞 Bug Fixes
+
+* fade in on a new player and support ffplay before 5.1 ([21daefe](https://github.com/gfargo/tSoundKit/commit/21daefe218192d6646a8ecd96712715675168a2c))
+* fade in on a new player and support ffplay before 5.1 ([08367aa](https://github.com/gfargo/tSoundKit/commit/08367aafb64bd3cfbe253ab72ce619b252e4098b))
+
 ## [0.3.2](https://github.com/gfargo/tSoundKit/compare/v0.3.1...v0.3.2) (2026-12-12)
 
 
