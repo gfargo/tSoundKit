@@ -15,6 +15,7 @@
     "./launch": "./dist/launch.js",
     "./players": "./dist/players.js",
     "./stream": "./dist/stream.js",
+    "./sync": "./dist/sync.js",
     "./terminal": "./dist/terminal.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
