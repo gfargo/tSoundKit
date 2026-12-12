@@ -45,7 +45,9 @@ export const filter = (
   let x2 = 0
   let y1 = 0
   let y2 = 0
-  for (const [index, x] of data.entries()) {
+  // Indexed loops: `entries()` makes these several times slower.
+  for (let index = 0; index < data.length; index++) {
+    const x = data[index]!
     const y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0
     x2 = x1
     x1 = x
@@ -82,14 +84,20 @@ Scale `data` so its loudest sample is `peak`.
 */
 export const normalize = (data: Float32Array, peak = 0.9): Float32Array => {
   let max = 0
-  for (const value of data) {
-    max = Math.max(max, Math.abs(value))
+  // Indexed loops: on long sounds they are several times faster here.
+  // eslint-disable-next-line unicorn/no-for-loop, @typescript-eslint/prefer-for-of
+  for (let index = 0; index < data.length; index++) {
+    const magnitude = Math.abs(data[index]!)
+    if (magnitude > max) {
+      max = magnitude
+    }
   }
 
   if (max > 0) {
     const gain = peak / max
-    for (const [index, value] of data.entries()) {
-      data[index] = value * gain
+    // eslint-disable-next-line unicorn/no-for-loop
+    for (let index = 0; index < data.length; index++) {
+      data[index]! *= gain
     }
   }
 
@@ -97,7 +105,8 @@ export const normalize = (data: Float32Array, peak = 0.9): Float32Array => {
 }
 
 /**
-Soft saturation; `amount` 1 is gentle, 4 is heavy.
+Soft saturation; `amount` 2 is gentle, 4 is heavy, and 1 or less leaves the
+sound as it is.
 */
 export const drive = (data: Float32Array, amount: number): Float32Array => {
   if (amount <= 1) {
@@ -105,8 +114,8 @@ export const drive = (data: Float32Array, amount: number): Float32Array => {
   }
 
   const scale = Math.tanh(amount)
-  for (const [index, value] of data.entries()) {
-    data[index] = Math.tanh(value * amount) / scale
+  for (let index = 0; index < data.length; index++) {
+    data[index] = Math.tanh(data[index]! * amount) / scale
   }
 
   return data
@@ -122,9 +131,9 @@ export const crush = (
 ): Float32Array => {
   const steps = 2 ** (bits - 1)
   let held = 0
-  for (const [index, value] of data.entries()) {
+  for (let index = 0; index < data.length; index++) {
     if (index % hold === 0) {
-      held = Math.round(value * steps) / steps
+      held = Math.round(data[index]! * steps) / steps
     }
 
     data[index] = held
@@ -188,6 +197,12 @@ export type LimiterOptions = {
   */
   lookahead?: number
   /**
+  Seconds the level holds after a peak before it comes back up. Without a
+  hold the gain would rise between the peaks of a loud bass note and dip
+  again at each one, which is heard as buzz.
+  */
+  hold?: number
+  /**
   Seconds the level takes to come back up after a peak.
   */
   release?: number
@@ -211,6 +226,11 @@ export class Limiter {
   private readonly releaseCoefficient: number
   private readonly window: number
   /**
+  Frames over which the lowest needed gain is held: the look-ahead and the
+  hold.
+  */
+  private readonly span: number
+  /**
   The delayed audio, a ring of `window` frames.
   */
   private readonly delay: Float32Array
@@ -221,8 +241,8 @@ export class Limiter {
   private readonly smoothing: Float64Array
   private smoothingSum: number
   /**
-  A monotonic queue over the window: frame positions whose needed gain could
-  still be the window's lowest.
+  A monotonic queue over the span: frame positions whose needed gain could
+  still be the span's lowest.
   */
   private readonly queueFrames: Float64Array
   private readonly queueGains: Float64Array
@@ -237,18 +257,20 @@ export class Limiter {
     channels = 2,
     ceiling = 0.89,
     lookahead = 0.0015,
+    hold = 0.02,
     release = 0.12,
   }: LimiterOptions) {
     this.channels = channels
     this.ceiling = ceiling
     this.window = Math.max(1, Math.round(lookahead * sampleRate))
+    this.span = this.window + Math.max(0, Math.round(hold * sampleRate))
     this.latency = this.window - 1
     this.releaseCoefficient = Math.exp(-1 / Math.max(1, release * sampleRate))
     this.delay = new Float32Array(this.window * channels)
     this.smoothing = new Float64Array(this.window).fill(1)
     this.smoothingSum = this.window
-    this.queueFrames = new Float64Array(this.window + 1)
-    this.queueGains = new Float64Array(this.window + 1)
+    this.queueFrames = new Float64Array(this.span + 1)
+    this.queueGains = new Float64Array(this.span + 1)
   }
 
   /**
@@ -266,8 +288,8 @@ export class Limiter {
   `latency` frames.
   */
   process(data: Float32Array): Float32Array {
-    const { channels, ceiling, window, delay, smoothing } = this
-    const capacity = window + 1
+    const { channels, ceiling, window, span, delay, smoothing } = this
+    const capacity = span + 1
     const frames = Math.floor(data.length / channels)
     for (let frame = 0; frame < frames; frame++) {
       const base = frame * channels
@@ -282,7 +304,8 @@ export class Limiter {
       const needed = peak > ceiling ? ceiling / peak : 1
       const at = this.position
       // Keep the queue rising from head to tail, so its head is the lowest
-      // gain needed by any frame still in the window.
+      // gain needed by any frame in the span: the frames still waiting in the
+      // delay and those played in the last `hold` seconds.
       while (
         this.queueTail !== this.queueHead &&
         this.queueGains[(this.queueTail + capacity - 1) % capacity]! >= needed
@@ -293,7 +316,7 @@ export class Limiter {
       this.queueFrames[this.queueTail] = at
       this.queueGains[this.queueTail] = needed
       this.queueTail = (this.queueTail + 1) % capacity
-      while (this.queueFrames[this.queueHead]! <= at - window) {
+      while (this.queueFrames[this.queueHead]! <= at - span) {
         this.queueHead = (this.queueHead + 1) % capacity
       }
 
