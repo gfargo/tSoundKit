@@ -9,12 +9,12 @@ The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano)
 
 Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
 
-- **Clean output:** a look-ahead limiter that turns peaks down before they clip, and dithered 16-bit PCM
+- **Clean output:** a look-ahead, true-peak limiter that turns peaks down before they clip, and dithered 16-bit PCM
 - **Players on every platform:** PulseAudio, ALSA, SoX, ffplay, afplay and others, tried in a sensible order or picked with `--player`
 - **Sound that keeps playing:** a stream that stays in step with the player, and moves to another player without a gap if one quits or stalls
 - **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
 - **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
-- **Sound design helpers:** filters, seeded noise, normalize, drive, bit crush, fades and silence trimming
+- **Sound design helpers:** filters, seeded noise, normalize, oversampled drive, bit crush, fades and silence trimming
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
 - **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
 
@@ -28,23 +28,24 @@ npm install @gfargo/tsoundkit
 
 Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
-| Import                          | What it does                                                                                                                                    |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music         |
-| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing |
-| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                 |
-| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                         |
-| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't  |
-| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                               |
-| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                        |
-| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                    |
-| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                             |
-| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes              |
-| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                            |
-| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, and a file writer that never overwrites                                              |
-| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                             |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                         |
-| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                    |
+| Import                          | What it does                                                                                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music             |
+| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing     |
+| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                     |
+| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                             |
+| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't      |
+| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                   |
+| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                            |
+| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                        |
+| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                 |
+| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                  |
+| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, and a file writer that never overwrites                                                  |
+| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                 |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                             |
+| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                        |
+| `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits |
 
 ## Streaming sound to a player
 
@@ -85,7 +86,7 @@ For a player asked for by name, `unavailablePlayer` from `players` says why it c
 
 The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 
-Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89 to leave room for the player's own resampling. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
+Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89, measured between samples as well as at them, so the wave a player or converter rebuilds doesn't clip either. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
 
 If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
 
@@ -234,6 +235,31 @@ import { TapTempo } from '@gfargo/tsoundkit/tempo'
 const taps = new TapTempo({ min: 40, max: 240 })
 const bpm = taps.tap(output.now()) // undefined after the first tap, then the tempo
 ```
+
+## Playing the apps together
+
+`joinSync` links an app to the others running for the same user on the same machine. The first to join leads: it keeps the beat grid (a tempo, a bar length and the time a bar started) and hands it to each app that joins. A tempo change in any app reaches all of them, keeping the beat where it is, and when the leader quits another app takes over with the same grid. Grid times are on each app's own clock, which the link measures against the leader's, so apps in separate processes line up to about a millisecond.
+
+```ts
+import { joinSync, nextBarAt } from '@gfargo/tsoundkit/sync'
+
+const link = await joinSync({ app: 'tdrums', tempo: 100 })
+
+// Start on the next bar, leaving time to get ready. The grid is on
+// performance.now() / 1000, the clock the stream runs on.
+const offset = performance.now() / 1000 - output.now()
+const bar = nextBarAt(link.grid, link.now, 0.1)
+transport.start(bar - offset - output.latency)
+
+link.onChange(({ grid, reason, app }) => {
+  // reason: 'tempo' (app says which app changed it), 'apps' or 'leader'
+})
+link.setTempo(120) // every app follows
+link.apps // ['tdrums', 'tpiano']
+link.close()
+```
+
+The link lives on a socket in the temp folder named for the user (a named pipe on Windows), readable only by that user, and doesn't keep the process running.
 
 ## Starting without a terminal
 

@@ -1,6 +1,6 @@
 {
   "name": "@gfargo/tsoundkit",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "The audio and keyboard toolkit behind tPiano, tDrums and tBand: stream clean sound to any player, limit, dither and resample it, and track held keys in the terminal",
   "license": "MIT",
   "repository": "gfargo/tSoundKit",
@@ -19,6 +19,7 @@
     "./players": "./dist/players.js",
     "./settings": "./dist/settings.js",
     "./stream": "./dist/stream.js",
+    "./sync": "./dist/sync.js",
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
     "./undo": "./dist/undo.js",
