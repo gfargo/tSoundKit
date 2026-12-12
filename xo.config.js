@@ -24,8 +24,8 @@ const xoConfig = [
     },
   },
   {
-    // Noise generators and WAV encoding work on bits and bytes.
-    files: ['src/dsp.ts', 'src/wav.ts'],
+    // Noise generators, WAV and MIDI encoding work on bits and bytes.
+    files: ['src/dsp.ts', 'src/midi.ts', 'src/wav.ts'],
     rules: { 'no-bitwise': 'off' },
   },
 ]
