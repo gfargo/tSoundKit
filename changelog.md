@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/gfargo/tSoundKit/compare/v0.3.1...v0.3.2) (2026-12-12)
+
+
+### 🐞 Bug Fixes
+
+* **dsp:** true-peak limiting, alias-free drive and resampling, quieter filter tails ([3655308](https://github.com/gfargo/tSoundKit/commit/3655308ed03b6aea73c61551a69eeb3e0f46bb46))
+* **dsp:** true-peak limiting, alias-free drive and resampling, quieter filter tails ([d681abf](https://github.com/gfargo/tSoundKit/commit/d681abfe4284d735a7756ced181d8847fd3c560b))
+
 ## [0.3.1](https://github.com/gfargo/tSoundKit/compare/v0.3.0...v0.3.1) (2026-12-12)
 
 
