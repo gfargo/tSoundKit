@@ -55,6 +55,12 @@ The longest a key counts as held after an auto-repeat character.
 */
 const MAX_REPEAT_HOLD_MS = 250
 
+/**
+The longest gap that can be the OS's delay before auto-repeat. Windows goes
+up to a second; X and Wayland desktops default to 500 to 660 ms.
+*/
+const MAX_INITIAL_DELAY_MS = 1200
+
 const defaultTimers: TrackerTimers = {
   set: (callback, ms) => setTimeout(callback, ms),
   clear(handle) {
@@ -212,9 +218,13 @@ export class KeyTracker {
       // A fresh strike, even if the key still looked held: play it again.
       if (held) {
         this.up(key)
-        if (gap < firstHoldMs) {
-          this.maybeDelay.set(key, gap)
-        }
+      }
+
+      // If fast repeats follow, this was really the first auto-repeat and its
+      // gap is the OS's delay. The key may already have been let go here,
+      // when that delay is longer than the first hold.
+      if (followUps === 0 && gap <= MAX_INITIAL_DELAY_MS) {
+        this.maybeDelay.set(key, gap)
       }
 
       this.down(key)

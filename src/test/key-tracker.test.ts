@@ -160,6 +160,28 @@ test('learns the delay before auto-repeat, so later holds never re-strike', (t) 
   t.deepEqual(events, ['down s', 'up s', 'down a', 'up a'])
 })
 
+test('learns a delay before auto-repeat longer than the first hold', (t) => {
+  // KDE waits 600 ms before auto-repeat and plain X 660 ms, longer than a
+  // key first counts as held.
+  const { tracker, events, advance } = setup()
+  const hold = (key: string) => {
+    tracker.handle(key, undefined)
+    advance(660)
+    for (let index = 0; index < 20; index++) {
+      tracker.handle(key, undefined)
+      advance(40)
+    }
+
+    advance(1000)
+  }
+
+  hold('a')
+  events.length = 0
+  hold('s')
+  hold('a')
+  t.deepEqual(events, ['down s', 'up s', 'down a', 'up a'])
+})
+
 test('striking the same key twice still plays it twice', (t) => {
   const { tracker, events, advance } = setup()
   tracker.handle('a', undefined)
