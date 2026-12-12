@@ -12,6 +12,7 @@
     "./dsp": "./dist/dsp.js",
     "./ink": "./dist/ink.js",
     "./key-tracker": "./dist/key-tracker.js",
+    "./keymap": "./dist/keymap.js",
     "./keys": "./dist/keys.js",
     "./launch": "./dist/launch.js",
     "./midi": "./dist/midi.js",

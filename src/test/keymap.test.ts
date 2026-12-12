@@ -1,0 +1,114 @@
+import test from 'ava'
+import type { Key } from 'ink'
+import {
+  actionFor,
+  formatBinding,
+  helpRows,
+  keyClashes,
+  keyMap,
+  SHARED_KEYS,
+} from '../keymap.js'
+
+const key = (changes: Partial<Key> = {}): Key => ({
+  upArrow: false,
+  downArrow: false,
+  leftArrow: false,
+  rightArrow: false,
+  pageDown: false,
+  pageUp: false,
+  home: false,
+  end: false,
+  return: false,
+  escape: false,
+  ctrl: false,
+  shift: false,
+  tab: false,
+  backspace: false,
+  delete: false,
+  meta: false,
+  super: false,
+  hyper: false,
+  capsLock: false,
+  numLock: false,
+  ...changes,
+})
+
+const shared = keyMap()
+
+test('the shared keys', (t) => {
+  t.is(actionFor(shared, '', key({ return: true })), 'record')
+  t.is(actionFor(shared, ' ', key()), 'playStop')
+  t.is(actionFor(shared, '', key({ backspace: true })), 'takeBackNote')
+  t.is(
+    actionFor(shared, '', key({ backspace: true, shift: true })),
+    'takeBackLayer'
+  )
+  t.is(
+    actionFor(shared, '', key({ backspace: true, meta: true })),
+    'takeBackLayer'
+  )
+  t.is(actionFor(shared, '', key({ delete: true })), 'takeBackLayer')
+  t.is(actionFor(shared, '\\', key()), 'clear')
+  t.is(actionFor(shared, '0', key()), 'tapTempo')
+  t.is(actionFor(shared, '5', key()), 'click')
+  t.is(actionFor(shared, '8', key()), 'quantize')
+  t.is(actionFor(shared, '9', key()), 'exportMidi')
+  t.is(actionFor(shared, '?', key()), 'help')
+  t.is(actionFor(shared, '', key({ escape: true })), 'silence')
+  t.is(actionFor(shared, 'c', key({ ctrl: true })), 'quit')
+  t.is(actionFor(shared, 'z', key({ ctrl: true })), 'suspend')
+})
+
+test('tempo keys match with and without Shift', (t) => {
+  t.is(actionFor(shared, '-', key()), 'tempoDown')
+  t.is(actionFor(shared, '_', key()), 'tempoDown')
+  t.is(actionFor(shared, '=', key()), 'tempoUp')
+  t.is(actionFor(shared, '+', key()), 'tempoUp')
+})
+
+test('other keys are not shared actions', (t) => {
+  t.is(actionFor(shared, 'c', key()), undefined)
+  t.is(actionFor(shared, '|', key()), undefined)
+  t.is(actionFor(shared, ')', key()), undefined)
+  t.is(actionFor(shared, 'a', key()), undefined)
+})
+
+test('an app can move or drop an action', (t) => {
+  const piano = keyMap({
+    playStop: { keys: [{ name: 'tab' }] },
+    quantize: { label: 'Snap new notes to a grid' },
+    clear: undefined,
+  })
+  t.is(actionFor(piano, ' ', key()), undefined)
+  t.is(actionFor(piano, '', key({ tab: true })), 'playStop')
+  t.is(actionFor(piano, '\\', key()), undefined)
+  t.is(piano.quantize?.label, 'Snap new notes to a grid')
+  t.deepEqual(piano.quantize?.keys, SHARED_KEYS.quantize.keys)
+})
+
+test('help rows name the keys', (t) => {
+  const rows = helpRows(shared)
+  t.deepEqual(rows[0], {
+    action: 'record',
+    keys: 'Enter',
+    label: 'Record, close the loop, overdub',
+  })
+  t.is(
+    rows.find((row) => row.action === 'takeBackLayer')?.keys,
+    'Delete, Shift+Backspace, Alt+Backspace'
+  )
+  t.is(rows.find((row) => row.action === 'help')?.keys, '?')
+  t.is(formatBinding({ char: 'c', ctrl: true }), 'Ctrl+C')
+  t.is(formatBinding({ char: 'l', shift: true }), 'Shift+L')
+})
+
+test('the shared keys do not clash, and an app can check its own', (t) => {
+  t.deepEqual(keyClashes(shared), [])
+  t.deepEqual(
+    keyClashes({
+      ...shared,
+      patterns: { keys: [{ char: '5' }, { char: '6' }], label: 'Pattern' },
+    }),
+    [['click', 'patterns', '5']]
+  )
+})
