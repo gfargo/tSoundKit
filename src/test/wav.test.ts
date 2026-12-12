@@ -1,5 +1,12 @@
 import test from 'ava'
-import { decodeWav, encodeWav, resample } from '../wav.js'
+import {
+  decodeWav,
+  encodeWav,
+  Pcm16Encoder,
+  resample,
+  resampledLength,
+  resampleInto,
+} from '../wav.js'
 
 test('WAV files survive a round trip', (t) => {
   const samples = Float32Array.from([0, 0.5, -0.5, 1, -1, 0.25])
@@ -64,4 +71,86 @@ test('resampling changes the length', (t) => {
   t.is(resample(data, 100, 50).length, 50)
   t.is(resample(data, 50, 100).length, 200)
   t.is(resample(data, 100, 100), data)
+})
+
+const tone = (frequency: number, sampleRate: number, seconds = 0.5) =>
+  Float32Array.from(
+    { length: Math.round(seconds * sampleRate) },
+    (_, index) => 0.5 * Math.sin((2 * Math.PI * frequency * index) / sampleRate)
+  )
+
+const rms = (data: Float32Array) => {
+  let sum = 0
+  for (const value of data) {
+    sum += value * value
+  }
+
+  return Math.sqrt(sum / data.length)
+}
+
+test('resampling keeps a tone that fits the new rate', (t) => {
+  const down = resample(tone(1000, 44_100), 44_100, 22_050)
+  // 0.5 peak is 0.354 RMS; skip the edges.
+  const downLevel = rms(down.subarray(500, -500))
+  t.true(Math.abs(downLevel - 0.354) < 0.005)
+  const up = resample(tone(1000, 22_050), 22_050, 48_000)
+  const upLevel = rms(up.subarray(500, -500))
+  t.true(Math.abs(upLevel - 0.354) < 0.005)
+})
+
+test('resampling down drops a tone above the new Nyquist instead of folding it back', (t) => {
+  // 15 kHz can't exist at 22.05 kHz; straight-line interpolation folds it
+  // down to 7.05 kHz at nearly its full level.
+  const down = resample(tone(15_000, 44_100), 44_100, 22_050)
+  t.true(rms(down.subarray(500, -500)) < 0.001)
+})
+
+test('the PCM encoder rounds within one step, keeps silence silent and clamps', (t) => {
+  const encoder = new Pcm16Encoder()
+  const input = Float32Array.from([0, 0.5, -0.5, 2, -2, 0.25, 0])
+  const pcm = new DataView(encoder.encode(input).buffer)
+  t.is(pcm.getInt16(0, true), 0)
+  t.true(Math.abs(pcm.getInt16(2, true) - 16_384) <= 1)
+  t.true(Math.abs(pcm.getInt16(4, true) + 16_384) <= 1)
+  t.is(pcm.getInt16(6, true), 32_767)
+  t.is(pcm.getInt16(8, true), -32_768)
+  t.true(Math.abs(pcm.getInt16(10, true) - 8192) <= 1)
+  t.is(pcm.getInt16(12, true), 0)
+})
+
+test('dither makes a signal below one step come through on average', (t) => {
+  // 0.3 of a step: plain rounding gives all zeros.
+  const level = 0.3 / 32_767
+  const input = new Float32Array(20_000).fill(level)
+  const bytes = new Pcm16Encoder().encode(input)
+  const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2)
+  let sum = 0
+  for (const value of pcm) {
+    sum += value
+  }
+
+  t.true(Math.abs(sum / pcm.length - 0.3) < 0.03)
+})
+
+test('resampling a slice at a time gives the same sound as all at once', (t) => {
+  const data = Float32Array.from(
+    { length: 5000 },
+    (_, index) => Math.sin(index * 0.37) * Math.cos(index * 0.011)
+  )
+  const from = 44_100 * 2 ** (-5 / 12)
+  const whole = resample(data, from, 44_100)
+  const sliced = new Float32Array(resampledLength(data.length, from, 44_100))
+  t.is(sliced.length, whole.length)
+  for (let start = 0; start < sliced.length; start += 777) {
+    resampleInto(
+      data,
+      from,
+      44_100,
+      sliced,
+      start,
+      Math.min(sliced.length, start + 777)
+    )
+  }
+
+  t.deepEqual(sliced, whole)
 })

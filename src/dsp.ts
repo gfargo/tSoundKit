@@ -170,3 +170,166 @@ export const trimSilence = (
 
   return data.subarray(0, end)
 }
+
+export type LimiterOptions = {
+  sampleRate: number
+  /**
+  Interleaved channels in the audio given to `process`.
+  */
+  channels?: number
+  /**
+  The loudest the output may get. Below 1 leaves room for the player's own
+  resampling, which can overshoot between samples.
+  */
+  ceiling?: number
+  /**
+  Seconds the limiter looks ahead, so it can turn the level down before a
+  peak arrives instead of clipping it. The audio is delayed by this much.
+  */
+  lookahead?: number
+  /**
+  Seconds the level takes to come back up after a peak.
+  */
+  release?: number
+}
+
+/**
+A look-ahead peak limiter for the master bus. Where a plain clipper or
+waveshaper bends the waveform (and is heard as crackle on loud chords), this
+turns the whole mix down smoothly for the few milliseconds a peak needs, so
+the output never passes the ceiling and the sound keeps its shape.
+
+All channels share one gain, so the stereo image doesn't move.
+*/
+export class Limiter {
+  /**
+  Frames of delay the limiter adds.
+  */
+  readonly latency: number
+  private readonly channels: number
+  private readonly ceiling: number
+  private readonly releaseCoefficient: number
+  private readonly window: number
+  /**
+  The delayed audio, a ring of `window` frames.
+  */
+  private readonly delay: Float32Array
+  /**
+  Gains needed by the frames in the window, a ring of `window` entries, and
+  their running sum for the smoothing average.
+  */
+  private readonly smoothing: Float64Array
+  private smoothingSum: number
+  /**
+  A monotonic queue over the window: frame positions whose needed gain could
+  still be the window's lowest.
+  */
+  private readonly queueFrames: Float64Array
+  private readonly queueGains: Float64Array
+  private queueHead = 0
+  private queueTail = 0
+  private envelope = 1
+  private position = 0
+  private lowest = 1
+
+  constructor({
+    sampleRate,
+    channels = 2,
+    ceiling = 0.89,
+    lookahead = 0.0015,
+    release = 0.12,
+  }: LimiterOptions) {
+    this.channels = channels
+    this.ceiling = ceiling
+    this.window = Math.max(1, Math.round(lookahead * sampleRate))
+    this.latency = this.window - 1
+    this.releaseCoefficient = Math.exp(-1 / Math.max(1, release * sampleRate))
+    this.delay = new Float32Array(this.window * channels)
+    this.smoothing = new Float64Array(this.window).fill(1)
+    this.smoothingSum = this.window
+    this.queueFrames = new Float64Array(this.window + 1)
+    this.queueGains = new Float64Array(this.window + 1)
+  }
+
+  /**
+  The lowest gain applied since the last call, 1 when the limiter did
+  nothing. For a gain-reduction meter.
+  */
+  takeReduction(): number {
+    const { lowest } = this
+    this.lowest = 1
+    return lowest
+  }
+
+  /**
+  Limit interleaved audio in place. The output is the input delayed by
+  `latency` frames.
+  */
+  process(data: Float32Array): Float32Array {
+    const { channels, ceiling, window, delay, smoothing } = this
+    const capacity = window + 1
+    const frames = Math.floor(data.length / channels)
+    for (let frame = 0; frame < frames; frame++) {
+      const base = frame * channels
+      let peak = 0
+      for (let channel = 0; channel < channels; channel++) {
+        const magnitude = Math.abs(data[base + channel]!)
+        if (magnitude > peak) {
+          peak = magnitude
+        }
+      }
+
+      const needed = peak > ceiling ? ceiling / peak : 1
+      const at = this.position
+      // Keep the queue rising from head to tail, so its head is the lowest
+      // gain needed by any frame still in the window.
+      while (
+        this.queueTail !== this.queueHead &&
+        this.queueGains[(this.queueTail + capacity - 1) % capacity]! >= needed
+      ) {
+        this.queueTail = (this.queueTail + capacity - 1) % capacity
+      }
+
+      this.queueFrames[this.queueTail] = at
+      this.queueGains[this.queueTail] = needed
+      this.queueTail = (this.queueTail + 1) % capacity
+      while (this.queueFrames[this.queueHead]! <= at - window) {
+        this.queueHead = (this.queueHead + 1) % capacity
+      }
+
+      const held = this.queueGains[this.queueHead]!
+      // Drop at once to what the window needs; recover gently.
+      this.envelope =
+        held < this.envelope
+          ? held
+          : held - (held - this.envelope) * this.releaseCoefficient
+      // Average the last `window` envelope values: the gain glides down over
+      // the look-ahead and reaches the peak's level just as the peak leaves
+      // the delay.
+      const slot = at % window
+      this.smoothingSum += this.envelope - smoothing[slot]!
+      smoothing[slot] = this.envelope
+      const gain = Math.min(1, this.smoothingSum / window)
+      if (gain < this.lowest) {
+        this.lowest = gain
+      }
+
+      // Store this frame, then play the one from `latency` frames ago.
+      const written = slot * channels
+      const read = ((at + 1) % window) * channels
+      for (let channel = 0; channel < channels; channel++) {
+        delay[written + channel] = data[base + channel]!
+      }
+
+      for (let channel = 0; channel < channels; channel++) {
+        const output = delay[read + channel]! * gain
+        // Rounding in the running average can leave a hair over the ceiling.
+        data[base + channel] = Math.min(ceiling, Math.max(-ceiling, output))
+      }
+
+      this.position++
+    }
+
+    return data
+  }
+}

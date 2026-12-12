@@ -13,7 +13,8 @@ const EXTENSIBLE = 0xff_fe
 
 /**
 Encode audio as a 16-bit PCM WAV file. `samples` is interleaved when there is
-more than one channel.
+more than one channel. The audio is dithered, as `Pcm16Encoder` does, with a
+fixed seed so the same audio always makes the same file.
 */
 export const encodeWav = (
   samples: Float32Array,
@@ -42,15 +43,81 @@ export const encodeWav = (
   view.setUint16(34, 16, true)
   ascii('data', 36)
   view.setUint32(40, dataSize, true)
-  for (const [index, value] of samples.entries()) {
-    view.setInt16(44 + index * 2, toInt16(value), true)
-  }
-
+  bytes.set(new Pcm16Encoder().encode(samples), 44)
   return bytes
 }
 
+/**
+One sample from -1..1 to a 16-bit integer, clamped, with no dither.
+*/
 export const toInt16 = (value: number): number =>
   Math.round(Math.max(-1, Math.min(1, value)) * 32_767)
+
+const ENDIAN_PROBE = new Uint16Array([1])
+const LITTLE_ENDIAN =
+  new Uint8Array(ENDIAN_PROBE.buffer, ENDIAN_PROBE.byteOffset, 2)[0] === 1
+
+/**
+Turns float audio into 16-bit little-endian PCM for a player or a file.
+
+Rounding to 16 bits on its own leaves a faint distortion that follows the
+music, heard as grit on the tail of a quiet, fading note. TPDF dither (a
+least-significant bit of noise) turns it into a steady hiss about 90 dB down,
+which the ear ignores. Samples that are exactly zero stay zero, so silence
+is silent. Keep one encoder per stream: its noise carries on from one chunk
+to the next.
+*/
+export class Pcm16Encoder {
+  private state: number
+
+  constructor(seed = 0x2f_6b_1d_93) {
+    this.state = seed >>> 0 === 0 ? 1 : seed >>> 0
+  }
+
+  /**
+  A new buffer of `samples.length` 16-bit samples, little-endian.
+  */
+  encode(samples: Float32Array): Uint8Array {
+    const pcm = new Int16Array(samples.length)
+    let { state } = this
+    let index = -1
+    for (const value of samples) {
+      index++
+      if (value === 0) {
+        continue
+      }
+
+      // Two uniform values make triangular noise of +-1 LSB (xorshift32).
+      state ^= state << 13
+      state ^= state >>> 17
+      state ^= state << 5
+      const first = (state >>> 0) / 4_294_967_296
+      state ^= state << 13
+      state ^= state >>> 17
+      state ^= state << 5
+      const second = (state >>> 0) / 4_294_967_296
+      const scaled = value * 32_767 + first - second
+      pcm[index] =
+        scaled >= 32_767
+          ? 32_767
+          : scaled <= -32_768
+            ? -32_768
+            : Math.round(scaled)
+    }
+
+    this.state = state
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+    if (!LITTLE_ENDIAN) {
+      for (let at = 0; at < bytes.length; at += 2) {
+        const low = bytes[at]!
+        bytes[at] = bytes[at + 1]!
+        bytes[at + 1] = low
+      }
+    }
+
+    return bytes
+  }
+}
 
 /**
 Decode a PCM (8, 16, 24 or 32-bit) or 32/64-bit float WAV file, mixed down to
@@ -164,8 +231,51 @@ const sampleReader = (
 }
 
 /**
-Change the sample rate of mono audio with linear interpolation. Also used to
-pitch a sound: resampling by 2 plays it an octave higher.
+Zero crossings of the resampling filter on each side. More is sharper and
+slower; 16 keeps aliasing about 80 dB down.
+*/
+const SINC_ZEROS = 16
+/**
+Table entries per zero crossing; the filter between entries is interpolated.
+*/
+const SINC_STEPS = 512
+
+/**
+A Blackman-windowed sinc from 0 to `SINC_ZEROS`, one entry past the end so
+interpolation never reads outside it.
+*/
+let sincTable: Float64Array | undefined
+const sinc = (): Float64Array => {
+  if (sincTable) {
+    return sincTable
+  }
+
+  const size = SINC_ZEROS * SINC_STEPS + 2
+  sincTable = new Float64Array(size)
+  for (let index = 0; index < size; index++) {
+    const x = index / SINC_STEPS
+    if (x >= SINC_ZEROS) {
+      break
+    }
+
+    const value = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x)
+    const t = 0.5 + x / (2 * SINC_ZEROS)
+    const window =
+      0.42 - 0.5 * Math.cos(2 * Math.PI * t) + 0.08 * Math.cos(4 * Math.PI * t)
+    sincTable[index] = value * window
+  }
+
+  return sincTable
+}
+
+/**
+Change the sample rate of mono audio. Also used to pitch a sound:
+resampling from twice the rate plays it an octave higher.
+
+The audio is band-limited with a windowed-sinc filter, so lowering the rate
+or pitching a sound up doesn't fold its top end back down as harsh, metallic
+aliasing (straight-line interpolation does, which is most audible on hi-hats
+and cymbals).
 */
 export const resample = (
   data: Float32Array,
@@ -176,17 +286,80 @@ export const resample = (
     return data
   }
 
-  const ratio = from / to
-  const length = Math.max(1, Math.floor(data.length / ratio))
-  const output = new Float32Array(length)
-  for (let index = 0; index < length; index++) {
-    const position = index * ratio
-    const left = Math.floor(position)
-    const fraction = position - left
-    const a = data[left] ?? 0
-    const b = data[left + 1] ?? a
-    output[index] = a + (b - a) * fraction
-  }
-
+  const output = new Float32Array(resampledLength(data.length, from, to))
+  resampleInto(data, from, to, output)
   return output
+}
+
+/**
+How many samples `resample` returns for `length` samples.
+*/
+export const resampledLength = (
+  length: number,
+  from: number,
+  to: number
+): number =>
+  from === to ? length : Math.max(1, Math.floor(length / (from / to)))
+
+/**
+Fill `output[start..end)` with what `resample` would put there. Doing a long
+sound a slice at a time keeps a busy thread (one that also feeds a player)
+from stalling.
+*/
+export const resampleInto = (
+  data: Float32Array,
+  from: number,
+  to: number,
+  output: Float32Array,
+  start = 0,
+  end = output.length
+): void => {
+  const ratio = from / to
+  const table = sinc()
+  // Going down, the filter's cutoff follows the new, lower Nyquist.
+  const cutoff = Math.min(1, 1 / ratio)
+  // Table steps per input sample, and the end of the table.
+  const step = cutoff * SINC_STEPS
+  const limit = SINC_ZEROS * SINC_STEPS
+  const count = data.length
+  for (let index = start; index < end; index++) {
+    const position = index * ratio
+    const center = Math.floor(position)
+    const fraction = position - center
+    let sum = 0
+    let weights = 0
+    // Taps at and left of the position, then right of it, walking out until
+    // the filter ends or the sound does.
+    let tap = center
+    for (let at = fraction * step; at < limit && tap >= 0; at += step) {
+      // `| 0` is three times faster than Math.trunc here, and `at` is never negative.
+      // eslint-disable-next-line unicorn/prefer-math-trunc
+      const whole = at | 0
+      const low = table[whole]!
+      const weight = low + (table[whole + 1]! - low) * (at - whole)
+      sum += data[tap]! * weight
+      weights += weight
+      tap--
+    }
+
+    tap = center + 1
+    for (
+      let at = (1 - fraction) * step;
+      at < limit && tap < count;
+      at += step
+    ) {
+      // `| 0` is three times faster than Math.trunc here, and `at` is never negative.
+      // eslint-disable-next-line unicorn/prefer-math-trunc
+      const whole = at | 0
+      const low = table[whole]!
+      const weight = low + (table[whole + 1]! - low) * (at - whole)
+      sum += data[tap]! * weight
+      weights += weight
+      tap++
+    }
+
+    // Dividing by the weights used keeps the level right at the edges,
+    // where part of the filter falls outside the sound.
+    output[index] = weights === 0 ? 0 : sum / weights
+  }
 }
