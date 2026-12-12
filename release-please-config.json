@@ -6,35 +6,36 @@
     ".": {
       "release-type": "node",
       "package-name": "@gfargo/tsoundkit",
+      "initial-version": "0.1.0",
       "include-component-in-tag": false,
       "changelog-sections": [
         {
           "type": "feat",
-          "section": "\ud83c\udf1f New Features"
+          "section": "🌟 New Features"
         },
         {
           "type": "fix",
-          "section": "\ud83d\udc1e Bug Fixes"
+          "section": "🐞 Bug Fixes"
         },
         {
           "type": "refactor",
-          "section": "\ud83d\udce6 Code Refactoring"
+          "section": "📦 Code Refactoring"
         },
         {
           "type": "docs",
-          "section": "\ud83d\udcdd Documentation"
+          "section": "📝 Documentation"
         },
         {
           "type": "style",
-          "section": "\ud83c\udfa8 Styles"
+          "section": "🎨 Styles"
         },
         {
           "type": "test",
-          "section": "\u2705 Tests"
+          "section": "✅ Tests"
         },
         {
           "type": "perf",
-          "section": "\ud83d\ude80 Performance Improvements"
+          "section": "🚀 Performance Improvements"
         },
         {
           "type": "chore",
