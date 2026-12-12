@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/gfargo/tSoundKit/compare/v0.2.1...v0.3.0) (2026-12-12)
+
+
+### 🌟 New Features
+
+* a bounded undo history for taking back recorded notes and hits ([ea986b3](https://github.com/gfargo/tSoundKit/commit/ea986b3ea26b523712a7ea3c11a5373f9dfd9502))
+* a bounded undo history for taking back recorded notes and hits ([2475182](https://github.com/gfargo/tSoundKit/commit/24751822cb4298afc235590391f59a4f06c77976))
+
 ## [0.2.1](https://github.com/gfargo/tSoundKit/compare/v0.2.0...v0.2.1) (2026-12-12)
 
 
