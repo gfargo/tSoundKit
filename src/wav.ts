@@ -80,9 +80,11 @@ export class Pcm16Encoder {
   encode(samples: Float32Array): Uint8Array {
     const pcm = new Int16Array(samples.length)
     let { state } = this
-    let index = -1
-    for (const value of samples) {
-      index++
+    // An indexed loop is twice as fast as `entries()` on the small blocks a
+    // stream sends.
+    // eslint-disable-next-line unicorn/no-for-loop
+    for (let index = 0; index < samples.length; index++) {
+      const value = samples[index]!
       if (value === 0) {
         continue
       }
@@ -299,7 +301,9 @@ export const resampledLength = (
   from: number,
   to: number
 ): number =>
-  from === to ? length : Math.max(1, Math.floor(length / (from / to)))
+  // `length * to / from`, not `length / (from / to)`: the rounded ratio can
+  // land a hair under a whole number and lose the last sample.
+  from === to ? length : Math.max(1, Math.floor((length * to) / from))
 
 /**
 Fill `output[start..end)` with what `resample` would put there. Doing a long
@@ -322,6 +326,20 @@ export const resampleInto = (
   const step = cutoff * SINC_STEPS
   const limit = SINC_ZEROS * SINC_STEPS
   const count = data.length
+  // The filter's weight from `first` to its end: the taps that fall where the
+  // sound has ended or not begun yet, which are silence.
+  const tail = (first: number): number => {
+    let weights = 0
+    for (let at = first; at < limit; at += step) {
+      // eslint-disable-next-line unicorn/prefer-math-trunc
+      const whole = at | 0
+      const low = table[whole]!
+      weights += low + (table[whole + 1]! - low) * (at - whole)
+    }
+
+    return weights
+  }
+
   for (let index = start; index < end; index++) {
     const position = index * ratio
     const center = Math.floor(position)
@@ -342,6 +360,10 @@ export const resampleInto = (
       tap--
     }
 
+    if (tap < 0) {
+      weights += tail((fraction + center + 1) * step)
+    }
+
     tap = center + 1
     for (
       let at = (1 - fraction) * step;
@@ -358,8 +380,13 @@ export const resampleInto = (
       tap++
     }
 
-    // Dividing by the weights used keeps the level right at the edges,
-    // where part of the filter falls outside the sound.
-    output[index] = weights === 0 ? 0 : sum / weights
+    if (tap >= count) {
+      weights += tail((1 - fraction + count - center - 1) * step)
+    }
+
+    // The whole filter's weight sets the gain, silence included, so a tone
+    // keeps its level and a sound that stops short rings no louder than it
+    // played.
+    output[index] = sum / weights
   }
 }

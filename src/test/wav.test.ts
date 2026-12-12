@@ -105,6 +105,25 @@ test('resampling down drops a tone above the new Nyquist instead of folding it b
   t.true(rms(down.subarray(500, -500)) < 0.001)
 })
 
+test('a sound cut off short rings no louder than it played', (t) => {
+  // Full-scale top-end content that stops dead: the worst case at an edge.
+  const input = new Float32Array(2000).map((_, index) =>
+    index % 2 === 0 ? 1 : -1
+  )
+  for (const [from, to] of [
+    [22_050, 44_100],
+    [44_100, 66_150],
+    [44_100, 46_722],
+  ] as const) {
+    let peak = 0
+    for (const value of resample(input, from, to)) {
+      peak = Math.max(peak, Math.abs(value))
+    }
+
+    t.true(peak < 1.4, `${from} to ${to} peaked at ${peak}`)
+  }
+})
+
 test('the PCM encoder rounds within one step, keeps silence silent and clamps', (t) => {
   const encoder = new Pcm16Encoder()
   const input = Float32Array.from([0, 0.5, -0.5, 2, -2, 0.25, 0])
@@ -153,4 +172,10 @@ test('resampling a slice at a time gives the same sound as all at once', (t) => 
   }
 
   t.deepEqual(sliced, whole)
+})
+
+test('resampling keeps every whole sample of the new length', (t) => {
+  // 20 ms at 48 kHz is exactly 882 samples at 44.1 kHz.
+  t.is(resampledLength(960, 48_000, 44_100), 882)
+  t.is(resampledLength(4320, 48_000, 44_100), 3969)
 })
