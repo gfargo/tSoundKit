@@ -16,6 +16,7 @@
     "./players": "./dist/players.js",
     "./stream": "./dist/stream.js",
     "./terminal": "./dist/terminal.js",
+    "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
     "./package.json": "./package.json"
   },
