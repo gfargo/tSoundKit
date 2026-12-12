@@ -6,7 +6,6 @@
 ### 🌟 New Features
 
 * shared player-name messages, a latency override and clearer start failures ([973f0b0](https://github.com/gfargo/tSoundKit/commit/973f0b065d6d9c85bb1fbdb2e316d91732fc2e05))
-* shared player-name messages, a latency override and clearer start failures ([3d7ca4c](https://github.com/gfargo/tSoundKit/commit/3d7ca4c0ba869cfd0e230a7076978402f7af2a60))
 * stream a renderer to a player and keep it playing when the player stops ([ac4790e](https://github.com/gfargo/tSoundKit/commit/ac4790e985f6a9d1ea684fcd2298c1687a119eb1))
 
 ## [0.1.1](https://github.com/gfargo/tSoundKit/compare/v0.1.0...v0.1.1) (2026-12-12)
