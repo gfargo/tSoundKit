@@ -1,0 +1,179 @@
+import { fadeEdges, noise } from './dsp.js'
+
+/**
+The metronome all three apps share: one short, bright tick with a little
+noise, higher on the first beat of each bar, and the beats it falls on
+between two points in time, counting in included.
+*/
+
+/**
+Pitch of the click on the first beat of a bar and on the others, in Hz.
+*/
+export const CLICK_FREQUENCIES = { accent: 2000, beat: 1400 } as const
+
+/**
+How long a click lasts, in seconds.
+*/
+export const CLICK_LENGTH = 0.03
+
+/**
+One click at `sampleRate`: a decaying tone with a touch of seeded noise, so
+every click sounds the same, and faded at both edges so it never clicks
+itself. `accent` gives the higher one for the first beat of a bar.
+*/
+export const clickSound = (
+  sampleRate: number,
+  accent: boolean
+): Float32Array => {
+  const frequency = accent ? CLICK_FREQUENCIES.accent : CLICK_FREQUENCIES.beat
+  const length = Math.max(1, Math.round(sampleRate * CLICK_LENGTH))
+  const sound = new Float32Array(length)
+  const random = noise(7)
+  for (let index = 0; index < length; index++) {
+    const time = index / sampleRate
+    sound[index] =
+      Math.exp(-time / 0.006) *
+      (0.8 * Math.sin(2 * Math.PI * frequency * time) + 0.1 * random())
+  }
+
+  return fadeEdges(sound, sampleRate, 0.0005, 0.003)
+}
+
+/**
+Both clicks at `sampleRate`: `high` for the first beat of a bar, `low` for
+the rest.
+*/
+export const clickSounds = (
+  sampleRate: number
+): { high: Float32Array; low: Float32Array } => ({
+  high: clickSound(sampleRate, true),
+  low: clickSound(sampleRate, false),
+})
+
+export type ClickBeat = {
+  /**
+  The beat, counting from 0 at the start. Count-in beats are below 0.
+  */
+  beat: number
+  /**
+  The first beat of a bar, to play the higher click on.
+  */
+  accent: boolean
+}
+
+export type BeatsBetweenOptions = {
+  /**
+  Beats in a bar. Default 4.
+  */
+  beatsPerBar?: number
+  /**
+  How many units of `from` and `to` make a beat, such as the ticks per
+  beat of a loop. Default 1, so they count beats.
+  */
+  ticksPerBeat?: number
+}
+
+/**
+The whole beats from `from` up to but not including `to`, so blocks laid
+end to end click each beat once. Beat 0 starts a bar, and so does every
+`beatsPerBar` beats from it, before it as well as after.
+*/
+export const beatsBetween = (
+  from: number,
+  to: number,
+  { beatsPerBar = 4, ticksPerBeat = 1 }: BeatsBetweenOptions = {}
+): ClickBeat[] => {
+  const bar = Math.max(1, Math.round(beatsPerBar))
+  const beats: ClickBeat[] = []
+  for (
+    let beat = Math.ceil(from / ticksPerBeat);
+    beat * ticksPerBeat < to;
+    beat++
+  ) {
+    beats.push({ beat, accent: ((beat % bar) + bar) % bar === 0 })
+  }
+
+  return beats
+}
+
+export type ClickTimesOptions = {
+  /**
+  When beat 0 is, in seconds on the clock `from` and `to` use.
+  */
+  start: number
+  /**
+  Beats per minute.
+  */
+  tempo: number
+  /**
+  Beats in a bar. Default 4.
+  */
+  beatsPerBar?: number
+  /**
+  Bars of clicks before `start`. Default 0.
+  */
+  countIn?: number
+  /**
+  Click on every beat after the count-in too. Default true; turn it off to
+  count in alone, as the apps do with the click switched off.
+  */
+  metronome?: boolean
+  /**
+  The last beat to click before, when the clicks should stop, such as at
+  the end of a take. Default none.
+  */
+  until?: number
+}
+
+export type ClickTime = ClickBeat & {
+  /**
+  When to play it, on the same clock as `start`.
+  */
+  time: number
+  /**
+  Beats left in the count-in, this one included, or undefined once it's
+  over: 4, 3, 2, 1 for a bar of four.
+  */
+  countingIn: number | undefined
+}
+
+/**
+The clicks that fall from `from` up to but not including `to`, in seconds,
+for a stream that renders a block at a time: the count-in bars before
+`start` and, with the metronome on, every beat from `start` on.
+*/
+export const clicksBetween = (
+  from: number,
+  to: number,
+  {
+    start,
+    tempo,
+    beatsPerBar = 4,
+    countIn = 0,
+    metronome = true,
+    until = Infinity,
+  }: ClickTimesOptions
+): ClickTime[] => {
+  const beat = 60 / tempo
+  const first = -Math.max(0, Math.round(countIn)) * Math.max(1, beatsPerBar)
+  const last = metronome ? until : Math.min(0, until)
+  return beatsBetween((from - start) / beat, (to - start) / beat, {
+    beatsPerBar,
+  })
+    .filter((click) => click.beat >= first && click.beat < last)
+    .map((click) => ({
+      ...click,
+      time: start + click.beat * beat,
+      countingIn: click.beat < 0 ? -click.beat : undefined,
+    }))
+}
+
+/**
+How long a count-in of `bars` lasts, in seconds, to start playback that
+long before the bar it should land on.
+*/
+export const countInLength = (
+  bars: number,
+  tempo: number,
+  beatsPerBar = 4
+): number => (Math.max(0, Math.round(bars)) * beatsPerBar * 60) / tempo

@@ -1,0 +1,232 @@
+import type { SettingsSchema } from './settings.js'
+
+/**
+Snap to the grid: the note values every app quantizes to, their length in
+ticks or seconds, and snapping a time, a tick or a whole note onto the
+nearest grid line, all the way or part of the way.
+*/
+
+/**
+What to snap to: nothing, or quarter, eighth, sixteenth or thirty-second
+notes.
+*/
+export type Quantize = 'off' | '1/4' | '1/8' | '1/16' | '1/32'
+
+/**
+Every grid, coarsest first after `off`, in the order a key cycles through.
+*/
+export const QUANTIZE_STEPS: readonly Quantize[] = [
+  'off',
+  '1/4',
+  '1/8',
+  '1/16',
+  '1/32',
+]
+
+const choices = `${QUANTIZE_STEPS.slice(0, -1).join(', ')} or ${QUANTIZE_STEPS.at(-1)!}`
+
+/**
+The settings entry for an app that keeps its grid in its settings file.
+*/
+export const QUANTIZE_SETTINGS = {
+  quantize: 'string',
+} as const satisfies SettingsSchema
+
+export const isQuantize = (value: unknown): value is Quantize =>
+  (QUANTIZE_STEPS as readonly unknown[]).includes(value)
+
+/**
+Read a grid as typed: `off`, `1/16`, and also `16`, `16th` or `1/16th`,
+in any case and with spaces around it. Undefined when it isn't one.
+*/
+export const parseQuantize = (value: unknown): Quantize | undefined => {
+  if (typeof value !== 'string') {
+    return undefined
+  }
+
+  const text = value.trim().toLowerCase()
+  if (text === 'off') {
+    return 'off'
+  }
+
+  const match = /^(?:1\/)?(?<count>\d+)(?:st|nd|rd|th)?$/v.exec(text)
+  const count = match?.groups?.['count']
+  const note = count === undefined ? undefined : `1/${Number(count)}`
+  return isQuantize(note) ? note : undefined
+}
+
+/**
+Checks a grid flag. Returns why it can't be used, or nothing when it is fine
+or not set.
+*/
+export const quantizeProblem = (
+  value: unknown,
+  flag = 'quantize'
+): string | undefined =>
+  value === undefined || parseQuantize(value) !== undefined
+    ? undefined
+    : `--${flag} must be ${choices}`
+
+/**
+Checks a grid read from a settings file, worded like the settings module's
+own problems.
+*/
+export const quantizeSettingProblem = (
+  value: unknown,
+  file: string,
+  name = 'quantize'
+): string | undefined =>
+  value === undefined || parseQuantize(value) !== undefined
+    ? undefined
+    : `"${name}" in ${file} should be ${choices}, so it was skipped`
+
+/**
+The grid after `quantize`, or before it with a `step` of -1, going round
+from the last back to `off`.
+*/
+export const nextQuantize = (quantize: Quantize, step = 1): Quantize => {
+  const count = QUANTIZE_STEPS.length
+  const index = Math.max(0, QUANTIZE_STEPS.indexOf(quantize))
+  return QUANTIZE_STEPS[(((index + Math.round(step)) % count) + count) % count]!
+}
+
+const notesPerBar = (quantize: Quantize): number =>
+  quantize === 'off' ? 0 : Number(quantize.slice(2))
+
+/**
+How far apart the grid lines are, in ticks at `ppq` ticks per quarter note.
+0 when off.
+*/
+export const gridTicks = (quantize: Quantize, ppq: number): number =>
+  quantize === 'off' ? 0 : (ppq * 4) / notesPerBar(quantize)
+
+/**
+How far apart the grid lines are, in seconds at `tempo` quarter notes per
+minute. 0 when off.
+*/
+export const gridSeconds = (quantize: Quantize, tempo: number): number =>
+  quantize === 'off' ? 0 : 240 / tempo / notesPerBar(quantize)
+
+export type SnapOptions = {
+  /**
+  How far to move toward the grid line, from 0 (not at all) to 1 (all the
+  way). Default 1.
+  */
+  strength?: number
+  /**
+  The loop's length. A note snapped onto the end of the loop, or past it,
+  wraps round to the start. Default none.
+  */
+  loop?: number
+}
+
+const zero = (value: number): number => (value === 0 ? 0 : value)
+
+const strengthOf = (strength: number | undefined): number =>
+  strength === undefined || Number.isNaN(strength)
+    ? 1
+    : Math.min(1, Math.max(0, strength))
+
+/**
+Where a position falls in a loop of `loop`: the position from the loop's
+start, and which pass it is in, counting from 0.
+*/
+export const placeInLoop = (
+  position: number,
+  loop: number
+): { position: number; pass: number } => {
+  if (!(loop > 0) || !Number.isFinite(loop)) {
+    return { position, pass: 0 }
+  }
+
+  let pass = Math.floor(position / loop)
+  let inLoop = position - pass * loop
+  if (inLoop >= loop) {
+    inLoop -= loop
+    pass++
+  }
+
+  return { position: zero(inLoop), pass: zero(pass) }
+}
+
+const wrapped = (position: number, loop: number | undefined): number =>
+  loop === undefined ? position : placeInLoop(position, loop).position
+
+/**
+Move `position` to the nearest line of a grid `grid` apart, in any unit.
+Halfway between two lines goes to the later one. A grid of 0 or less leaves
+it where it is.
+*/
+export const snapToGrid = (
+  position: number,
+  grid: number,
+  { strength, loop }: SnapOptions = {}
+): number => {
+  if (!(grid > 0) || !Number.isFinite(grid)) {
+    return wrapped(position, loop)
+  }
+
+  const amount = strengthOf(strength)
+  const line = Math.round(position / grid) * grid
+  const moved = amount === 1 ? line : position + (line - position) * amount
+  return zero(wrapped(moved, loop))
+}
+
+/**
+Snap a tick to the grid, to a whole tick. With the grid off it is only
+rounded to a whole tick.
+*/
+export const snapTick = (
+  tick: number,
+  quantize: Quantize,
+  ppq: number,
+  { strength, loop }: SnapOptions = {}
+): number => {
+  const snapped = snapToGrid(tick, gridTicks(quantize, ppq), { strength })
+  return zero(wrapped(Math.round(snapped), loop))
+}
+
+/**
+Snap a time in seconds to the grid at `tempo`, counting the grid from time
+0.
+*/
+export const snapTime = (
+  time: number,
+  quantize: Quantize,
+  tempo: number,
+  options: SnapOptions = {}
+): number => snapToGrid(time, gridSeconds(quantize, tempo), options)
+
+export type GridNote = {
+  /**
+  Where it starts, in ticks.
+  */
+  start: number
+  /**
+  How long it lasts, in ticks.
+  */
+  length: number
+}
+
+/**
+Snap a note's start to the grid and keep its length, in whole ticks. The
+length is never less than one tick and, in a loop, never longer than the
+loop.
+*/
+export const snapNote = <T extends GridNote>(
+  note: T,
+  quantize: Quantize,
+  ppq: number,
+  options: SnapOptions = {}
+): T => {
+  const { loop } = options
+  const length = Math.max(1, Math.round(note.length))
+  return {
+    ...note,
+    start: snapTick(note.start, quantize, ppq, options),
+    length:
+      loop !== undefined && loop >= 1
+        ? Math.min(length, Math.floor(loop))
+        : length,
+  }
+}

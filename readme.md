@@ -46,6 +46,9 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                             |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                        |
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits |
+| `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                     |
+| `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                             |
+| `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check          |
 
 ## Streaming sound to a player
 
@@ -260,6 +263,93 @@ link.close()
 ```
 
 The link lives on a socket in the temp folder named for the user (a named pipe on Windows), readable only by that user, and doesn't keep the process running.
+
+## The metronome click
+
+`clickSounds` renders the click all three apps play, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once.
+
+```ts
+import {
+  beatsBetween,
+  clicksBetween,
+  clickSounds,
+} from '@gfargo/tsoundkit/click'
+
+const clicks = clickSounds(44_100)
+
+// A looper scheduling ticks [fromTick, toTick):
+for (const { beat, accent } of beatsBetween(fromTick, toTick, {
+  ticksPerBeat: 96,
+})) {
+  mixer.play(accent ? clicks.high : clicks.low, frameAt(beat * 96), {
+    gain: 0.5,
+  })
+}
+
+// Or by the clock: a bar of count-in before `start`, then the take.
+for (const click of clicksBetween(from, to, {
+  start,
+  tempo: 120,
+  countIn: 1,
+})) {
+  output.play(click.accent ? 'click-high' : 'click-low', click.time)
+  // click.countingIn is 4, 3, 2, 1 through the count-in, then undefined.
+}
+```
+
+## Saving as you go
+
+`Autosaver` writes a file a moment after the work changes and once more on close. Each write goes to a temporary file in the same folder and is renamed over the old one, so a crash leaves the old file or the new one. Content that hasn't changed, or that `content` says isn't worth a file yet, isn't written, and a failed save goes to `onError` instead of throwing from the timer.
+
+```ts
+import { Autosaver } from '@gfargo/tsoundkit/autosave'
+
+const saver = new Autosaver({
+  file: () => songPath(song),
+  content: () => (hasNotes(song) ? serializeSong(song) : undefined),
+  delay: 1000,
+  onError(error) {
+    showMessage(`Couldn't save: ${error.message}`)
+  },
+})
+band.watch(() => saver.change())
+// On quit, and on SIGHUP and SIGTERM:
+saver.close()
+```
+
+`writeFileAtomic(file, data)` is the one-step write on its own.
+
+## Snapping to the grid
+
+`QUANTIZE_STEPS` is the grids every app offers, in the order a key cycles through them: `off`, `1/4`, `1/8`, `1/16` and `1/32`. `gridTicks` and `gridSeconds` give the distance between grid lines, and `snapTick` moves a tick to the nearest one, rounded to a whole tick, as tPiano and tBand did on their own. A `strength` below 1 moves it only part of the way, and with a `loop` length a note snapped onto the loop's end wraps round to its start.
+
+```ts
+import {
+  nextQuantize,
+  parseQuantize,
+  placeInLoop,
+  quantizeProblem,
+  snapNote,
+  snapTick,
+} from '@gfargo/tsoundkit/quantize'
+
+const problem = quantizeProblem(flags.quantize) // '--quantize must be off, 1/4, 1/8, 1/16 or 1/32'
+let quantize = parseQuantize(flags.quantize) ?? 'off' // '16th' reads as '1/16'
+quantize = nextQuantize(quantize) // the key that cycles it; -1 goes back
+
+// A note played at `raw` ticks: snap it, then find its pass of the loop.
+const { position: tick, pass } = placeInLoop(
+  snapTick(raw, quantize, 96, { strength: 0.75 }),
+  loopTicks
+)
+
+// Or a whole note: the start moves, the length stays, never below 1 tick.
+const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
+  loop: loopTicks,
+})
+```
+
+`snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
 
 ## Starting without a terminal
 
