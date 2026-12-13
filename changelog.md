@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/gfargo/tSoundKit/compare/v0.7.0...v0.8.0) (2026-12-13)
+
+
+### 🌟 New Features
+
+* let HelpScreen name the keys that turn its pages ([d52529f](https://github.com/gfargo/tSoundKit/commit/d52529fccd130c589a02bec19c2e689074ddafcb))
+
+
+### 🐞 Bug Fixes
+
+* keep help pages from holding just a key or two in small windows ([b5afed3](https://github.com/gfargo/tSoundKit/commit/b5afed355be940928442847d2e9bc641aae5e767))
+* refuse a one-shot in an unplayable encoding from its header ([15f23e6](https://github.com/gfargo/tSoundKit/commit/15f23e6be9cc1f45d78608db16828fe64ab60685))
+
 ## [0.7.0](https://github.com/gfargo/tSoundKit/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
