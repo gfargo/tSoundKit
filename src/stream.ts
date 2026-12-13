@@ -1085,6 +1085,11 @@ export type OpenStreamOptions = Omit<AudioStreamOptions, 'name' | 'sink'> & {
   closes, in ms. Ignored when `launch` is given.
   */
   finishMs?: number
+  /**
+  How much bigger to make each player's buffer, as for `streamPlayers`.
+  Ignored when `players` is given.
+  */
+  bufferScale?: number
 }
 
 /**
@@ -1130,6 +1135,7 @@ export const openStream = async (
     launch: givenLaunch,
     settleMs,
     finishMs,
+    bufferScale,
     available = (player: StreamPlayer) => isOnPath(player.command),
     maxSwitches,
     windowSeconds,
@@ -1137,7 +1143,8 @@ export const openStream = async (
     players: _players,
     ...streamOptions
   } = options
-  const players = options.players ?? streamPlayers(platform, appName)
+  const players =
+    options.players ?? streamPlayers(platform, appName, { bufferScale })
   const launch: LaunchPlayer | undefined =
     givenLaunch ??
     (settleMs === undefined && finishMs === undefined

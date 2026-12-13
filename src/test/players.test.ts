@@ -268,3 +268,32 @@ test('a player asked for by name says why it cannot be used', (t) => {
     `sox isn't installed. ${installHint('tTest', 'linux')}`
   )
 })
+
+test('bufferScale makes each player hold more, and counts the delay', (t) => {
+  const argumentAfter = (playerArguments: string[], flag: string) =>
+    playerArguments[playerArguments.indexOf(flag) + 1]
+  const linux = streamPlayers('linux', 'tTest', { bufferScale: 2 })
+  const byName = (name: string) => linux.find((player) => player.name === name)!
+  t.true(byName('pacat').args(44_100, 2).includes('--latency-msec=60'))
+  t.is(byName('pacat').latency, 0.06)
+  t.true(byName('aplay').args(44_100, 2).includes('--buffer-time=100000'))
+  t.is(byName('aplay').latency, 0.1)
+  t.is(argumentAfter(byName('sox').args(44_100, 2), '--buffer'), '1024')
+  t.is(byName('sox').latency, 0.1)
+  t.is(byName('ffplay').latency, 0.1)
+  const mac = streamPlayers('darwin', 'tTest', { bufferScale: 1.5 })
+  t.is(argumentAfter(mac[0]!.args(44_100, 2), '--buffer'), '3072')
+})
+
+test('bufferScale stays between 1 and 8', (t) => {
+  const pacatLatency = (bufferScale: number) =>
+    streamPlayers('linux', 'tTest', { bufferScale })[0]?.latency
+  t.is(pacatLatency(0.1), 0.03)
+  t.is(pacatLatency(NaN), 0.03)
+  t.is(pacatLatency(100), 0.24)
+  t.true(
+    streamPlayers('linux', 'tTest', { bufferScale: 100 })[0]
+      ?.args(44_100, 2)
+      .includes('--latency-msec=240')
+  )
+})

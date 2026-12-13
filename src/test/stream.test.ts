@@ -958,3 +958,22 @@ test('openStream passes finishMs on to the players it starts', async (t) => {
   t.true(existsSync(stopped))
   t.true(Number(readFileSync(stopped, 'utf8')) - closedAt < 900)
 })
+
+test('openStream passes bufferScale on to the players it lists', async (t) => {
+  const tried: string[][] = []
+  await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    platform: 'linux',
+    bufferScale: 2,
+    available: (candidate) => candidate.name === 'pacat',
+    async launch(candidate) {
+      tried.push(candidate.args(RATE, 2))
+      return 'no device'
+    },
+  })
+  t.true(tried[0]?.includes('--latency-msec=60'))
+})
