@@ -83,7 +83,7 @@ if (stream === undefined) {
 }
 ```
 
-`problems` says why each player that was tried didn't start, and `failures` gives the same as `{player, reason}`. `unavailable` lists the players that aren't installed. Pass `players` to try your own list or a custom command from `parseStreamPlayer`, `playerLatency` to override every player's delay (for a `--latency` option), and `settleMs` to change how long a player must keep running to count as started. To hear about player changes after opening, set `switcher.onChange`.
+`problems` says why each player that was tried didn't start, and `failures` gives the same as `{player, reason}`. `unavailable` lists the players that aren't installed. Pass `players` to try your own list or a custom command from `parseStreamPlayer`, `playerLatency` to override every player's delay (for a `--latency` option), `settleMs` to change how long a player must keep running to count as started, and `finishMs` to change how long a player may take to play out what it holds when the stream closes. To hear about player changes after opening, set `switcher.onChange`.
 
 For a player asked for by name, `unavailablePlayer` from `players` says why it can't be used, for example "sox isn't installed. Installed here: ffplay." or "winamp isn't a player tDrums knows. Try pacat, aplay, sox, ffplay, none."
 

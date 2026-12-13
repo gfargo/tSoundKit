@@ -1080,6 +1080,11 @@ export type OpenStreamOptions = Omit<AudioStreamOptions, 'name' | 'sink'> & {
   when `launch` is given.
   */
   settleMs?: number
+  /**
+  How long a player may take to play out what it holds when the stream
+  closes, in ms. Ignored when `launch` is given.
+  */
+  finishMs?: number
 }
 
 /**
@@ -1124,6 +1129,7 @@ export const openStream = async (
     onChange,
     launch: givenLaunch,
     settleMs,
+    finishMs,
     available = (player: StreamPlayer) => isOnPath(player.command),
     maxSwitches,
     windowSeconds,
@@ -1134,10 +1140,10 @@ export const openStream = async (
   const players = options.players ?? streamPlayers(platform, appName)
   const launch: LaunchPlayer | undefined =
     givenLaunch ??
-    (settleMs === undefined
+    (settleMs === undefined && finishMs === undefined
       ? undefined
       : async (player, callbacks) =>
-          launchStreamPlayer(player, callbacks, { settleMs }))
+          launchStreamPlayer(player, callbacks, { settleMs, finishMs }))
   const problems: string[] = []
   const failures: StartFailure[] = []
   const candidates: StreamPlayer[] = []
