@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     "./calibrate": "./dist/calibrate.js",
+    "./click": "./dist/click.js",
     "./dsp": "./dist/dsp.js",
     "./ink": "./dist/ink.js",
     "./key-tracker": "./dist/key-tracker.js",
