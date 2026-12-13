@@ -211,6 +211,8 @@ const help = (
 
 A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in. Where ↑ ↓ do something else while the help is open, pass `page` and turn it with `helpPageStep(key)`; `layoutHelp` gives the page count for the same sizes.
 
+In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
+
 ## Saving MIDI files
 
 `encodeMidi` writes one or more tracks as a Standard MIDI File: one track gives a type 0 file, more give type 1 with a tempo track. With `end`, a loop keeps its full length even when its last bar is silent, and notes that run past it are cut short. A note that ends where the next one starts stays separate.

@@ -304,6 +304,57 @@ test('helpPageStep and helpPageText', (t) => {
   t.is(helpPageText(2, 3), '↑ more above (page 3 of 3)')
 })
 
+test('no page holds only the last key or two of a group', (t) => {
+  const label = 'does something worth a long label'
+  const rows = (count: number, letter: string) =>
+    Array.from({ length: count }, (_, index): [string, string] => [
+      `${letter}${index + 1}`,
+      label,
+    ])
+  const sections: HelpSection[] = [
+    ['Play', rows(5, 'p')],
+    ['Loop', rows(4, 'l')],
+  ]
+  // One column of five lines a page. Laid out plainly, the fifth Play key
+  // would sit alone on page 2, and Loop would start on page 3.
+  const { columns, pages } = layoutHelp(sections, { width: 40, height: 6 })
+  t.is(columns, 1)
+  t.is(pages.length, 3)
+  for (const page of pages) {
+    const lines = page.flat()
+    const keyLines = lines.filter(({ kind }) => kind === 'key')
+    const starts = lines.some(
+      (line) => line.kind === 'title' && !line.text.endsWith('(cont.)')
+    )
+    t.true(starts || keyLines.length > 2)
+  }
+
+  // Every key is still there, once.
+  const shown = pages
+    .flat()
+    .flat()
+    .filter((line) => line.kind === 'key')
+    .map((line) => line.keys.trim())
+  t.deepEqual(
+    shown,
+    [...rows(5, 'p'), ...rows(4, 'l')].map(([keys]) => keys)
+  )
+})
+
+test('a help with no nearly empty page is laid out as before', (t) => {
+  // From 0.7.0, at 44x12: each group on a page of its own.
+  const { pages } = layoutHelp(SECTIONS, { width: 44, height: 12 })
+  t.deepEqual(
+    pages.map((page) =>
+      page
+        .flat()
+        .filter((line) => line.kind === 'title')
+        .map((line) => line.text)
+    ),
+    [['Play'], ['Loop'], ['Screens'], ['Drum pads']]
+  )
+})
+
 test('one key-release line for every app', (t) => {
   for (const mode of ['unknown', 'native', 'estimated'] as const) {
     const app = render(

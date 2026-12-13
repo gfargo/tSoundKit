@@ -189,7 +189,8 @@ const sectionParts = (
 /**
 Flows the groups down the columns and onto pages: a group moves to the next
 column rather than start where it won't fit, and one longer than a column
-goes on under its title with "(cont.)".
+goes on under its title with "(cont.)". Packed, a group starts wherever its
+title and first key fit.
 */
 const flow = (
   sections: ReadonlyArray<ReturnType<typeof sectionParts>>,
@@ -198,7 +199,14 @@ const flow = (
     height,
     keyWidth,
     labelWidth,
-  }: { columns: number; height: number; keyWidth: number; labelWidth: number }
+    packed = false,
+  }: {
+    columns: number
+    height: number
+    keyWidth: number
+    labelWidth: number
+    packed?: boolean
+  }
 ): HelpLine[][][] => {
   const room = Math.max(1, height)
   const pages: HelpLine[][][] = [[[]]]
@@ -248,10 +256,13 @@ const flow = (
       // too long for any column does. None starts with fewer than two keys.
       const fitsHere = 1 + size <= left()
       const head = blocks
-        .slice(0, 2)
+        .slice(0, packed ? 1 : 2)
         .reduce((sum, block) => sum + block.length, 2)
       const lastColumn = pages.at(-1)!.length === columns
-      if (fitsHere || (head <= left() && (lastColumn || size > room))) {
+      if (
+        fitsHere ||
+        (head <= left() && (packed || lastColumn || size > room))
+      ) {
         column().push({ kind: 'gap' })
       } else {
         nextColumn()
@@ -272,13 +283,86 @@ const flow = (
   return pages
 }
 
-const lineCount = (pages: ReadonlyArray<ReadonlyArray<readonly HelpLine[]>>) =>
+type Pages = ReadonlyArray<ReadonlyArray<readonly HelpLine[]>>
+
+const lineCount = (pages: Pages) =>
   pages.flat().reduce((sum, column) => sum + column.length, 0)
+
+/**
+How many pages hold only the last line or two of a group that started on an
+earlier page. A short group on a page of its own is whole, so it doesn't
+count.
+*/
+const thinPages = (pages: Pages): number =>
+  pages.filter((page) => {
+    const lines = page.flat()
+    return (
+      lines.every(
+        (line) => line.kind !== 'title' || line.text.endsWith(CONTINUED)
+      ) &&
+      lines.filter(({ kind }) => kind === 'key' || kind === 'more').length <= 2
+    )
+  }).length
+
+const pageCount = (pages: Pages) => pages.length
+
+/**
+Whether `pages` does better than `than` on the first measure that tells
+them apart, less being better. A tie keeps `than`.
+*/
+const beats = (
+  pages: Pages,
+  than: Pages,
+  measures: ReadonlyArray<(pages: Pages) => number>
+): boolean => {
+  for (const measure of measures) {
+    const [mine, theirs] = [measure(pages), measure(than)]
+    if (mine !== theirs) {
+      return mine < theirs
+    }
+  }
+
+  return false
+}
+
+/**
+How many rows shorter a page may be made to share the keys out.
+*/
+const SHORTER_PAGES = 4
+
+/**
+The layout with the fewest pages, then the fewest nearly empty ones, of the
+groups flowed onto pages `room` lines high, packed or not, or a few lines
+shorter to share the keys out. The plain flow wins a tie.
+*/
+const fillThinPages = (
+  room: number,
+  flowWith: (packed: boolean, room: number) => HelpLine[][][]
+): HelpLine[][][] => {
+  let best = flowWith(false, room)
+  for (const packed of [false, true]) {
+    for (
+      let shorter = packed ? 0 : 1;
+      shorter <= SHORTER_PAGES && room - shorter >= 3;
+      shorter++
+    ) {
+      const pages = flowWith(packed, room - shorter)
+      if (beats(pages, best, [pageCount, thinPages])) {
+        best = pages
+      }
+    }
+  }
+
+  return best
+}
 
 /**
 Lays help sections out in columns that fit the width, and pages that fit the
 height. It uses as few pages as it can, then as few columns, so labels get
-room. Exported for tests and for apps that page the help themselves.
+room. Where that leaves a page with a line or two of keys, it packs the
+groups tighter, or shortens the pages a little to share the keys out, if
+that takes no more pages. Exported for tests and for apps that page the help
+themselves.
 */
 export const layoutHelp = (
   sections: readonly HelpSection[],
@@ -310,6 +394,8 @@ export const layoutHelp = (
   }
 
   const keysHeight = height - noteLines.length
+  type Sizes = { columns: number; keyWidth: number; labelWidth: number }
+  const tried: Array<{ sizes: Sizes; columnWidth: number }> = []
   let best: HelpLayout | undefined
   for (let columns = 1; columns <= MAX_COLUMNS; columns++) {
     const columnWidth = Math.floor((width - (columns - 1) * gutter) / columns)
@@ -321,6 +407,7 @@ export const layoutHelp = (
       }
 
       const sizes = { columns, keyWidth, labelWidth }
+      tried.push({ sizes, columnWidth })
       let pages = flow(parts, { ...sizes, height: keysHeight })
       if (pages.length > 1) {
         // A line under the keys says which page this is.
@@ -328,18 +415,41 @@ export const layoutHelp = (
       }
 
       // Fewest pages, then least wrapping, then fewest columns.
-      const lines = lineCount(pages)
       if (
         best === undefined ||
-        pages.length < best.pages.length ||
-        (pages.length === best.pages.length && lines < lineCount(best.pages))
+        beats(pages, best.pages, [pageCount, lineCount])
       ) {
         best = { columns, columnWidth, keyWidth, pages, notes: noteLines }
       }
     }
   }
 
-  return best!
+  // Columns are never too narrow when there is just one.
+  best = best!
+  if (thinPages(best.pages) === 0) {
+    return best
+  }
+
+  // A page holds only a line or two of keys. Pack the groups tighter, or
+  // make the pages a little shorter to share the keys out, where that takes
+  // no more pages. Then fewest pages, fewest nearly empty ones, least
+  // wrapping and fewest columns.
+  for (const { sizes, columnWidth } of tried) {
+    const pages = fillThinPages(keysHeight - 1, (packed, room) =>
+      flow(parts, { ...sizes, height: room, packed })
+    )
+    if (beats(pages, best.pages, [pageCount, thinPages, lineCount])) {
+      best = {
+        columns: sizes.columns,
+        columnWidth,
+        keyWidth: sizes.keyWidth,
+        pages,
+        notes: noteLines,
+      }
+    }
+  }
+
+  return best
 }
 
 /**
