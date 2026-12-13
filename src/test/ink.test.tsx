@@ -302,6 +302,93 @@ test('helpPageStep and helpPageText', (t) => {
   t.is(helpPageText(0, 3), '↓ more below (page 1 of 3)')
   t.is(helpPageText(1, 3), '↑ ↓ more above and below (page 2 of 3)')
   t.is(helpPageText(2, 3), '↑ more above (page 3 of 3)')
+  const keys = ['PgUp', 'PgDn'] as const
+  t.is(helpPageText(0, 1, keys), '')
+  t.is(helpPageText(0, 3, keys), 'PgDn more below (page 1 of 3)')
+  t.is(helpPageText(1, 3, keys), 'PgUp PgDn more above and below (page 2 of 3)')
+  t.is(helpPageText(2, 3, keys), 'PgUp more above (page 3 of 3)')
+})
+
+test('the page line names the keys an app turns the pages on', (t) => {
+  const frame = (page: number, pageKeys?: readonly [string, string]) => {
+    const app = render(
+      <HelpScreen
+        sections={SECTIONS}
+        width={44}
+        height={12}
+        page={page}
+        pageKeys={pageKeys}
+      />
+    )
+    const text = plain(app.lastFrame() ?? '')
+    app.unmount()
+    return text
+  }
+
+  const pages = layoutHelp(SECTIONS, { width: 44, height: 12 }).pages.length
+  t.true(pages > 2)
+  t.regex(frame(0), /^↓ more below \(page 1 of \d\)$/mv)
+  t.regex(frame(0, ['PgUp', 'PgDn']), /^PgDn more below \(page 1 of \d\)$/mv)
+  t.regex(
+    frame(1, ['PgUp', 'PgDn']),
+    /^PgUp PgDn more above and below \(page 2 of \d\)$/mv
+  )
+  t.regex(
+    frame(pages - 1, ['PgUp', 'PgDn']),
+    /^PgUp more above \(page (?<page>\d) of \k<page>\)$/mv
+  )
+  t.false(frame(1, ['PgUp', 'PgDn']).includes('↑'))
+})
+
+test('no page holds only the last key or two of a group', (t) => {
+  const label = 'does something worth a long label'
+  const rows = (count: number, letter: string) =>
+    Array.from({ length: count }, (_, index): [string, string] => [
+      `${letter}${index + 1}`,
+      label,
+    ])
+  const sections: HelpSection[] = [
+    ['Play', rows(5, 'p')],
+    ['Loop', rows(4, 'l')],
+  ]
+  // One column of five lines a page. Laid out plainly, the fifth Play key
+  // would sit alone on page 2, and Loop would start on page 3.
+  const { columns, pages } = layoutHelp(sections, { width: 40, height: 6 })
+  t.is(columns, 1)
+  t.is(pages.length, 3)
+  for (const page of pages) {
+    const lines = page.flat()
+    const keyLines = lines.filter(({ kind }) => kind === 'key')
+    const starts = lines.some(
+      (line) => line.kind === 'title' && !line.text.endsWith('(cont.)')
+    )
+    t.true(starts || keyLines.length > 2)
+  }
+
+  // Every key is still there, once.
+  const shown = pages
+    .flat()
+    .flat()
+    .filter((line) => line.kind === 'key')
+    .map((line) => line.keys.trim())
+  t.deepEqual(
+    shown,
+    [...rows(5, 'p'), ...rows(4, 'l')].map(([keys]) => keys)
+  )
+})
+
+test('a help with no nearly empty page is laid out as before', (t) => {
+  // From 0.7.0, at 44x12: each group on a page of its own.
+  const { pages } = layoutHelp(SECTIONS, { width: 44, height: 12 })
+  t.deepEqual(
+    pages.map((page) =>
+      page
+        .flat()
+        .filter((line) => line.kind === 'title')
+        .map((line) => line.text)
+    ),
+    [['Play'], ['Loop'], ['Screens'], ['Drum pads']]
+  )
 })
 
 test('one key-release line for every app', (t) => {
