@@ -8,6 +8,7 @@
   "author": "Griffen Fargo <ghfargo@gmail.com>",
   "type": "module",
   "exports": {
+    "./autosave": "./dist/autosave.js",
     "./calibrate": "./dist/calibrate.js",
     "./click": "./dist/click.js",
     "./dsp": "./dist/dsp.js",
