@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import test from 'ava'
 import {
   DRUM_CHANNEL,
@@ -211,6 +214,25 @@ test('several tracks make a type 1 file with a tempo track', (t) => {
   for (const track of file.tracks) {
     t.is(track.at(-1)!.tick, 384)
   }
+})
+
+test('several long tracks encode without running out of stack', (t) => {
+  // Run in its own process: AVA's worker threads have a bigger stack than
+  // an app's main thread, which hid the overflow.
+  const script = `
+    import { encodeMidi } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, '..', 'midi.js')).href)}
+    const notes = Array.from({ length: 50000 }, (_, index) => ({
+      tick: index * 24, note: 60, velocity: 80, duration: 12,
+    }))
+    const bytes = encodeMidi([{ channel: 0, notes }, { channel: 1, notes }], { tempo: 120 })
+    process.stdout.write(String(bytes.length))
+  `
+  const output = execFileSync(
+    process.execPath,
+    ['--input-type=module', '--eval', script],
+    { encoding: 'utf8' }
+  )
+  t.true(Number(output) > 0)
 })
 
 test('values out of range are brought into range', (t) => {

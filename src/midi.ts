@@ -290,21 +290,25 @@ export const encodeMidi = (
     ])
   }
 
-  const trackEnd = Math.max(
-    end,
-    ...tracks.flatMap((track) =>
-      noteEvents(track, length).map((event) => event.tick)
-    )
-  )
+  // A loop, not Math.max(...ticks): spreading tens of thousands of ticks as
+  // arguments overflows the stack.
+  const trackEvents = tracks.map((track) => noteEvents(track, length))
+  let trackEnd = end
+  for (const events of trackEvents) {
+    for (const event of events) {
+      trackEnd = Math.max(trackEnd, event.tick)
+    }
+  }
+
   const chunks = [
     chunk(songMeta, trackEnd),
-    ...tracks.map((track) =>
+    ...tracks.map((track, index) =>
       chunk(
         [
           ...(track.name === undefined
             ? []
             : [{ tick: 0, order: 0, bytes: metaText(0x03, track.name) }]),
-          ...noteEvents(track, length),
+          ...trackEvents[index]!,
         ],
         trackEnd
       )
