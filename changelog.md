@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/gfargo/tSoundKit/compare/v0.5.1...v0.6.0) (2026-12-13)
+
+
+### 🌟 New Features
+
+* split keys that arrive in one read ([2269525](https://github.com/gfargo/tSoundKit/commit/22695257a1eb6a7d25d6e4c1562b52860c62fc42))
+* split keys that arrive in one read ([1c5db3d](https://github.com/gfargo/tSoundKit/commit/1c5db3df9c374f770cd98de59ad4cdd829e33ce4))
+
+
+### 🐞 Bug Fixes
+
+* find the command after yes/no and --no- flags ([c0363be](https://github.com/gfargo/tSoundKit/commit/c0363be9e29dc8ea6563c1455718dbaa0feaf60c))
+* find the command after yes/no and --no- flags ([0521d2c](https://github.com/gfargo/tSoundKit/commit/0521d2c7a1e5dcea28e33fd93fee4b13eeb41d29))
+* refuse WAV headers with no usable rate, and check one-shots first ([82ac6f1](https://github.com/gfargo/tSoundKit/commit/82ac6f120c80dbf87a827613092724b759c4f282))
+* refuse WAV headers with no usable rate, and check one-shots first ([b03ffb5](https://github.com/gfargo/tSoundKit/commit/b03ffb5e880a43f73a9fa6646a46cdd881a092fa))
+
 ## [0.5.1](https://github.com/gfargo/tSoundKit/compare/v0.5.0...v0.5.1) (2026-12-13)
 
 
