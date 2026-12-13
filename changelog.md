@@ -6,7 +6,6 @@
 ### 🌟 New Features
 
 * add a help screen that fits small terminals ([0faf22e](https://github.com/gfargo/tSoundKit/commit/0faf22e9503b6c1555c30a83e36fc5503b96e453))
-* add a help screen that fits small terminals ([32e7421](https://github.com/gfargo/tSoundKit/commit/32e7421c7f83871b0b63d2c71abf2f35f72ac35c))
 
 
 ### 🐞 Bug Fixes
@@ -15,7 +14,6 @@
 * find players on a Windows PATH when the command has an extension ([74e8316](https://github.com/gfargo/tSoundKit/commit/74e83164849025e1bf11d923b2ba42665d4aba4c))
 * find players with an extension on a Windows PATH, and copy trimmed sounds ([ad9b6ad](https://github.com/gfargo/tSoundKit/commit/ad9b6addb850c53919b21677cb7fccaad6b0cf50))
 * keep a paused sync leader's group, check the socket, and start before-anchor bars on time ([0ca088f](https://github.com/gfargo/tSoundKit/commit/0ca088f01df5a050870d499b24fae7df3f228203))
-* keep a paused sync leader's group, check the socket, and start before-anchor bars on time ([486707e](https://github.com/gfargo/tSoundKit/commit/486707e22c5bbf04facad66a38f367774b74d829))
 
 ## [0.6.0](https://github.com/gfargo/tSoundKit/compare/v0.5.1...v0.6.0) (2026-12-13)
 
