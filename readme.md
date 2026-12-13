@@ -409,7 +409,7 @@ const kick = loadOneShot('kick.wav', 44_100, { maxSeconds: 20 })
 const { seconds } = readWavInfo(head, fileSize)
 ```
 
-`loadOneShot` reads the header first, so a long file is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
+`loadOneShot` reads the header first, so a long file, or one in an encoding it can't play (like ADPCM), is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
 
 ## Starting without a terminal
 
