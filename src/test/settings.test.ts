@@ -121,3 +121,59 @@ test('flags win over the file, which wins over defaults', (t) => {
     { output: 'pacat', latency: 0.08, tempo: 96 }
   )
 })
+
+test('a byte order mark at the start of the file is fine', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, '\u{FEFF}{"output": "sox", "latency": 0.05}')
+  const { values, problems } = loadSettings(file, SHARED_SETTINGS)
+  t.deepEqual(problems, [])
+  t.deepEqual(values, { output: 'sox', latency: 0.05 })
+})
+
+test('a broken file is kept as a backup before it is replaced', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  const broken = '{"output": "sox", "latency": 0.05,}'
+  fs.writeFileSync(file, broken)
+  const backup = updateSettings(file, { roll: 'below' })
+  t.is(backup, `${file}.bak`)
+  t.is(fs.readFileSync(`${file}.bak`, 'utf8'), broken)
+  t.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { roll: 'below' })
+})
+
+test('no backup when the file reads fine or is missing', (t) => {
+  const folder = temporary()
+  const file = path.join(folder, 'settings.json')
+  t.is(updateSettings(file, { output: 'sox' }), undefined)
+  t.is(updateSettings(file, { latency: 0.05 }), undefined)
+  t.deepEqual(fs.readdirSync(folder), ['settings.json'])
+})
+
+test('a failed save leaves no temporary file behind', (t) => {
+  const folder = temporary()
+  const file = path.join(folder, 'settings.json')
+  // A folder where the file should go makes the rename fail.
+  fs.mkdirSync(file)
+  t.throws(() => {
+    saveSettings(file, { output: 'sox' })
+  })
+  t.deepEqual(fs.readdirSync(folder), ['settings.json'])
+})
+
+test('a relative XDG_CONFIG_HOME or APPDATA is ignored', (t) => {
+  t.is(
+    configDirectory('tpiano', {
+      environment: Object.fromEntries([['XDG_CONFIG_HOME', 'cfg']]),
+      platform: 'linux',
+      home: '/home/a',
+    }),
+    '/home/a/.config/tpiano'
+  )
+  t.is(
+    configDirectory('tpiano', {
+      environment: Object.fromEntries([['APPDATA', '']]),
+      platform: 'win32',
+      home: 'C:\\Users\\a',
+    }),
+    'C:\\Users\\a\\AppData\\Roaming\\tpiano'
+  )
+})

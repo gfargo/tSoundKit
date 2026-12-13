@@ -188,7 +188,7 @@ writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then patte
 
 ## Settings
 
-Each app keeps a `settings.json` in its config folder: `$XDG_CONFIG_HOME/app` where that is set, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. Flags still win:
+Each app keeps a `settings.json` in its config folder: `$XDG_CONFIG_HOME/app` where that is set to an absolute path, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
 
 ```ts
 import {
