@@ -72,6 +72,7 @@
     "ava": "^8.6.0",
     "eslint-config-xo-react": "^0.34.0",
     "ink": "^8.0.0",
+    "ink-testing-library": "^4.0.0",
     "prettier": "^3.10.0",
     "react": "^19.3.0",
     "typescript": "^6.0.3",

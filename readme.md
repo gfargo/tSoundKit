@@ -37,7 +37,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't      |
 | `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                   |
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                            |
-| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set                                                                                        |
+| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                           |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                 |
 | `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                  |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                |
@@ -179,6 +179,37 @@ useInput((input, key) => {
 helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the loop, overdub' }, ...]
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
+
+## Help screens
+
+`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves, a group that won't fit goes on under its title with "(cont.)", and a dim line says when there is more: "↓ more below (page 1 of 3)". ↑ ↓ and Page Up / Page Down turn the pages. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines under the keys.
+
+```tsx
+import { HelpScreen } from '@gfargo/tsoundkit/ink'
+import { helpRows } from '@gfargo/tsoundkit/keymap'
+
+const help = (
+  <HelpScreen
+    width={columns}
+    height={rows - 2}
+    keyColor="cyan"
+    keyRelease={tracker.mode}
+    notes={synced ? ['Synced: tempo changes reach every app.'] : []}
+    sections={[
+      [
+        'Play',
+        [
+          ['Z–M A–J Q–U', 'play (Shift: accent)'],
+          ['6  7', 'mute / solo'],
+        ],
+      ],
+      { title: 'Loop', rows: helpRows(keys) },
+    ]}
+  />
+)
+```
+
+A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in. Where ↑ ↓ do something else while the help is open, pass `page` and turn it with `helpPageStep(key)`; `layoutHelp` gives the page count for the same sizes.
 
 ## Saving MIDI files
 

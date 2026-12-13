@@ -1,0 +1,401 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import { stripVTControlCharacters } from 'node:util'
+import test from 'ava'
+import type { Key } from 'ink'
+import { render } from 'ink-testing-library'
+import React from 'react'
+import {
+  HelpScreen,
+  helpPageStep,
+  helpPageText,
+  KEY_RELEASE_TEXT,
+  layoutHelp,
+  wrapText,
+  type HelpSection,
+} from '../ink.js'
+import { helpRows, keyMap } from '../keymap.js'
+
+// Groups like tBand's, which lost keys at 60x20 before.
+const SECTIONS: HelpSection[] = [
+  [
+    'Play',
+    [
+      ['Z–M A–J Q–U', 'play (Shift: accent)'],
+      ['1–4  Tab', 'pick a track (⇧Tab back)'],
+      [', .  [ ]', 'kit, octave down / up'],
+      ['← →', 'tone (⇧ bigger steps)'],
+      ['↑ ↓', 'echo, reverb (⇧ bigger)'],
+      ['6  7', 'mute / solo'],
+      ['/', 'next scene, at a bar line'],
+    ],
+  ],
+  { title: 'Loop', rows: helpRows(keyMap()).slice(0, 8) },
+  [
+    'Screens',
+    [
+      ['o', 'Sound: shape the sound'],
+      ['k', 'Song: name, open, export'],
+      ['i', 'Convert: audio, MIDI'],
+      [';', 'Layers: mute, delete'],
+      ["'", 'Scenes: add, copy, switch'],
+      ['p  { }  l', 'Sound: pad, section, reset'],
+      ['Ctrl+C', 'Quit (it saves as you go)'],
+    ],
+  ],
+  [
+    'Drum pads',
+    [
+      ['Z X A Q', 'kick, snare, clap, rim'],
+      ['C V', 'hat, open hat'],
+    ],
+  ],
+]
+
+const SIZES = [
+  [100, 30],
+  [80, 24],
+  [60, 20],
+  [44, 12],
+] as const
+
+const plain = (text: string) => stripVTControlCharacters(text)
+const width = (line: string) => [...plain(line)].length
+
+const DOWN = '\u{1B}[B'
+const UP = '\u{1B}[A'
+
+const key = (changes: Partial<Key> = {}): Key => ({
+  upArrow: false,
+  downArrow: false,
+  leftArrow: false,
+  rightArrow: false,
+  pageDown: false,
+  pageUp: false,
+  home: false,
+  end: false,
+  return: false,
+  escape: false,
+  ctrl: false,
+  shift: false,
+  tab: false,
+  backspace: false,
+  delete: false,
+  meta: false,
+  super: false,
+  hyper: false,
+  capsLock: false,
+  numLock: false,
+  ...changes,
+})
+
+/**
+Every page of the help as the player sees it, turned with ↓.
+*/
+const pagesOf = async (
+  columns: number,
+  rows: number,
+  notes: string[] = []
+): Promise<string[]> => {
+  const app = render(
+    <HelpScreen
+      sections={SECTIONS}
+      width={columns}
+      height={rows}
+      notes={notes}
+      keyRelease="estimated"
+    />
+  )
+  const count = layoutHelp(SECTIONS, {
+    width: columns,
+    height: rows,
+    notes: [...notes, KEY_RELEASE_TEXT.estimated],
+  }).pages.length
+  const frames = [plain(app.lastFrame() ?? '')]
+  for (let page = 1; page < count; page++) {
+    app.stdin.write(DOWN)
+    // eslint-disable-next-line no-await-in-loop
+    await delay(20)
+    frames.push(plain(app.lastFrame() ?? ''))
+  }
+
+  app.unmount()
+  return frames
+}
+
+test('wrapText breaks at spaces, and splits a word too long for a line', (t) => {
+  t.deepEqual(wrapText('take back the last note', 10), [
+    'take back',
+    'the last',
+    'note',
+  ])
+  t.deepEqual(wrapText('abcdefghij', 4), ['abcd', 'efgh', 'ij'])
+  t.deepEqual(wrapText('play notes louder', 10, 5), ['play', 'notes', 'louder'])
+  t.deepEqual(wrapText('', 10), [''])
+})
+
+for (const [columns, rows] of SIZES) {
+  test(`every key shows on some page at ${columns}x${rows}, in the window`, async (t) => {
+    const frames = await pagesOf(columns, rows, [
+      'Synced: play starts on the next bar.',
+    ])
+    const seen = frames.join('\n')
+    for (const section of SECTIONS) {
+      const [title, entries] =
+        'title' in section ? [section.title, section.rows] : section
+      t.true(seen.includes(title), `the ${title} title`)
+      for (const entry of entries) {
+        const keys = 'label' in entry ? entry.keys : entry[0]
+        // Keys too long for a column wrap at their commas.
+        for (const part of keys.split(', ')) {
+          t.true(seen.includes(part), `${part} at ${columns}x${rows}`)
+        }
+      }
+    }
+
+    for (const frame of frames) {
+      const lines = frame.split('\n')
+      t.true(lines.length <= rows, `${lines.length} lines in ${rows}`)
+      for (const line of lines) {
+        t.true(width(line) <= columns, line)
+      }
+    }
+
+    t.true(seen.includes('Synced: play starts'))
+  })
+}
+
+test('the columns keep a gutter between them', (t) => {
+  const layout = layoutHelp(SECTIONS, { width: 80, height: 24 })
+  t.true(layout.columns > 1)
+  t.true(layout.columns * layout.columnWidth + (layout.columns - 1) * 2 <= 80)
+  for (const column of layout.pages.flat()) {
+    for (const line of column) {
+      const text =
+        line.kind === 'key'
+          ? `${line.keys}  ${line.label}`
+          : line.kind === 'more'
+            ? `${' '.repeat(layout.keyWidth + 2)}${line.label}`
+            : line.kind === 'title'
+              ? line.text
+              : ''
+      t.true(width(text.trimEnd()) <= layout.columnWidth, `too wide: ${text}`)
+    }
+  }
+})
+
+test('a long label wraps under its own label, not under the keys', (t) => {
+  const layout = layoutHelp(
+    [['Loop', [['Tab', 'play / stop (stopping the first take keeps it)']]]],
+    { width: 30, height: 10 }
+  )
+  t.deepEqual(layout.pages, [
+    [
+      [
+        { kind: 'title', text: 'Loop' },
+        { kind: 'key', keys: 'Tab', label: 'play / stop (stopping the' },
+        { kind: 'more', label: 'first take keeps it)' },
+      ],
+    ],
+  ])
+})
+
+test('a group too long for a column goes on under its title', (t) => {
+  const rows: Array<[string, string]> = Array.from(
+    { length: 8 },
+    (_, index) => [String(index + 1), `key ${index + 1}`]
+  )
+  const layout = layoutHelp([['Pattern', rows]], { width: 30, height: 6 })
+  const titles = layout.pages
+    .flat()
+    .flat()
+    .filter((line) => line.kind === 'title')
+    .map((line) => (line.kind === 'title' ? line.text : ''))
+  t.deepEqual(titles, ['Pattern', 'Pattern (cont.)'])
+})
+
+test('a group that fits a fresh column starts there instead of splitting', (t) => {
+  const layout = layoutHelp(
+    [
+      [
+        'One',
+        [
+          ['1', 'one'],
+          ['2', 'two'],
+        ],
+      ],
+      [
+        'Two',
+        [
+          ['3', 'three'],
+          ['4', 'four'],
+          ['5', 'five'],
+        ],
+      ],
+    ],
+    { width: 60, height: 5 }
+  )
+  t.is(layout.columns, 2)
+  t.deepEqual(
+    layout.pages[0]!.map((column) => column[0]),
+    [
+      { kind: 'title', text: 'One' },
+      { kind: 'title', text: 'Two' },
+    ]
+  )
+})
+
+test('one page needs no page line', (t) => {
+  const app = render(<HelpScreen sections={SECTIONS} width={100} height={30} />)
+  t.false(plain(app.lastFrame() ?? '').includes('more below'))
+  app.unmount()
+})
+
+test('↓ and ↑ turn the pages, and stop at the ends', async (t) => {
+  const app = render(<HelpScreen sections={SECTIONS} width={44} height={12} />)
+  const frame = () => plain(app.lastFrame() ?? '')
+  t.regex(frame(), /↓ more below \(page 1 of \d\)/v)
+  t.true(frame().startsWith('Play'))
+  app.stdin.write(UP)
+  await delay(20)
+  t.regex(frame(), /page 1 of/v)
+  app.stdin.write(DOWN)
+  await delay(20)
+  t.regex(frame(), /↑ ↓ more above and below \(page 2 of \d\)/v)
+  for (let press = 0; press < 10; press++) {
+    app.stdin.write(DOWN)
+    // eslint-disable-next-line no-await-in-loop
+    await delay(5)
+  }
+
+  await delay(20)
+  t.regex(frame(), /↑ more above \(page (?<page>\d) of \k<page>\)/v)
+  app.unmount()
+})
+
+test('an app can turn the pages itself', async (t) => {
+  const app = render(
+    <HelpScreen sections={SECTIONS} width={44} height={12} page={1} />
+  )
+  t.regex(plain(app.lastFrame() ?? ''), /page 2 of/v)
+  app.stdin.write(DOWN)
+  await delay(20)
+  t.regex(plain(app.lastFrame() ?? ''), /page 2 of/v, 'the help leaves ↓ alone')
+  app.rerender(
+    <HelpScreen sections={SECTIONS} width={44} height={12} page={99} />
+  )
+  t.regex(
+    plain(app.lastFrame() ?? ''),
+    /↑ more above/v,
+    'past the end shows the last'
+  )
+  app.unmount()
+})
+
+test('helpPageStep and helpPageText', (t) => {
+  t.is(helpPageStep(key({ downArrow: true })), 1)
+  t.is(helpPageStep(key({ pageDown: true })), 1)
+  t.is(helpPageStep(key({ upArrow: true })), -1)
+  t.is(helpPageStep(key({ pageUp: true })), -1)
+  t.is(helpPageStep(key({ leftArrow: true })), 0)
+  t.is(helpPageStep(key({ downArrow: true, eventType: 'release' })), 0)
+  t.is(helpPageText(0, 1), '')
+  t.is(helpPageText(0, 3), '↓ more below (page 1 of 3)')
+  t.is(helpPageText(1, 3), '↑ ↓ more above and below (page 2 of 3)')
+  t.is(helpPageText(2, 3), '↑ more above (page 3 of 3)')
+})
+
+test('one key-release line for every app', (t) => {
+  for (const mode of ['unknown', 'native', 'estimated'] as const) {
+    const app = render(
+      <HelpScreen
+        sections={SECTIONS}
+        width={100}
+        height={30}
+        keyRelease={mode}
+      />
+    )
+    t.true(plain(app.lastFrame() ?? '').includes(KEY_RELEASE_TEXT[mode]))
+    app.unmount()
+  }
+})
+
+test('notes wrap, and are cut to a line each when they would crowd out the keys', (t) => {
+  const note =
+    'Synced: play starts on the next bar, and tempo changes reach every app.'
+  t.deepEqual(
+    layoutHelp(SECTIONS, { width: 44, height: 12, notes: [note] }).notes,
+    [
+      'Synced: play starts on the next bar, and',
+      'tempo changes reach every app.',
+    ]
+  )
+  t.deepEqual(
+    layoutHelp(SECTIONS, { width: 44, height: 5, notes: [note] }).notes,
+    [note]
+  )
+  t.deepEqual(
+    layoutHelp(SECTIONS, {
+      width: 44,
+      height: 11,
+      notes: [note, KEY_RELEASE_TEXT.estimated],
+    }).notes,
+    [
+      'Synced: play starts on the next bar, and',
+      'tempo changes reach every app.',
+      KEY_RELEASE_TEXT.estimated,
+    ]
+  )
+})
+
+test('one long set of keys pushes its own label, not every row', (t) => {
+  const layout = layoutHelp(
+    [
+      [
+        'Keys',
+        [
+          ["A S D F G H J K L ; '", 'play notes'],
+          ['W E T', 'sharps'],
+          ['Z X', 'octave'],
+          ['M', 'mute'],
+          ['R', 'roll'],
+          ['C', 'take'],
+          ['V', 'sound'],
+          ['?', 'help'],
+          ['Esc', 'silence'],
+          ['Ctrl+C', 'quit'],
+        ],
+      ],
+    ],
+    { width: 44, height: 12 }
+  )
+  t.is(layout.keyWidth, 17)
+  t.is(layout.pages[0]![0]![2]!.kind, 'key')
+  t.deepEqual(layout.pages[0]![0]![1], {
+    kind: 'key',
+    keys: "A S D F G H J K L ; '",
+    label: 'play notes',
+  })
+})
+
+test('↑ goes back a page after the window grows', async (t) => {
+  const small = layoutHelp(SECTIONS, { width: 44, height: 12 }).pages.length
+  const larger = layoutHelp(SECTIONS, { width: 60, height: 16 }).pages.length
+  t.true(small > larger && larger > 1, `${small} and ${larger} pages`)
+  const app = render(<HelpScreen sections={SECTIONS} width={44} height={12} />)
+  for (let press = 0; press < small; press++) {
+    app.stdin.write(DOWN)
+    // eslint-disable-next-line no-await-in-loop
+    await delay(5)
+  }
+
+  await delay(20)
+  app.rerender(<HelpScreen sections={SECTIONS} width={60} height={16} />)
+  t.regex(plain(app.lastFrame() ?? ''), new RegExp(`page ${larger} of`, 'v'))
+  app.stdin.write(UP)
+  await delay(20)
+  t.regex(
+    plain(app.lastFrame() ?? ''),
+    new RegExp(`page ${larger - 1} of`, 'v')
+  )
+  app.unmount()
+})
