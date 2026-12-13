@@ -269,7 +269,9 @@ export const fadeEdges = (
 /**
 Drop the silent tail of a sound. Where the tail is cut, the last `fade`
 samples are faded out, so the sound ends at zero instead of stepping down
-from the threshold, which can click.
+from the threshold, which can click. When a quarter or more of `data` is
+cut, the result is a copy, so a short sound doesn't keep a long buffer in
+memory; otherwise it is a view of `data`.
 */
 export const trimSilence = (
   data: Float32Array,
@@ -288,7 +290,7 @@ export const trimSilence = (
     }
   }
 
-  return data.subarray(0, end)
+  return end <= data.length * 0.75 ? data.slice(0, end) : data.subarray(0, end)
 }
 
 export type LimiterOptions = {

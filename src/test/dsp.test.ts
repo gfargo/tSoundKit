@@ -279,6 +279,21 @@ test('trimming silence fades the cut instead of stepping down', (t) => {
   )
 })
 
+test('a short trimmed sound does not hold on to a long buffer', (t) => {
+  const long = new Float32Array(44_100)
+  long.fill(0.5, 0, 1000)
+  const short = trimSilence(long)
+  t.is(short.length, 1000)
+  t.is(short.buffer.byteLength, 1000 * 4)
+  t.not(short.buffer, long.buffer)
+  // A short cut stays a view: no copy for a few samples.
+  const full = new Float32Array(1000)
+  full.fill(0.5, 0, 900)
+  const kept = trimSilence(full)
+  t.is(kept.length, 900)
+  t.is(kept.buffer, full.buffer)
+})
+
 test('the limiter keeps the wave between samples under the ceiling too', (t) => {
   // A quarter of the sample rate at 45 degrees: every sample lands at 71% of
   // the crest, so the samples look 3 dB quieter than the wave they carry.

@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'ava'
 import {
   commandProblem,
@@ -5,6 +8,7 @@ import {
   ffplayProgress,
   filePlayers,
   installHint,
+  isOnPath,
   parseFilePlayer,
   parseStreamPlayer,
   splitCommand,
@@ -22,6 +26,49 @@ test('players are chosen per platform', (t) => {
   t.true(
     filePlayers('win32').some((player) => player.command.includes('powershell'))
   )
+})
+
+const fakePath = () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-path-'))
+  const empty = path.join(folder, 'empty')
+  const bin = path.join(folder, 'ffmpeg bin')
+  fs.mkdirSync(empty)
+  fs.mkdirSync(bin)
+  for (const name of ['ffplay.exe', 'pacat']) {
+    fs.writeFileSync(path.join(bin, name), '')
+    fs.chmodSync(path.join(bin, name), 0o755)
+  }
+
+  return { empty, bin }
+}
+
+/**
+An environment from name and value pairs, spelled as the platform does.
+*/
+const variables = (...pairs: Array<[string, string]>) =>
+  Object.fromEntries(pairs)
+
+test('a command is found on a Windows PATH', (t) => {
+  const { empty, bin } = fakePath()
+  const environment = variables(
+    ['PATH', `${empty};"${bin}"`],
+    ['PATHEXT', '.COM;.EXE;.BAT']
+  )
+  t.true(isOnPath('ffplay', environment, 'win32'))
+  t.true(isOnPath('ffplay.exe', environment, 'win32'))
+  t.false(isOnPath('sox', environment, 'win32'))
+  // Windows spells it Path, and a copy of the environment keeps that.
+  const copied = variables(['Path', bin], ['PATHEXT', '.EXE'])
+  t.true(isOnPath('ffplay', copied, 'win32'))
+  t.true(isOnPath('ffplay', variables(['Path', bin]), 'win32'))
+})
+
+test('a command is found on a macOS or Linux PATH', (t) => {
+  const { empty, bin } = fakePath()
+  const environment = variables(['PATH', [empty, bin].join(path.delimiter)])
+  t.true(isOnPath('pacat', environment, 'linux'))
+  t.false(isOnPath('ffplay', environment, 'linux'))
+  t.false(isOnPath('pacat', variables(['PATH', empty]), 'linux'))
 })
 
 test('custom player commands take placeholders', (t) => {
