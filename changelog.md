@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1](https://github.com/gfargo/tSoundKit/compare/v0.5.0...v0.5.1) (2026-12-13)
+
+
+### 🐞 Bug Fixes
+
+* encode long multi-track MIDI files without a stack overflow ([c0c6420](https://github.com/gfargo/tSoundKit/commit/c0c64208614675df481572532dc5df1ff17e5dbf))
+* keep a broken settings file as a backup instead of wiping it ([3567877](https://github.com/gfargo/tSoundKit/commit/35678777a342fe69bed108f0d3025b149ac96424))
+* let go of keys pressed before the kitty protocol turned on ([e4af90d](https://github.com/gfargo/tSoundKit/commit/e4af90d564f4414a6f95a67444afcd2bde494e44))
+
 ## [0.5.0](https://github.com/gfargo/tSoundKit/compare/v0.4.0...v0.5.0) (2026-12-13)
 
 
