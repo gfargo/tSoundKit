@@ -9,6 +9,7 @@ import {
   QUANTIZE_SETTINGS,
   QUANTIZE_STEPS,
   quantizeProblem,
+  quantizeReason,
   quantizeSettingProblem,
   snapNote,
   snapTick,
@@ -178,4 +179,11 @@ test('a snapped note in a loop wraps and fits in it', (t) => {
     }),
     { start: 98, length: 10 }
   )
+})
+
+test('a grid reason worded to follow its name', (t) => {
+  t.is(quantizeReason(undefined), undefined)
+  t.is(quantizeReason('1/8'), undefined)
+  t.is(quantizeReason('eighth'), 'must be off, 1/4, 1/8, 1/16 or 1/32')
+  t.is(quantizeReason(8), 'must be off, 1/4, 1/8, 1/16 or 1/32')
 })

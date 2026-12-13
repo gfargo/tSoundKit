@@ -2,15 +2,23 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'ava'
+import { QUANTIZE_SETTINGS, quantizeReason } from '../quantize.js'
 import {
   configDirectory,
+  latencyProblem,
+  latencyReason,
   loadSettings,
+  MAX_LATENCY,
   mergeOptions,
+  rangeCheck,
   saveSettings,
   settingsPath,
+  SHARED_SETTING_CHECKS,
   SHARED_SETTINGS,
   updateSettings,
+  type SettingsSchema,
 } from '../settings.js'
+import { undoBudgetReason } from '../undo.js'
 
 const temporary = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-settings-'))
@@ -175,5 +183,116 @@ test('a relative XDG_CONFIG_HOME or APPDATA is ignored', (t) => {
       home: 'C:\\Users\\a',
     }),
     'C:\\Users\\a\\AppData\\Roaming\\tpiano'
+  )
+})
+
+test('latency from 0 to MAX_LATENCY seconds', (t) => {
+  t.is(MAX_LATENCY, 2)
+  t.is(latencyReason(undefined), undefined)
+  t.is(latencyReason(0), undefined)
+  t.is(latencyReason(2), undefined)
+  t.is(latencyReason(2.01), 'must be a number of seconds from 0 to 2')
+  t.is(latencyReason(-0.1), 'must be a number of seconds from 0 to 2')
+  t.is(latencyReason(NaN), 'must be a number of seconds from 0 to 2')
+  t.is(latencyProblem(0.05), undefined)
+  t.is(latencyProblem(undefined), undefined)
+  t.is(latencyProblem(60), '--latency must be a number of seconds from 0 to 2')
+  t.is(
+    latencyProblem(-1, 'mic-latency'),
+    '--mic-latency must be a number of seconds from 0 to 2'
+  )
+})
+
+test('a range check for numbers and whole numbers', (t) => {
+  const seconds = rangeCheck(0, 2)
+  t.is(seconds(1.5), undefined)
+  t.is(seconds(3), 'must be a number from 0 to 2')
+  const octaves = rangeCheck(1, 4, { wholeNumber: true })
+  t.is(octaves(4), undefined)
+  t.is(octaves(2.5), 'must be a whole number from 1 to 4')
+  t.is(octaves(0), 'must be a whole number from 1 to 4')
+})
+
+test('checks turn down values and give the bare reason', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      output: 'pacat',
+      latency: 60,
+      stream: "'pacat",
+      player: ' '.repeat(3),
+      octaves: 2,
+      tempo: 900,
+      quantize: '1/12',
+      undo: 5,
+    })
+  )
+  const loaded = loadSettings(
+    file,
+    {
+      ...SHARED_SETTINGS,
+      ...QUANTIZE_SETTINGS,
+      octaves: 'number',
+      tempo: 'number',
+      undo: 'number',
+    },
+    {
+      checks: {
+        ...SHARED_SETTING_CHECKS,
+        quantize: quantizeReason,
+        octaves: rangeCheck(1, 4, { wholeNumber: true }),
+        tempo: rangeCheck(40, 240),
+        undo: undoBudgetReason,
+      },
+    }
+  )
+  t.deepEqual(loaded.values, { output: 'pacat', octaves: 2, undo: 5 })
+  t.deepEqual(loaded.problems, [
+    `"stream" in ${file} has an unclosed ' quote, so it was skipped`,
+    `"player" in ${file} is empty, so it was skipped`,
+    `"latency" in ${file} must be a number of seconds from 0 to 2, so it was skipped`,
+    `"quantize" in ${file} must be off, 1/4, 1/8, 1/16 or 1/32, so it was skipped`,
+    `"tempo" in ${file} must be a number from 40 to 240, so it was skipped`,
+  ])
+  t.is(loaded.raw['latency'], 60)
+})
+
+test('a check only sees values of the right kind', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ latency: 'soon', valueOf: 1 }))
+  const seen: unknown[] = []
+  // A setting named like something every object has, such as valueOf,
+  // gets no check it wasn't given.
+  const schema: SettingsSchema = Object.fromEntries([
+    ['latency', 'number'],
+    ['valueOf', 'number'],
+  ])
+  const loaded = loadSettings(file, schema, {
+    checks: {
+      latency(value) {
+        seen.push(value)
+        return undefined
+      },
+    },
+  })
+  t.deepEqual(seen, [])
+  t.deepEqual(loaded.values, { valueOf: 1 })
+  t.is(loaded.problems.length, 1)
+  t.regex(loaded.problems[0]!, /"latency" .* should be a number/v)
+})
+
+test('the shared checks let good values through', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  const settings = {
+    output: 'sox',
+    stream: 'pacat --latency-msec=30',
+    player: '"C:\\Program Files\\mpv\\mpv.exe" {file}',
+    latency: 0.062,
+  }
+  fs.writeFileSync(file, JSON.stringify(settings))
+  t.deepEqual(
+    loadSettings(file, SHARED_SETTINGS, { checks: SHARED_SETTING_CHECKS }),
+    { values: settings, raw: settings, problems: [] }
   )
 })
