@@ -351,6 +351,21 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 
 `snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
 
+## Loading samples
+
+```ts
+import { loadOneShot, readWavInfo } from '@gfargo/tsoundkit/wav'
+
+// Mono, at 44.1 kHz, with soft edges. Throws with a short reason:
+// 'not found', 'not a file', 'too big', 'longer than 20 seconds', ...
+const kick = loadOneShot('kick.wav', 44_100, { maxSeconds: 20 })
+
+// Just the header: rate, channels, bits, frames and seconds.
+const { seconds } = readWavInfo(head, fileSize)
+```
+
+`loadOneShot` reads the header first, so a long file is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
+
 ## Starting without a terminal
 
 ```ts

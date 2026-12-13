@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import { fadeEdges } from './dsp.js'
+
 export type DecodedWav = {
   sampleRate: number
   channels: number
@@ -10,6 +13,145 @@ export type DecodedWav = {
 const PCM = 1
 const FLOAT = 3
 const EXTENSIBLE = 0xff_fe
+
+/**
+The sample rates and channel counts `decodeWav` and `readWavInfo` accept.
+Anything outside is a broken header, or a file no player here could use.
+*/
+export const WAV_LIMITS = {
+  minSampleRate: 1000,
+  maxSampleRate: 768_000,
+  maxChannels: 64,
+} as const
+
+/**
+What a WAV file's header says, read without decoding the audio.
+*/
+export type WavInfo = {
+  sampleRate: number
+  channels: number
+  bitsPerSample: number
+  /**
+  Whether the samples are floats rather than whole numbers.
+  */
+  float: boolean
+  /**
+  Frames of audio in the data chunk (one sample per channel each).
+  */
+  frames: number
+  seconds: number
+}
+
+type WavHeader = {
+  format: number
+  channels: number
+  sampleRate: number
+  bits: number
+  /**
+  Where the audio starts and ends in the file.
+  */
+  data: { start: number; end: number }
+}
+
+/**
+Read and check the chunks of a WAV file. `bytes` may be only the start of
+the file, as long as it reaches the data chunk's header; `fileSize` is then
+the size of the whole file.
+*/
+const readHeader = (bytes: Uint8Array, fileSize = bytes.length): WavHeader => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const ascii = (at: number) =>
+    String.fromCodePoint(...bytes.subarray(at, at + 4))
+  if (bytes.length < 12 || ascii(0) !== 'RIFF' || ascii(8) !== 'WAVE') {
+    throw new Error('not a WAV file')
+  }
+
+  let format: number | undefined
+  let channels = 1
+  let sampleRate = 44_100
+  let bits = 16
+  let data: { start: number; end: number } | undefined
+
+  let offset = 12
+  while (offset + 8 <= bytes.length) {
+    const id = ascii(offset)
+    const size = view.getUint32(offset + 4, true)
+    const body = offset + 8
+    if (id === 'fmt ') {
+      if (size < 16 || body + 16 > bytes.length) {
+        throw new Error('WAV file has a broken fmt chunk')
+      }
+
+      format = view.getUint16(body, true)
+      channels = view.getUint16(body + 2, true)
+      sampleRate = view.getUint32(body + 4, true)
+      bits = view.getUint16(body + 14, true)
+      if (format === EXTENSIBLE && size >= 26 && body + 26 <= bytes.length) {
+        // The real format is the first two bytes of the sub-format GUID.
+        format = view.getUint16(body + 24, true)
+      }
+    } else if (id === 'data') {
+      data = { start: body, end: Math.min(fileSize, body + size) }
+    }
+
+    // Chunks are padded to an even length.
+    offset = body + size + (size % 2)
+  }
+
+  if (format === undefined || data === undefined) {
+    throw new Error('WAV file has no fmt or data chunk')
+  }
+
+  if (channels < 1) {
+    throw new Error('WAV file has no channels')
+  }
+
+  if (channels > WAV_LIMITS.maxChannels) {
+    throw new Error(
+      `WAV file has ${channels} channels, more than ${WAV_LIMITS.maxChannels}`
+    )
+  }
+
+  if (
+    sampleRate < WAV_LIMITS.minSampleRate ||
+    sampleRate > WAV_LIMITS.maxSampleRate
+  ) {
+    throw new Error(
+      `unsupported WAV sample rate (${sampleRate} Hz), not ${WAV_LIMITS.minSampleRate}-${WAV_LIMITS.maxSampleRate} Hz`
+    )
+  }
+
+  // Checks the format and bit depth.
+  sampleReader(format, bits)
+  return { format, channels, sampleRate, bits, data }
+}
+
+/**
+What a WAV file holds, from its header alone. `bytes` can be the whole file
+or just its start, up to the data chunk's header, with `fileSize` the size of
+the whole file. Throws on the same headers `decodeWav` does.
+*/
+export const readWavInfo = (
+  bytes: Uint8Array,
+  fileSize = bytes.length
+): WavInfo => {
+  const { format, channels, sampleRate, bits, data } = readHeader(
+    bytes,
+    fileSize
+  )
+  const frames = Math.max(
+    0,
+    Math.floor((data.end - data.start) / ((bits / 8) * channels))
+  )
+  return {
+    sampleRate,
+    channels,
+    bitsPerSample: bits,
+    float: format === FLOAT,
+    frames,
+    seconds: frames / sampleRate,
+  }
+}
 
 /**
 Encode audio as a 16-bit PCM WAV file. `samples` is interleaved when there is
@@ -123,52 +265,12 @@ export class Pcm16Encoder {
 
 /**
 Decode a PCM (8, 16, 24 or 32-bit) or 32/64-bit float WAV file, mixed down to
-mono. Throws on anything else.
+mono. Throws on anything else, and on a sample rate or channel count outside
+`WAV_LIMITS`.
 */
 export const decodeWav = (bytes: Uint8Array): DecodedWav => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const ascii = (at: number) =>
-    String.fromCodePoint(...bytes.subarray(at, at + 4))
-  if (bytes.length < 12 || ascii(0) !== 'RIFF' || ascii(8) !== 'WAVE') {
-    throw new Error('not a WAV file')
-  }
-
-  let format: number | undefined
-  let channels = 1
-  let sampleRate = 44_100
-  let bits = 16
-  let data: { start: number; end: number } | undefined
-
-  let offset = 12
-  while (offset + 8 <= bytes.length) {
-    const id = ascii(offset)
-    const size = view.getUint32(offset + 4, true)
-    const body = offset + 8
-    if (id === 'fmt ') {
-      format = view.getUint16(body, true)
-      channels = view.getUint16(body + 2, true)
-      sampleRate = view.getUint32(body + 4, true)
-      bits = view.getUint16(body + 14, true)
-      if (format === EXTENSIBLE && size >= 26) {
-        // The real format is the first two bytes of the sub-format GUID.
-        format = view.getUint16(body + 24, true)
-      }
-    } else if (id === 'data') {
-      data = { start: body, end: Math.min(bytes.length, body + size) }
-    }
-
-    // Chunks are padded to an even length.
-    offset = body + size + (size % 2)
-  }
-
-  if (format === undefined || data === undefined) {
-    throw new Error('WAV file has no fmt or data chunk')
-  }
-
-  if (channels < 1) {
-    throw new Error('WAV file has no channels')
-  }
-
+  const { format, channels, sampleRate, bits, data } = readHeader(bytes)
   const read = sampleReader(format, bits)
   const size = bits / 8
   const frames = Math.floor((data.end - data.start) / (size * channels))
@@ -309,6 +411,10 @@ export const resample = (
   from: number,
   to: number
 ): Float32Array => {
+  if (!(from > 0 && to > 0)) {
+    throw new RangeError(`can't resample from ${from} Hz to ${to} Hz`)
+  }
+
   if (from === to || data.length === 0) {
     return data
   }
@@ -414,4 +520,94 @@ export const resampleInto = (
     // played.
     output[index] = sum / weights
   }
+}
+
+/**
+How much of a file `loadOneShot` reads first, to check its header.
+*/
+const HEAD_BYTES = 64 * 1024
+
+export type OneShotOptions = {
+  /**
+  The longest sound taken, in seconds (default 20): a hit, not a song.
+  */
+  maxSeconds?: number
+  /**
+  Bigger files aren't read at all (default 64 MiB).
+  */
+  maxBytes?: number
+  /**
+  Seconds faded in at the start and out at the end, so the sound never
+  clicks (default 0.0005 and 0.005). Use 0 to leave an edge alone.
+  */
+  fadeIn?: number
+  fadeOut?: number
+}
+
+/**
+A WAV file made ready to play as a one-shot: mixed to mono, at `sampleRate`,
+with soft edges. The header is checked before the audio is read, so a file
+that is too long is refused at once. Throws with a short reason: `not
+found`, `not a file`, `too big`, `longer than 20 seconds`, or what
+`decodeWav` says.
+*/
+export const loadOneShot = (
+  file: string,
+  sampleRate: number,
+  {
+    maxSeconds = 20,
+    maxBytes = 64 * 1024 * 1024,
+    fadeIn = 0.0005,
+    fadeOut = 0.005,
+  }: OneShotOptions = {}
+): Float32Array => {
+  let stats: fs.Stats
+  try {
+    stats = fs.statSync(file)
+  } catch {
+    throw new Error('not found')
+  }
+
+  if (!stats.isFile()) {
+    throw new Error('not a file')
+  }
+
+  if (stats.size > maxBytes) {
+    throw new Error('too big')
+  }
+
+  const head = new Uint8Array(Math.min(stats.size, HEAD_BYTES))
+  const descriptor = fs.openSync(file, 'r')
+  try {
+    fs.readSync(descriptor, head, 0, head.length, 0)
+  } finally {
+    fs.closeSync(descriptor)
+  }
+
+  let info: WavInfo | undefined
+  try {
+    info = readWavInfo(head, stats.size)
+  } catch (error) {
+    // A long chunk before the audio can push its header past the start read
+    // here; the whole file is checked below.
+    if (head.length === stats.size) {
+      throw error
+    }
+  }
+
+  if (info !== undefined && info.seconds > maxSeconds) {
+    throw new Error(`longer than ${maxSeconds} seconds`)
+  }
+
+  const wav = decodeWav(fs.readFileSync(file))
+  if (wav.data.length / wav.sampleRate > maxSeconds) {
+    throw new Error(`longer than ${maxSeconds} seconds`)
+  }
+
+  return fadeEdges(
+    resample(wav.data, wav.sampleRate, sampleRate),
+    sampleRate,
+    fadeIn,
+    fadeOut
+  )
 }
