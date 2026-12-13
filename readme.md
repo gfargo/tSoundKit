@@ -276,7 +276,7 @@ link.apps // ['tdrums', 'tpiano']
 link.close()
 ```
 
-The link lives on a socket in the temp folder named for the user (a named pipe on Windows), readable only by that user, and doesn't keep the process running.
+The link lives on a socket in the user's runtime folder (`XDG_RUNTIME_DIR`) when there is one, else in the temp folder named for the user (a named pipe on Windows). It is readable only by that user and doesn't keep the process running, and an app won't connect to or remove anything at that address that isn't a socket the same user owns. If the leader is there but doesn't answer (stopped with Ctrl+Z, say), an app plays alone on its own grid rather than taking the leader's place, tries again every few seconds, and joins the group once the leader answers.
 
 ## The metronome click
 
