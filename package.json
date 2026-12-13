@@ -19,6 +19,7 @@
     "./launch": "./dist/launch.js",
     "./midi": "./dist/midi.js",
     "./players": "./dist/players.js",
+    "./quantize": "./dist/quantize.js",
     "./settings": "./dist/settings.js",
     "./stream": "./dist/stream.js",
     "./sync": "./dist/sync.js",
