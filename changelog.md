@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/gfargo/tSoundKit/compare/v0.4.0...v0.5.0) (2026-12-13)
+
+
+### 🌟 New Features
+
+* a shared click, autosave and snap to grid ([b898fb9](https://github.com/gfargo/tSoundKit/commit/b898fb90965aba28f008cc9b186575b845430ea8))
+* add a debounced, crash-safe autosaver ([d255fb8](https://github.com/gfargo/tSoundKit/commit/d255fb8cbd12ebfaf7812a24eddcc8a29c3e08b6))
+* add snap to grid for recorded notes ([412c75c](https://github.com/gfargo/tSoundKit/commit/412c75c62fc4c28239413af96eee3d2a16aa9f05))
+* add the shared metronome click and its beat scheduler ([2738eba](https://github.com/gfargo/tSoundKit/commit/2738eba2f84251f28b2b8a0ccf1735fea16f37c2))
+
+
+### 📝 Documentation
+
+* the click and autosave modules ([44e05d7](https://github.com/gfargo/tSoundKit/commit/44e05d7de4ebe38b4cf685afb54047790bc6422a))
+* the quantize module ([94d37c0](https://github.com/gfargo/tSoundKit/commit/94d37c05d39b42f6f9db211e8b49554cdb959271))
+
 ## [0.4.0](https://github.com/gfargo/tSoundKit/compare/v0.3.2...v0.4.0) (2026-12-12)
 
 
