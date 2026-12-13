@@ -1,4 +1,6 @@
+import { type ChildProcess, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -28,6 +30,15 @@ test('bars and beats on the grid', (t) => {
   t.is(nextBarAt(grid, 3), 4)
 })
 
+test('a time on a bar before the anchor is on that bar', (t) => {
+  t.is(nextBarAt(grid, 4), 4)
+  t.is(nextBarAt(grid, 8), 8)
+  t.is(nextBarAt(grid, 7.5, 0.5), 8)
+  t.is(nextBarAt(grid, 4 - 1e-13), 4)
+  t.is(nextBarAt(grid, 4.1), 6)
+  t.is(nextBarAt(grid, -99), -98)
+})
+
 test('a new tempo keeps the beat where it is', (t) => {
   const faster = retempo(grid, 240, 13)
   t.is(faster.tempo, 240)
@@ -45,8 +56,21 @@ test('only a sound grid is taken from the socket', (t) => {
 })
 
 test('the address is per user', (t) => {
-  t.true(syncAddress('linux').endsWith('.sock'))
+  t.true(syncAddress('linux', {}).endsWith('.sock'))
+  t.is(path.dirname(syncAddress('linux', {})), os.tmpdir())
   t.regex(syncAddress('win32'), /^\\\\\.\\pipe\\tsoundkit-sync-/v)
+})
+
+const runtimeFolder = (folder: string) =>
+  syncAddress('linux', Object.fromEntries([['XDG_RUNTIME_DIR', folder]]))
+
+test("the address is in the user's runtime folder when there is one", (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-run-'))
+  t.is(runtimeFolder(folder), path.join(folder, 'tsoundkit-sync.sock'))
+  // Not an absolute path to a folder that is there: the temp folder.
+  t.is(path.dirname(runtimeFolder('run/user')), os.tmpdir())
+  const gone = path.join(folder, 'gone')
+  t.is(path.dirname(runtimeFolder(gone)), os.tmpdir())
 })
 
 const address = (name: string): string => {
@@ -163,10 +187,109 @@ test.serial(
 
 const posixOnly = process.platform === 'win32' ? test.skip : test.serial
 
+/**
+A leader in its own process, to stop, resume or kill.
+*/
+const leaderProcess = async (where: string): Promise<ChildProcess> => {
+  const child = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const { joinSync } = await import(process.argv[1])
+await joinSync({ app: 'tband', tempo: 100, address: process.argv[2] })
+console.log('ready')
+setInterval(() => {}, 1000)`,
+      new URL('../sync.js', import.meta.url).href,
+      where,
+    ],
+    { stdio: ['ignore', 'pipe', 'inherit'] }
+  )
+  await new Promise((resolve) => {
+    child.stdout.once('data', resolve)
+  })
+  return child
+}
+
+const exited = async (child: ChildProcess) =>
+  new Promise((resolve) => {
+    child.once('exit', resolve)
+  })
+
 posixOnly('a socket left by a crashed leader is cleared', async (t) => {
   const where = address('stale')
-  fs.writeFileSync(where, '')
+  const band = await leaderProcess(where)
+  band.kill('SIGKILL')
+  await exited(band)
+  t.true(fs.lstatSync(where).isSocket())
   const drums = await joinSync({ app: 'tdrums', tempo: 100, address: where })
   t.is(drums.role, 'leader')
   close(drums)
+})
+
+posixOnly(
+  'a stopped leader keeps the address and its group meets again',
+  async (t) => {
+    const where = address('stopped')
+    const band = await leaderProcess(where)
+    t.teardown(() => band.kill('SIGKILL'))
+    band.kill('SIGSTOP')
+    const drums = await joinSync({ app: 'tdrums', tempo: 90, address: where })
+    // Nobody answered, so it plays alone without taking the address.
+    t.is(drums.role, 'leader')
+    t.deepEqual(drums.apps, ['tdrums'])
+    const changes: SyncChange[] = []
+    drums.onChange((change) => {
+      changes.push(change)
+    })
+    band.kill('SIGCONT')
+    for (let tries = 0; tries < 50 && drums.role !== 'follower'; tries++) {
+      // eslint-disable-next-line no-await-in-loop -- polling a socket
+      await wait(100)
+    }
+
+    t.is(drums.role, 'follower')
+    t.is(drums.grid.tempo, 100)
+    await until(() => drums.apps.length === 2)
+    t.deepEqual(drums.apps, ['tband', 'tdrums'])
+    t.true(changes.some((change) => change.reason === 'apps'))
+    close(drums)
+  }
+)
+
+posixOnly('a file at the address that is not a socket is left', async (t) => {
+  const where = address('file')
+  fs.writeFileSync(where, 'notes')
+  await t.throwsAsync(joinSync({ app: 'tdrums', tempo: 100, address: where }), {
+    message: /isn't this user's socket/v,
+  })
+  t.is(fs.readFileSync(where, 'utf8'), 'notes')
+})
+
+posixOnly("another user's socket is not joined or removed", async (t) => {
+  const where = address('foreign')
+  const server = net.createServer((socket) => {
+    socket.destroy()
+  })
+  await new Promise<void>((resolve) => {
+    server.listen(where, resolve)
+  })
+  let connections = 0
+  server.on('connection', () => {
+    connections++
+  })
+  const { getuid } = process
+  process.getuid = () => getuid!() + 4242
+  try {
+    await t.throwsAsync(
+      joinSync({ app: 'tdrums', tempo: 100, address: where }),
+      { message: /isn't this user's socket/v }
+    )
+  } finally {
+    process.getuid = getuid
+  }
+
+  t.is(connections, 0)
+  t.true(fs.lstatSync(where).isSocket())
+  server.close()
 })

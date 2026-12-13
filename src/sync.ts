@@ -58,10 +58,13 @@ When the first bar at or after `time + lead` starts. Give a lead long
 enough to get ready, such as the count-in or the output latency.
 */
 export const nextBarAt = (grid: SyncGrid, time: number, lead = 0): number => {
-  const bars = Math.ceil(
-    ((time + lead - grid.anchor) / barSeconds(grid)) * (1 - 1e-12)
+  const bars = (time + lead - grid.anchor) / barSeconds(grid)
+  // A time a rounding error past a bar is on that bar, before the anchor as
+  // much as after it.
+  return (
+    grid.anchor +
+    Math.ceil(bars - (Math.abs(bars) + 1) * 1e-12) * barSeconds(grid)
   )
-  return grid.anchor + bars * barSeconds(grid)
 }
 
 const clampTempo = (tempo: number): number =>
@@ -103,17 +106,59 @@ export const isGrid = (value: unknown): value is SyncGrid => {
   )
 }
 
+const privateFolder = (folder: string | undefined): string | undefined => {
+  if (folder === undefined || !path.isAbsolute(folder)) {
+    return undefined
+  }
+
+  try {
+    return fs.statSync(folder).isDirectory() ? folder : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
-Where the apps meet: a socket in the temp folder named for the user on
-macOS and Linux, a named pipe on Windows.
+Where the apps meet: a socket in the user's own runtime folder
+(`XDG_RUNTIME_DIR`) when there is one, else in the temp folder named for the
+user, and a named pipe on Windows.
 */
 export const syncAddress = (
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  environment: NodeJS.ProcessEnv = process.env
 ): string => {
   const user = os.userInfo()
-  return platform === 'win32'
-    ? String.raw`\\.\pipe\tsoundkit-sync-${user.username}`
-    : path.join(os.tmpdir(), `tsoundkit-sync-${user.uid}.sock`)
+  if (platform === 'win32') {
+    return String.raw`\\.\pipe\tsoundkit-sync-${user.username}`
+  }
+
+  const folder = privateFolder(environment['XDG_RUNTIME_DIR'])
+  return folder === undefined
+    ? path.join(os.tmpdir(), `tsoundkit-sync-${user.uid}.sock`)
+    : path.join(folder, 'tsoundkit-sync.sock')
+}
+
+/**
+What is at a socket address on macOS and Linux: nothing, a socket this user
+owns, or something else (a file, or another user's socket) that the link
+must not talk to or remove.
+*/
+const addressState = (address: string): 'none' | 'ours' | 'foreign' => {
+  if (process.platform === 'win32') {
+    return 'ours'
+  }
+
+  let stats: fs.Stats
+  try {
+    stats = fs.lstatSync(address)
+  } catch {
+    return 'none'
+  }
+
+  const uid = process.getuid?.()
+  return stats.isSocket() && (uid === undefined || stats.uid === uid)
+    ? 'ours'
+    : 'foreign'
 }
 
 type Message =
@@ -160,6 +205,14 @@ const defaultClock = (): number => performance.now() / 1000
 const PING_COUNT = 5
 const PING_EVERY_MS = 10_000
 const JOIN_TIMEOUT_MS = 2000
+const REJOIN_MS = 2000
+
+/**
+How a try to follow went: `joined`; `gone` when nobody is listening;
+`busy` when a leader is there but didn't let this app in (it may be stopped
+or busy); `foreign` when the address isn't this user's socket.
+*/
+type FollowResult = 'joined' | 'gone' | 'busy' | 'foreign'
 
 const send = (socket: net.Socket, message: Message): void => {
   if (!socket.destroyed) {
@@ -225,6 +278,7 @@ export class SyncLink {
   private offset = 0
   private bestRoundTrip = Infinity
   private pingTimer: NodeJS.Timeout | undefined
+  private rejoinTimer: NodeJS.Timeout | undefined
   private pingId = 0
   private readonly pings = new Map<number, number>()
   private closed = false
@@ -279,6 +333,7 @@ export class SyncLink {
   close(): void {
     this.closed = true
     clearInterval(this.pingTimer)
+    clearTimeout(this.rejoinTimer)
     for (const follower of this.followers.keys()) {
       follower.destroy()
     }
@@ -290,27 +345,94 @@ export class SyncLink {
   }
 
   /**
-  Become the leader, or follow the one already there.
+  Become the leader, or follow the one already there. When a leader is there
+  but doesn't answer (stopped with Ctrl+Z, say), play alone on this app's
+  own grid and try again every few seconds.
   */
   async start(): Promise<void> {
-    if ((await this.tryLead()) || (await this.tryFollow())) {
-      return
+    if (!(await this.join())) {
+      this.runAlone()
     }
+  }
 
-    // Nobody answered on the address: a leader that crashed left it behind.
-    if (process.platform !== 'win32') {
-      try {
-        fs.unlinkSync(this.address)
-      } catch {}
-    }
-
+  /**
+  Lead or follow. False when a leader is there but didn't let this app in.
+  */
+  private async join(): Promise<boolean> {
     if (await this.tryLead()) {
+      return true
+    }
+
+    let result = await this.tryFollow()
+    if (result === 'gone') {
+      // Nobody is listening: a leader that crashed left its socket behind.
+      if (
+        process.platform !== 'win32' &&
+        addressState(this.address) === 'ours'
+      ) {
+        try {
+          fs.unlinkSync(this.address)
+        } catch {}
+      }
+
+      if (await this.tryLead()) {
+        return true
+      }
+
+      result = await this.tryFollow()
+    }
+
+    if (result === 'joined') {
+      return true
+    }
+
+    if (result === 'busy') {
+      return false
+    }
+
+    throw new Error(
+      result === 'foreign'
+        ? `Couldn't join the other apps: ${this.address} isn't this user's socket`
+        : "Couldn't join the other apps"
+    )
+  }
+
+  private runAlone(): void {
+    this.role = 'leader'
+    this.offset = 0
+    this.apps = [this.app]
+    clearTimeout(this.rejoinTimer)
+    this.rejoinTimer = setTimeout(() => {
+      void this.rejoin()
+    }, REJOIN_MS)
+    this.rejoinTimer.unref()
+  }
+
+  private async rejoin(): Promise<void> {
+    if (this.closed) {
       return
     }
 
-    if (!(await this.tryFollow())) {
-      throw new Error("Couldn't join the other apps")
+    let joined = false
+    try {
+      joined = await this.join()
+    } catch {}
+
+    if (this.closed) {
+      // Closed while joining: let go of what the join opened.
+      this.close()
+      return
     }
+
+    if (!joined) {
+      this.runAlone()
+      return
+    }
+
+    this.emit({
+      grid: this.grid,
+      reason: this.role === 'leader' ? 'leader' : 'apps',
+    })
   }
 
   private emit(change: SyncChange): void {
@@ -419,25 +541,36 @@ export class SyncLink {
     })
   }
 
-  private async tryFollow(): Promise<boolean> {
+  private async tryFollow(): Promise<FollowResult> {
+    const state = addressState(this.address)
+    if (state !== 'ours') {
+      return state === 'none' ? 'gone' : 'foreign'
+    }
+
+    this.bestRoundTrip = Infinity
+    this.pings.clear()
     const socket = net.connect(this.address)
     socket.on('error', ignore)
     let leaderGrid: SyncGrid | undefined
     let answered = 0
     let following = false
-    let settle: (joined: boolean) => void = ignore
-    const joined = new Promise<boolean>((resolve) => {
+    let settle: (result: FollowResult) => void = ignore
+    const result = new Promise<FollowResult>((resolve) => {
       settle = resolve
       setTimeout(() => {
-        resolve(false)
+        resolve('busy')
       }, JOIN_TIMEOUT_MS).unref()
     })
     socket.once('connect', () => {
       send(socket, { t: 'hello', app: this.app, version: SYNC_VERSION })
       this.ping(socket)
     })
-    socket.once('error', () => {
-      settle(false)
+    socket.once('error', (error: NodeJS.ErrnoException) => {
+      settle(
+        error.code === 'ECONNREFUSED' || error.code === 'ENOENT'
+          ? 'gone'
+          : 'busy'
+      )
     })
 
     const pong = (id: unknown, time: unknown): void => {
@@ -520,10 +653,10 @@ export class SyncLink {
       this.role = 'follower'
       this.socket = socket
       this.grid = this.local(leaderGrid)
-      settle(true)
+      settle('joined')
     })
     socket.on('close', () => {
-      settle(false)
+      settle('busy')
       if (this.socket !== socket || this.closed) {
         return
       }
@@ -533,10 +666,11 @@ export class SyncLink {
       void this.takeOver()
     })
 
-    if (!(await joined)) {
+    const outcome = await result
+    if (outcome !== 'joined') {
       socket.destroy()
       this.pings.clear()
-      return false
+      return outcome
     }
 
     socket.unref()
@@ -545,7 +679,7 @@ export class SyncLink {
       this.ping(socket, 1)
     }, PING_EVERY_MS)
     this.pingTimer.unref()
-    return true
+    return 'joined'
   }
 
   private ping(socket: net.Socket, count = PING_COUNT): void {
@@ -573,8 +707,6 @@ export class SyncLink {
       return
     }
 
-    this.bestRoundTrip = Infinity
-    this.pings.clear()
     try {
       await this.start()
     } catch {
