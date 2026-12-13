@@ -260,6 +260,52 @@ export const filePlayers = (
 }
 
 /**
+A variable from `environment`, whatever its case on Windows, where PATH is
+spelled `Path` and a copied environment keeps that spelling.
+*/
+const variable = (
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  platform: NodeJS.Platform
+): string | undefined => {
+  if (platform !== 'win32' || environment[name] !== undefined) {
+    return environment[name]
+  }
+
+  const key = Object.keys(environment).find((key) => key.toUpperCase() === name)
+  return key === undefined ? undefined : environment[key]
+}
+
+/**
+The names to look for in each folder on PATH. On Windows a command runs
+with any extension in PATHEXT, and as it is when it already has one
+(`ffplay.exe`).
+*/
+const fileNames = (
+  command: string,
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform
+): string[] => {
+  if (platform !== 'win32') {
+    return [command]
+  }
+
+  const extensions = (
+    variable(environment, 'PATHEXT', platform) ?? '.EXE;.CMD;.BAT;.COM'
+  )
+    .split(';')
+    .filter((extension) => extension !== '')
+  // In lower case too, for a folder that tells case apart.
+  const names = extensions.flatMap((extension) => [
+    command + extension,
+    command + extension.toLowerCase(),
+  ])
+  return [
+    ...new Set(path.extname(command) === '' ? names : [command, ...names]),
+  ]
+}
+
+/**
 Whether a command can be found on PATH.
 */
 export const isOnPath = (
@@ -271,17 +317,16 @@ export const isOnPath = (
     return isExecutable(command)
   }
 
-  const directories = (environment['PATH'] ?? '')
-    .split(path.delimiter)
-    .filter(Boolean)
-  const extensions =
-    platform === 'win32'
-      ? (environment['PATHEXT'] ?? '.EXE;.CMD;.BAT;.COM').split(';')
-      : ['']
-  return directories.some((directory) =>
-    extensions.some((extension) =>
-      isExecutable(path.join(directory, command + extension))
+  const directories = (variable(environment, 'PATH', platform) ?? '')
+    .split(platform === 'win32' ? ';' : path.delimiter)
+    // A folder on a Windows PATH may be in quotes.
+    .map((directory) =>
+      platform === 'win32' ? directory.replaceAll('"', '') : directory
     )
+    .filter(Boolean)
+  const names = fileNames(command, environment, platform)
+  return directories.some((directory) =>
+    names.some((name) => isExecutable(path.join(directory, name)))
   )
 }
 
