@@ -466,16 +466,32 @@ export const helpPageStep = (key: Key): -1 | 0 | 1 =>
         : 0
 
 /**
-The line that says there is more help, or an empty string on a single page.
+The keys that turn the help's pages, as its page line names them: back, then
+on.
 */
-export const helpPageText = (page: number, pages: number): string =>
+export type HelpPageKeys = readonly [back: string, on: string]
+
+/**
+The keys the help turns its own pages on, as the page line names them.
+*/
+export const HELP_PAGE_KEYS: HelpPageKeys = ['↑', '↓']
+
+/**
+The line that says there is more help, or an empty string on a single page.
+It names `keys`, ↑ ↓ unless an app turns the pages on others.
+*/
+export const helpPageText = (
+  page: number,
+  pages: number,
+  [back, on]: HelpPageKeys = HELP_PAGE_KEYS
+): string =>
   pages <= 1
     ? ''
     : page === 0
-      ? `↓ more below (page 1 of ${pages})`
+      ? `${on} more below (page 1 of ${pages})`
       : page === pages - 1
-        ? `↑ more above (page ${pages} of ${pages})`
-        : `↑ ↓ more above and below (page ${page + 1} of ${pages})`
+        ? `${back} more above (page ${pages} of ${pages})`
+        : `${back} ${on} more above and below (page ${page + 1} of ${pages})`
 
 export type HelpScreenProps = {
   readonly sections: readonly HelpSection[]
@@ -505,6 +521,12 @@ export type HelpScreenProps = {
   */
   readonly page?: number
   /**
+  The keys the page line names, back then on: ↑ ↓ by default. An app that
+  turns the pages itself on other keys names those, like `['PgUp', 'PgDn']`
+  for "PgDn more below (page 1 of 3)".
+  */
+  readonly pageKeys?: HelpPageKeys
+  /**
   Whether the help reads ↑ ↓ itself when it turns its own pages. True by
   default.
   */
@@ -526,6 +548,7 @@ export function HelpScreen({
   keyColor,
   gutter = 2,
   page,
+  pageKeys = HELP_PAGE_KEYS,
   isActive = true,
 }: HelpScreenProps) {
   const layout = layoutHelp(sections, {
@@ -552,7 +575,7 @@ export function HelpScreen({
     { isActive: isActive && page === undefined && count > 1 }
   )
   const shown = Math.max(0, Math.min(count - 1, page ?? ownPage))
-  const pageText = helpPageText(shown, count)
+  const pageText = helpPageText(shown, count, pageKeys)
   return (
     <InkBox flexDirection="column" width={width} flexShrink={0}>
       <InkBox>

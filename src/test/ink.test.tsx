@@ -302,6 +302,42 @@ test('helpPageStep and helpPageText', (t) => {
   t.is(helpPageText(0, 3), '↓ more below (page 1 of 3)')
   t.is(helpPageText(1, 3), '↑ ↓ more above and below (page 2 of 3)')
   t.is(helpPageText(2, 3), '↑ more above (page 3 of 3)')
+  const keys = ['PgUp', 'PgDn'] as const
+  t.is(helpPageText(0, 1, keys), '')
+  t.is(helpPageText(0, 3, keys), 'PgDn more below (page 1 of 3)')
+  t.is(helpPageText(1, 3, keys), 'PgUp PgDn more above and below (page 2 of 3)')
+  t.is(helpPageText(2, 3, keys), 'PgUp more above (page 3 of 3)')
+})
+
+test('the page line names the keys an app turns the pages on', (t) => {
+  const frame = (page: number, pageKeys?: readonly [string, string]) => {
+    const app = render(
+      <HelpScreen
+        sections={SECTIONS}
+        width={44}
+        height={12}
+        page={page}
+        pageKeys={pageKeys}
+      />
+    )
+    const text = plain(app.lastFrame() ?? '')
+    app.unmount()
+    return text
+  }
+
+  const pages = layoutHelp(SECTIONS, { width: 44, height: 12 }).pages.length
+  t.true(pages > 2)
+  t.regex(frame(0), /^↓ more below \(page 1 of \d\)$/mv)
+  t.regex(frame(0, ['PgUp', 'PgDn']), /^PgDn more below \(page 1 of \d\)$/mv)
+  t.regex(
+    frame(1, ['PgUp', 'PgDn']),
+    /^PgUp PgDn more above and below \(page 2 of \d\)$/mv
+  )
+  t.regex(
+    frame(pages - 1, ['PgUp', 'PgDn']),
+    /^PgUp more above \(page (?<page>\d) of \k<page>\)$/mv
+  )
+  t.false(frame(1, ['PgUp', 'PgDn']).includes('↑'))
 })
 
 test('no page holds only the last key or two of a group', (t) => {

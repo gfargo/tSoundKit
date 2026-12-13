@@ -209,7 +209,7 @@ const help = (
 )
 ```
 
-A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in. Where ↑ ↓ do something else while the help is open, pass `page` and turn it with `helpPageStep(key)`; `layoutHelp` gives the page count for the same sizes.
+A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in. Where ↑ ↓ do something else while the help is open, pass `page` and turn it with `helpPageStep(key)`; `layoutHelp` gives the page count for the same sizes. Pass `pageKeys` with the keys that do turn the pages, back then on, and the dim line names them: `pageKeys={['PgUp', 'PgDn']}` reads "PgDn more below (page 1 of 3)".
 
 In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
 
