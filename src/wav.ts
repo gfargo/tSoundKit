@@ -54,6 +54,19 @@ type WavHeader = {
 }
 
 /**
+Errors that only say the bytes read so far end before the header does. Read
+from the start of a file, these leave room for a longer read; every other
+header error holds for the whole file.
+*/
+const cutShort = new WeakSet<Error>()
+
+const headerCutShort = (message: string) => {
+  const error = new Error(message)
+  cutShort.add(error)
+  return error
+}
+
+/**
 Read and check the chunks of a WAV file. `bytes` may be only the start of
 the file, as long as it reaches the data chunk's header; `fileSize` is then
 the size of the whole file.
@@ -78,8 +91,12 @@ const readHeader = (bytes: Uint8Array, fileSize = bytes.length): WavHeader => {
     const size = view.getUint32(offset + 4, true)
     const body = offset + 8
     if (id === 'fmt ') {
-      if (size < 16 || body + 16 > bytes.length) {
+      if (size < 16) {
         throw new Error('WAV file has a broken fmt chunk')
+      }
+
+      if (body + 16 > bytes.length) {
+        throw headerCutShort('WAV file has a broken fmt chunk')
       }
 
       format = view.getUint16(body, true)
@@ -98,10 +115,12 @@ const readHeader = (bytes: Uint8Array, fileSize = bytes.length): WavHeader => {
     offset = body + size + (size % 2)
   }
 
-  if (format === undefined || data === undefined) {
-    throw new Error('WAV file has no fmt or data chunk')
+  if (format === undefined) {
+    throw headerCutShort('WAV file has no fmt or data chunk')
   }
 
+  // The format is checked before looking for the audio, so a file that can't
+  // be played is refused from its fmt chunk alone.
   if (channels < 1) {
     throw new Error('WAV file has no channels')
   }
@@ -123,6 +142,10 @@ const readHeader = (bytes: Uint8Array, fileSize = bytes.length): WavHeader => {
 
   // Checks the format and bit depth.
   sampleReader(format, bits)
+  if (data === undefined) {
+    throw headerCutShort('WAV file has no fmt or data chunk')
+  }
+
   return { format, channels, sampleRate, bits, data }
 }
 
@@ -547,7 +570,7 @@ export type OneShotOptions = {
 /**
 A WAV file made ready to play as a one-shot: mixed to mono, at `sampleRate`,
 with soft edges. The header is checked before the audio is read, so a file
-that is too long is refused at once. Throws with a short reason: `not
+that is too long, or not a WAV file it can play, is refused at once. Throws with a short reason: `not
 found`, `not a file`, `too big`, `longer than 20 seconds`, or what
 `decodeWav` says.
 */
@@ -589,8 +612,12 @@ export const loadOneShot = (
     info = readWavInfo(head, stats.size)
   } catch (error) {
     // A long chunk before the audio can push its header past the start read
-    // here; the whole file is checked below.
-    if (head.length === stats.size) {
+    // here; the whole file is checked below. Anything else, like an encoding
+    // that can't be played, is refused now.
+    if (
+      head.length === stats.size ||
+      !(error instanceof Error && cutShort.has(error))
+    ) {
       throw error
     }
   }

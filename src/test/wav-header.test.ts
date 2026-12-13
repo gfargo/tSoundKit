@@ -194,3 +194,53 @@ test('a one-shot that is missing, a folder, too big or broken says why', (t) => 
   fs.writeFileSync(empty, '')
   t.throws(() => loadOneShot(empty, 44_100), { message: 'not a WAV file' })
 })
+
+test.serial(
+  'a one-shot in an encoding it cannot play is refused from its header',
+  (t) => {
+    const directory = folder()
+    // ADPCM (format 2), 4-bit, past the 64 KiB read first.
+    const adpcm = longWav(8000, 100_000)
+    const view = new DataView(adpcm.buffer)
+    view.setUint16(20, 2, true)
+    view.setUint16(34, 4, true)
+    const file = path.join(directory, 'adpcm.wav')
+    fs.writeFileSync(file, adpcm)
+    // The same, with its audio past the first read, behind a long chunk.
+    const late = longWav(8000, 1000, 100_000)
+    new DataView(late.buffer).setUint16(20, 2, true)
+    const lateFile = path.join(directory, 'late.wav')
+    fs.writeFileSync(lateFile, late)
+    // Not a WAV file at all.
+    const mp3 = path.join(directory, 'song.wav')
+    fs.writeFileSync(mp3, new Uint8Array(100_000).fill(0xff))
+    const { readFileSync } = fs
+    let reads = 0
+    fs.readFileSync = ((...arguments_: Parameters<typeof readFileSync>) => {
+      reads++
+      return readFileSync(...arguments_)
+    }) as typeof readFileSync
+    try {
+      t.throws(() => loadOneShot(file, 44_100), {
+        message: 'unsupported WAV encoding (format 2)',
+      })
+      t.throws(() => loadOneShot(lateFile, 44_100), {
+        message: 'unsupported WAV encoding (format 2)',
+      })
+      t.throws(() => loadOneShot(mp3, 44_100), { message: 'not a WAV file' })
+      t.is(reads, 0)
+    } finally {
+      fs.readFileSync = readFileSync
+    }
+  }
+)
+
+test('a file with a fmt chunk but no audio says so', (t) => {
+  const bytes = encodeWav(new Float32Array(8), 8000).subarray(0, 36)
+  t.throws(() => decodeWav(bytes), {
+    message: 'WAV file has no fmt or data chunk',
+  })
+  t.throws(() => decodeWav(new TextEncoder().encode('RIFF\0\0\0\0WAVE')), {
+    message: 'WAV file has no fmt or data chunk',
+  })
+})
