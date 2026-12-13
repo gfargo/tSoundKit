@@ -704,6 +704,11 @@ export const failureReason = (stderr: string, code: unknown): string => {
   return reason ?? `quit with code ${String(code)}`
 }
 
+/**
+How long to wait for a player's error output to end after it exits, in ms.
+*/
+const STDERR_WAIT_MS = 250
+
 export type LaunchOptions = {
   /**
   How long the player must keep running to count as started, in ms.
@@ -742,20 +747,34 @@ export const launchStreamPlayer = async (
     let errorText = ''
     let lastWord = ''
     let partial = ''
+    const readLine = (line: string) => {
+      const progress = player.progress?.(line)
+      if (progress) {
+        onProgress(progress)
+      } else if (line.trim() !== '') {
+        lastWord = line.trim()
+        if (!settled) {
+          errorText += line + '\n'
+        }
+      }
+    }
+
+    let stderrDone = child.stderr === null || child.stderr === undefined
+    const stderrEnded: Array<() => void> = []
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => {
       const lines = (partial + chunk).split(/[\n\r]/v)
       partial = lines.pop() ?? ''
       for (const line of lines) {
-        const progress = player.progress?.(line)
-        if (progress) {
-          onProgress(progress)
-        } else if (line.trim() !== '') {
-          lastWord = line.trim()
-          if (!settled) {
-            errorText += line + '\n'
-          }
-        }
+        readLine(line)
+      }
+    })
+    child.stderr?.once('close', () => {
+      readLine(partial)
+      partial = ''
+      stderrDone = true
+      for (const done of stderrEnded.splice(0)) {
+        done()
       }
     })
 
@@ -774,8 +793,23 @@ export const launchStreamPlayer = async (
     child.once('error', (error) => {
       fail(error.message)
     })
+    let exited = false
     child.once('exit', (code) => {
-      fail(failureReason(errorText, code))
+      exited = true
+      // The player's last words can still be on their way when it exits, so
+      // wait for its error output to end, but not for long: something it
+      // started may hold that open.
+      const report = () => {
+        clearTimeout(wait)
+        fail(failureReason(errorText, code))
+      }
+
+      const wait = setTimeout(report, STDERR_WAIT_MS)
+      if (stderrDone) {
+        report()
+      } else {
+        stderrEnded.push(report)
+      }
     })
 
     // Start streaming at once so the player has audio to open with.
@@ -786,7 +820,7 @@ export const launchStreamPlayer = async (
       // the player's exit arrives. Wait one turn so a player that has
       // already quit is reported as not starting.
       setImmediate(() => {
-        if (settled) {
+        if (settled || exited) {
           return
         }
 
