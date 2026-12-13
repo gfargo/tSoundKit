@@ -355,6 +355,7 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 
 ```ts
 import { launchProblem } from '@gfargo/tsoundkit/launch'
+import { flags } from './flags.js' // the same object the app gives meow
 
 const problem = launchProblem({
   name: 'tdrums',
@@ -362,12 +363,15 @@ const problem = launchProblem({
   stdinIsTerminal: process.stdin.isTTY === true,
   stdoutIsTerminal: process.stdout.isTTY === true,
   plainCommands: ['export'],
+  flags,
 })
 if (problem !== undefined) {
   console.error(problem)
   process.exit(1)
 }
 ```
+
+`launchProblem` finds the command the way meow does, so `tdrums --song export z.wav` runs in a script. Give it the app's meow `flags` and it works out which flags are yes/no ones (short flags, aliases and `--count-in` for `countIn` included); `booleanFlagsOf(flags)` returns that list. `--no-` forms, `--flag=value` and words after `--` never hide the command. `booleanFlags` still takes a list by hand.
 
 ## What stays in each app
 
