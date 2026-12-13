@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { writeFileAtomic } from './autosave.js'
 
 /**
 A settings file per app, so options like the player and the output latency
@@ -19,7 +20,8 @@ export type ConfigPlaceOptions = {
 
 /**
 The folder an app keeps its files in: `$XDG_CONFIG_HOME/app` where that is
-set, otherwise `%APPDATA%\app` on Windows, `~/Library/Application
+set to an absolute path (a relative one is ignored, as the XDG spec says),
+otherwise `%APPDATA%\app` on Windows, `~/Library/Application
 Support/app` on macOS and `~/.config/app` elsewhere.
 */
 export const configDirectory = (
@@ -30,21 +32,25 @@ export const configDirectory = (
     home = os.homedir(),
   }: ConfigPlaceOptions = {}
 ): string => {
-  const join = platform === 'win32' ? path.win32.join : path.posix.join
+  const paths = platform === 'win32' ? path.win32 : path.posix
+  const { join } = paths
   const xdg = environment['XDG_CONFIG_HOME']
-  if (xdg !== undefined && xdg !== '') {
+  if (xdg !== undefined && xdg !== '' && paths.isAbsolute(xdg)) {
     return join(xdg, app)
   }
 
+  const appData = environment['APPDATA']
   if (platform === 'win32') {
-    return join(environment['APPDATA'] ?? join(home, 'AppData', 'Roaming'), app)
+    const roaming =
+      appData !== undefined && paths.isAbsolute(appData)
+        ? appData
+        : join(home, 'AppData', 'Roaming')
+    return join(roaming, app)
   }
 
-  if (platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', app)
-  }
-
-  return join(home, '.config', app)
+  return platform === 'darwin'
+    ? join(home, 'Library', 'Application Support', app)
+    : join(home, '.config', app)
 }
 
 /**
@@ -128,7 +134,9 @@ export const loadSettings = <S extends SettingsSchema>(
 
   let raw: unknown
   try {
-    raw = JSON.parse(text)
+    // Notepad and PowerShell 5 start UTF-8 files with a byte order mark,
+    // which JSON.parse doesn't accept.
+    raw = JSON.parse(text.replace(/^\u{FEFF}/v, ''))
   } catch {
     return {
       values: {},
@@ -177,27 +185,36 @@ export const saveSettings = (
   file: string,
   settings: Record<string, unknown>
 ): void => {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temporary, `${JSON.stringify(settings, undefined, 2)}\n`)
-  fs.renameSync(temporary, file)
+  writeFileAtomic(file, `${JSON.stringify(settings, undefined, 2)}\n`)
 }
 
 /**
 Change some settings and keep the rest of the file as it was. A value of
-undefined removes that setting. A broken file is replaced.
+undefined removes that setting.
+
+A file that can't be read as settings, such as one with a typo in its JSON,
+is copied to `settings.json.bak` before it is replaced, so the settings in
+it aren't lost. Returns where the copy went, or undefined when none was
+needed, so the app can say so.
 */
 export const updateSettings = (
   file: string,
   changes: Record<string, unknown>
-): void => {
-  const { raw } = loadSettings(file, {})
+): string | undefined => {
+  const { raw, problems } = loadSettings(file, {})
+  let backup: string | undefined
+  if (problems.length > 0 && fs.existsSync(file)) {
+    backup = `${file}.bak`
+    fs.copyFileSync(file, backup)
+  }
+
   const next = Object.fromEntries(
     Object.entries({ ...raw, ...changes }).filter(
       ([, value]) => value !== undefined
     )
   )
   saveSettings(file, next)
+  return backup
 }
 
 /**
