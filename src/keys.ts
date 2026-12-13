@@ -1,4 +1,4 @@
-import type { Key } from 'ink'
+import type { Key, KittyKeyboardOptions } from 'ink'
 import type { KeyEventType } from './key-tracker.js'
 
 export type KeyName =
@@ -106,4 +106,116 @@ export const normalizeKey = (input: string, key: Key): KeyPress => {
     meta: key.meta,
     type: key.eventType,
   }
+}
+
+/**
+The kitty keyboard options for Ink's `render`, as all three apps use them:
+on where the terminal supports it, with key releases. Letters report releases
+only when every key is sent as an escape code.
+*/
+export const KITTY_KEYBOARD: KittyKeyboardOptions = {
+  mode: 'auto',
+  flags: [
+    'disambiguateEscapeCodes',
+    'reportEventTypes',
+    'reportAllKeysAsEscapeCodes',
+  ],
+}
+
+const NAMED_KEYS = {
+  upArrow: false,
+  downArrow: false,
+  leftArrow: false,
+  rightArrow: false,
+  pageDown: false,
+  pageUp: false,
+  home: false,
+  end: false,
+  return: false,
+  escape: false,
+  tab: false,
+  backspace: false,
+  delete: false,
+} as const
+
+/**
+One control character as Ink reports it when it comes on its own. Enter
+from Ctrl+J (a line feed) counts as Enter.
+*/
+const controlKey = (character: string, plain: Key): [string, Key] => {
+  switch (character) {
+    case '\r':
+    case '\n': {
+      return ['', { ...plain, return: true }]
+    }
+
+    case '\t': {
+      return ['', { ...plain, tab: true }]
+    }
+
+    case '\b':
+    case '\u{7F}': {
+      return ['', { ...plain, backspace: true }]
+    }
+
+    case '\u{0}': {
+      // Ctrl+Space.
+      return [' ', { ...plain, ctrl: true }]
+    }
+
+    default: {
+      // Ctrl+A to Ctrl+Z as the letter with Ctrl, and the four after Esc as
+      // the symbol with Ctrl, from Ctrl+\ to Ctrl+_.
+      const code = character.codePointAt(0)!
+      return [
+        String.fromCodePoint(code + (code <= 26 ? 96 : 64)),
+        { ...plain, ctrl: true },
+      ]
+    }
+  }
+}
+
+/**
+Split keys that reached the app in one read into one key each, as Ink would
+have reported them one at a time.
+
+Without the kitty keyboard protocol (tmux, screen, SSH and many terminals),
+keys pressed together, or typed while a frame was drawing, can reach stdin
+in a single read: "adg" for a chord, "a\r" for a key and Enter, "z " for a
+key and Space. Ink hands such a read over as one string, which matches no
+key. Each character here becomes its own key: Shift is set for a capital
+letter, and Enter, Tab, Backspace and Ctrl keys get their flags.
+
+A single key, a kitty protocol event, a Ctrl or Meta key, and a read with an
+escape character in it (Ink's to parse) come back as they are.
+
+```ts
+useInput((input, key) => {
+  for (const [each, eachKey] of splitKeys(input, key)) {
+    handle(normalizeKey(each, eachKey))
+  }
+})
+```
+*/
+export const splitKeys = (
+  input: string,
+  key: Key
+): Array<[input: string, key: Key]> => {
+  const characters = [...input]
+  if (
+    characters.length < 2 ||
+    key.eventType !== undefined ||
+    key.ctrl ||
+    key.meta ||
+    input.includes('\u{1B}')
+  ) {
+    return [[input, key]]
+  }
+
+  const plain: Key = { ...key, ...NAMED_KEYS, shift: false }
+  return characters.map((character) =>
+    character === '\u{7F}' || character < ' '
+      ? controlKey(character, plain)
+      : [character, { ...plain, shift: character !== character.toLowerCase() }]
+  )
 }

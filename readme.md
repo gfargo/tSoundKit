@@ -114,7 +114,21 @@ useInput((input, key) => {
 })
 ```
 
-Turn the protocol on in Ink's `render` options with `kittyKeyboard: { mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes'] }`. Letters report releases only when every key is sent as an escape code.
+Turn the protocol on in Ink's `render` options with `kittyKeyboard: KITTY_KEYBOARD` from `@gfargo/tsoundkit/keys`: `{ mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes'] }`. Letters report releases only when every key is sent as an escape code.
+
+Without the protocol, keys pressed in the same instant can reach the app in one read, such as `a\r` for a key and Enter, which Ink hands over as one string that matches no key. `splitKeys` turns such a read back into one key each, with Shift for capitals and the flags for Enter, Tab, Backspace and Ctrl keys:
+
+```tsx
+import { normalizeKey, splitKeys } from '@gfargo/tsoundkit/keys'
+
+useInput((input, key) => {
+  for (const [each, eachKey] of splitKeys(input, key)) {
+    handle(normalizeKey(each, eachKey))
+  }
+})
+```
+
+A single key, a kitty event, a Ctrl or Meta key and a read with an escape sequence in it come back as they are.
 
 `tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
 
