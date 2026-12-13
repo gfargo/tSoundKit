@@ -207,6 +207,17 @@ test('switches to real releases once the protocol turns on', (t) => {
   t.deepEqual(events, ['down a', 'up a'])
 })
 
+test('a key held by an estimate is let go when the protocol turns on', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', undefined)
+  tracker.handle('b', 'press')
+  tracker.handle('b', 'release')
+  advance(2000)
+  t.is(tracker.mode, 'native')
+  t.false(tracker.isHeld('a'))
+  t.deepEqual(events, ['down a', 'down b', 'up a', 'up b'])
+})
+
 test('releaseAll lets go of every key', (t) => {
   const { tracker, events } = setup()
   tracker.handle('a', 'press')

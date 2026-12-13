@@ -71,6 +71,9 @@ const defaultTimers: TrackerTimers = {
 export class KeyTracker {
   private readonly held = new Set<string>()
   private readonly timers = new Map<string, unknown>()
+  // Keys whose last press came with no event type. The terminal will never
+  // send their releases, even once it starts reporting them for new keys.
+  private readonly untyped = new Set<string>()
   private readonly lastSeen = new Map<string, number>()
   /**
   Characters seen for each key since it was last struck.
@@ -131,13 +134,28 @@ export class KeyTracker {
 
       // Until the terminal shows that it reports releases, presses are
       // treated like plain characters: a held key arrives as a run of them.
+      if (type === undefined) {
+        this.untyped.add(key)
+      } else {
+        this.untyped.delete(key)
+      }
+
       this.handleEstimated(key)
       return
     }
 
     if (this.mode !== 'native') {
-      // The protocol switched on after startup detection; drop any estimates.
+      // The protocol switched on after startup detection. A key pressed
+      // before then, with no event type, will never get a real release, so
+      // let it go now; the others get theirs from the terminal.
+      for (const untyped of this.untyped) {
+        if (this.timers.has(untyped)) {
+          this.up(untyped)
+        }
+      }
+
       this.clearTimers()
+      this.untyped.clear()
       this.mode = 'native'
     }
 
