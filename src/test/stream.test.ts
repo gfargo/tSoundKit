@@ -1014,3 +1014,37 @@ test('a player whose last words arrive after it exits is reported by them', asyn
   child.stderr.end('play FAIL: no default audio device')
   t.is(await launching, 'play: play FAIL: no default audio device')
 })
+
+test('a sound scheduled ahead is heard the heard delay after its time', (t) => {
+  const { stream, advance } = setUp({ sinkLatency: 0.05, limiter: {} })
+  advance(1)
+  t.true(stream.renderDelay > 0)
+  t.is(stream.heardDelay, stream.renderDelay / RATE + 0.05)
+  t.true(Math.abs(stream.latency - LEAD - stream.heardDelay) < 1e-12)
+  const later = stream.now() + 0.5
+  t.is(stream.heardAt(later), later + stream.heardDelay)
+  t.true(
+    Math.abs(
+      stream.frameAt(later) / RATE + stream.heardDelay - stream.heardAt(later)
+    ) <=
+      1 / RATE
+  )
+})
+
+test('a sound asked for now is heard the whole latency from now', (t) => {
+  const { stream, advance } = setUp({ sinkLatency: 0.02 })
+  advance(0.3)
+  const now = stream.now()
+  t.true(Math.abs(stream.heardAt(now) - (now + stream.latency)) < 1e-9)
+  t.true(Math.abs(stream.heardAt(now - 1) - (now + stream.latency)) < 1e-9)
+  t.true(
+    Math.abs(stream.heardAt(now + LEAD / 2) - (now + stream.latency)) < 1e-9
+  )
+})
+
+test('the heard delay follows a new player', (t) => {
+  const { stream } = setUp({ sinkLatency: 0.05 })
+  t.is(stream.heardDelay, 0.05)
+  stream.replacePlayer(fakeSink().sink, 'other', 0.12)
+  t.is(stream.heardDelay, 0.12)
+})

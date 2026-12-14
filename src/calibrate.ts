@@ -157,3 +157,23 @@ export const measureLatency = (
     spread: Math.round(keptSpread * 1000) / 1000,
   }
 }
+
+/**
+The player's own delay from a measurement taken on the stream's clock: what
+the taps measured, less `mixDelay`, the seconds the clicks spent inside the
+app before the player got them (`stream.renderDelay / stream.sampleRate`).
+The stream adds that again on top of the saved latency, so saving the
+measurement as it is would count it twice. Rounded to the millisecond and
+never below 0; a failed measurement comes back as it is.
+*/
+export const playerDelay = (
+  measured: LatencyMeasurement,
+  mixDelay: number
+): LatencyMeasurement =>
+  measured.ok
+    ? {
+        ...measured,
+        latency:
+          Math.round(Math.max(0, measured.latency - mixDelay) * 1000) / 1000,
+      }
+    : measured

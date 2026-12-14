@@ -89,6 +89,8 @@ For a player asked for by name, `unavailablePlayer` from `players` says why it c
 
 The stream keeps 40 ms rendered ahead of its clock, and the clock follows what the player reports it has played, so sound never piles up in the pipe and drifts late. `stream.playFrame()` is the frame a key pressed now should sound at, the same distance ahead wherever it falls between renders.
 
+`stream.latency` is how long a sound asked for now takes to be heard. A sound scheduled at least one lead ahead doesn't wait the lead, so it is heard `stream.heardDelay` after its time: the renderer's delay, the limiter and the player's own delay. `stream.heardAt(time)` gives when a sound asked for at `time` is heard, on the stream's clock, counting a sound asked for sooner than the lead from one lead from now, as `frameAt` places it. Take `heardDelay` off a key press's time to find what the player was hearing when they pressed it.
+
 Every block goes through a look-ahead limiter and dithered 16-bit encoding on the way out. The limiter looks 1.5 ms ahead, so it turns the level down before a peak arrives rather than clipping it, holds the level for 20 ms after a peak to keep loud bass notes free of buzz, and keeps the output at or below 0.89, measured between samples as well as at them, so the wave a player or converter rebuilds doesn't clip either. The dither keeps quiet fades from turning gritty, and true silence stays exact zeros. Closing the stream fades the last few milliseconds out and lets the player finish, so quitting doesn't click.
 
 If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
@@ -353,15 +355,24 @@ For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be 
 Play a click, have the player tap along, and `measureLatency` gives the typical gap between each click and its tap. That gap is how late the output plays, and saved as the `latency` setting it lines recorded notes up with what was heard. Stray taps are left out, and taps too uneven to trust give a problem to show instead of a number.
 
 ```ts
-import { calibrationClicks, measureLatency } from '@gfargo/tsoundkit/calibrate'
+import {
+  calibrationClicks,
+  measureLatency,
+  playerDelay,
+} from '@gfargo/tsoundkit/calibrate'
 
-const { all, counted } = calibrationClicks(output.now() + 0.5, { tempo: 90 })
-// Schedule a click at each time in `all`, and record output.now() at each tap.
-const result = measureLatency(counted, taps)
+const { all, counted } = calibrationClicks(stream.now() + 0.5, { tempo: 90 })
+// Schedule a click at each time in `all`, and record stream.now() at each tap.
+const result = playerDelay(
+  measureLatency(counted, taps),
+  stream.renderDelay / stream.sampleRate
+)
 if (result.ok) {
   updateSettings(file, { latency: result.latency })
 }
 ```
+
+Taps timed on the stream's clock measure the time the clicks spent inside the app (the limiter, say) as well as the player's delay. The stream adds that time again on top of the `latency` setting, so `playerDelay` takes it off before the result is saved.
 
 ## Tapping the tempo
 
