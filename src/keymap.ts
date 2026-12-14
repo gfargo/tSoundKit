@@ -228,6 +228,16 @@ export const helpRows = (
   )
 
 /**
+Whether one press could match both bindings.
+*/
+const overlap = (a: KeyBinding, b: KeyBinding): boolean =>
+  a.name === b.name &&
+  (a.name !== undefined || a.char === b.char) &&
+  (a.shift === undefined || b.shift === undefined || a.shift === b.shift) &&
+  (a.ctrl ?? false) === (b.ctrl ?? false) &&
+  (a.meta ?? false) === (b.meta ?? false)
+
+/**
 Bindings that two actions in the map share, as `[first, second, key]`. An
 app can also pass its own keys as extra actions, to check that none of them
 lands on a shared key. Two bindings clash when one press could match both.
@@ -238,12 +248,6 @@ export const keyClashes = (
   const entries = Object.entries(map).filter(
     (entry): entry is [string, ActionKeys] => entry[1] !== undefined
   )
-  const overlap = (a: KeyBinding, b: KeyBinding): boolean =>
-    a.name === b.name &&
-    (a.name !== undefined || a.char === b.char) &&
-    (a.shift === undefined || b.shift === undefined || a.shift === b.shift) &&
-    (a.ctrl ?? false) === (b.ctrl ?? false) &&
-    (a.meta ?? false) === (b.meta ?? false)
   const clashes: Array<[string, string, string]> = []
   for (const [index, [first, firstKeys]] of entries.entries()) {
     for (const [second, secondKeys] of entries.slice(index + 1)) {
@@ -257,4 +261,446 @@ export const keyClashes = (
   }
 
   return clashes
+}
+
+/**
+The apps that share these keys.
+*/
+export type AppName = 'tpiano' | 'tdrums' | 'tband'
+
+export const APPS: readonly AppName[] = ['tpiano', 'tdrums', 'tband']
+
+/**
+One way an app's keys differ from `SHARED_KEYS`:
+
+- `missing`: the app doesn't have a shared action.
+- `keys`: the app has a shared action on other or extra keys, all of them
+  listed in `keys`, in the app's order.
+- `ownKey`: one of the app's own keys lands on a key `SHARED_KEYS` uses for
+  a shared action.
+- `otherApp`: one of the app's own keys lands on a key another app has
+  moved or added a shared action to.
+- `clash`: two of the app's actions share a key, as `keyClashes` finds.
+
+Keys in `ownKey`, `otherApp` and `clash` are written as help screens write
+them.
+*/
+export type KeyDifference =
+  | { kind: 'missing'; action: SharedAction }
+  | { kind: 'keys'; action: SharedAction; keys: KeyBinding[] }
+  | { kind: 'ownKey'; own: string; key: string; action: SharedAction }
+  | {
+      kind: 'otherApp'
+      own: string
+      key: string
+      app: AppName
+      action: SharedAction
+    }
+  | { kind: 'clash'; first: string; second: string; key: string }
+
+/**
+A binding with only the fields that matter, so two that match the same
+presses compare equal.
+*/
+const plainBinding = (binding: KeyBinding): KeyBinding => {
+  const plain: KeyBinding = {}
+  if (binding.name !== undefined) {
+    plain.name = binding.name
+  } else if (binding.char !== undefined) {
+    plain.char = binding.char
+  }
+
+  if (binding.shift !== undefined) {
+    plain.shift = binding.shift
+  }
+
+  if (binding.ctrl === true) {
+    plain.ctrl = true
+  }
+
+  if (binding.meta === true) {
+    plain.meta = true
+  }
+
+  return plain
+}
+
+const sameBindings = (
+  a: readonly KeyBinding[],
+  b: readonly KeyBinding[]
+): boolean =>
+  JSON.stringify(a.map((binding) => plainBinding(binding))) ===
+  JSON.stringify(b.map((binding) => plainBinding(binding)))
+
+const sharedActions = Object.keys(SHARED_KEYS) as SharedAction[]
+
+/**
+Whether a press of the binding could match any of the keys.
+*/
+const landsOn = (binding: KeyBinding, keys: readonly KeyBinding[]): boolean =>
+  keys.some((other) => overlap(binding, other))
+
+/**
+Every way an app's keys differ from `SHARED_KEYS`, in a fixed order: shared
+actions it lacks, shared actions on other keys, its own keys on shared
+keys, its own keys on keys other apps gave shared actions, then clashes.
+Pass the app's shared map, its own keys, and, to check across apps, the
+other apps' shared maps.
+*/
+export const keyDifferences = (
+  shared: Partial<KeyMap>,
+  ownKeys: Record<string, ActionKeys> = {},
+  otherApps: Partial<Record<AppName, Partial<KeyMap>>> = {}
+): KeyDifference[] => {
+  const missing = sharedActions
+    .filter((action) => shared[action] === undefined)
+    .map((action): KeyDifference => ({ kind: 'missing', action }))
+  const moved = sharedActions.flatMap((action): KeyDifference[] => {
+    const keys = shared[action]?.keys
+    return keys === undefined || sameBindings(keys, SHARED_KEYS[action].keys)
+      ? []
+      : [
+          {
+            kind: 'keys',
+            action,
+            keys: keys.map((binding) => plainBinding(binding)),
+          },
+        ]
+  })
+  const ownBindings = Object.entries(ownKeys).flatMap(([name, { keys }]) =>
+    keys.map((binding) => ({
+      own: name,
+      binding,
+      key: formatBinding(binding),
+    }))
+  )
+  const onShared = ownBindings.flatMap(({ own, binding, key }) =>
+    sharedActions
+      .filter((action) => landsOn(binding, SHARED_KEYS[action].keys))
+      .map((action): KeyDifference => ({ kind: 'ownKey', own, key, action }))
+  )
+  const onOtherApps = ownBindings.flatMap(({ own, binding, key }) =>
+    APPS.flatMap((app) =>
+      sharedActions
+        .filter(
+          (action) =>
+            landsOn(binding, otherApps[app]?.[action]?.keys ?? []) &&
+            !landsOn(binding, SHARED_KEYS[action].keys)
+        )
+        .map((action): KeyDifference => ({
+          kind: 'otherApp',
+          own,
+          key,
+          app,
+          action,
+        }))
+    )
+  )
+  const clashes = keyClashes({ ...shared, ...ownKeys }).map(
+    ([first, second, key]): KeyDifference => ({
+      kind: 'clash',
+      first,
+      second,
+      key,
+    })
+  )
+  return [...missing, ...moved, ...onShared, ...onOtherApps, ...clashes]
+}
+
+/**
+A key difference in a sentence, for test failures and notes.
+*/
+export const describeKeyDifference = (difference: KeyDifference): string => {
+  const sharedKeys = (action: SharedAction) =>
+    SHARED_KEYS[action].keys.map((binding) => formatBinding(binding)).join(', ')
+  switch (difference.kind) {
+    case 'missing': {
+      return `${difference.action} isn't here (shared: ${sharedKeys(difference.action)})`
+    }
+
+    case 'keys': {
+      const keys = difference.keys.map((binding) => formatBinding(binding))
+      return `${difference.action} is on ${keys.length === 0 ? 'no key' : keys.join(', ')} (shared: ${sharedKeys(difference.action)})`
+    }
+
+    case 'ownKey': {
+      return `${difference.own} is on ${difference.key}, the shared key for ${difference.action}`
+    }
+
+    case 'otherApp': {
+      return `${difference.own} is on ${difference.key}, which is ${difference.action} in ${difference.app}`
+    }
+
+    case 'clash': {
+      return `${difference.first} and ${difference.second} share ${difference.key}`
+    }
+  }
+}
+
+/**
+A difference an app keeps on purpose, and why.
+*/
+export type KnownKeyDifference = {
+  difference: KeyDifference
+  reason: string
+}
+
+const TAB_PLAYS =
+  "Space is tPiano's sustain pedal, so its loop plays and stops on Tab"
+const SLASH_HELP = 'Plain / has always opened the help here, beside ?'
+const DRUMS_LETTERS =
+  'tDrums keeps T, B, O and Shift+U beside the shared keys; letters play notes in the other apps'
+
+/**
+The differences each app keeps on purpose. `unexpectedKeyDifferences`
+checks an app's keys against this list.
+*/
+export const KNOWN_KEY_DIFFERENCES: Readonly<
+  Record<AppName, readonly KnownKeyDifference[]>
+> = {
+  tpiano: [
+    {
+      difference: { kind: 'keys', action: 'playStop', keys: [{ name: 'tab' }] },
+      reason: TAB_PLAYS,
+    },
+    {
+      difference: {
+        kind: 'keys',
+        action: 'help',
+        keys: [
+          { char: '/', shift: true },
+          { char: '/', shift: false },
+        ],
+      },
+      reason: SLASH_HELP,
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'pedal',
+        key: 'Space',
+        action: 'playStop',
+      },
+      reason: TAB_PLAYS,
+    },
+    ...(
+      [
+        ['notes', 'T', 'tapTempo'],
+        ['notes', 'O', 'exportMidi'],
+        ['accent', 'Shift+T', 'tapTempo'],
+        ['accent', 'Shift+U', 'takeBackNote'],
+        ['accent', 'Shift+O', 'exportMidi'],
+      ] as const
+    ).map(([own, key, action]): KnownKeyDifference => ({
+      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
+      reason: DRUMS_LETTERS,
+    })),
+  ],
+  tdrums: [
+    {
+      difference: { kind: 'missing', action: 'takeBackLayer' },
+      reason: 'tDrums has no layers to take back',
+    },
+    {
+      difference: { kind: 'missing', action: 'quantize' },
+      reason: 'Steps are always on the grid',
+    },
+    {
+      difference: {
+        kind: 'keys',
+        action: 'takeBackNote',
+        keys: [
+          { name: 'backspace', shift: false },
+          { char: 'u', shift: true },
+        ],
+      },
+      reason: 'Shift+U took back the last hit before the shared keys',
+    },
+    {
+      difference: {
+        kind: 'keys',
+        action: 'tapTempo',
+        keys: [{ char: '0', shift: false }, { char: 't' }],
+      },
+      reason: 'T tapped the tempo before the shared 0',
+    },
+    {
+      difference: { kind: 'keys', action: 'click', keys: [{ char: 'b' }] },
+      reason: '1 to 8 pick patterns, so the click is on B',
+    },
+    {
+      difference: {
+        kind: 'keys',
+        action: 'exportMidi',
+        keys: [{ char: '9', shift: false }, { char: 'o' }],
+      },
+      reason: 'O exported before the shared 9',
+    },
+    {
+      difference: {
+        kind: 'keys',
+        action: 'help',
+        keys: [
+          { char: '/', shift: true },
+          { char: '/', shift: false },
+        ],
+      },
+      reason: SLASH_HELP,
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'patterns',
+        key: '5',
+        action: 'click',
+      },
+      reason: '1 to 8 pick patterns, so the click is on B',
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'patterns',
+        key: '8',
+        action: 'quantize',
+      },
+      reason: '1 to 8 pick patterns; tDrums has no snap to a grid',
+    },
+    {
+      difference: {
+        kind: 'otherApp',
+        own: 'screens',
+        key: 'Tab',
+        app: 'tpiano',
+        action: 'playStop',
+      },
+      reason: `Tab moves between screens here. ${TAB_PLAYS}`,
+    },
+  ],
+  tband: [
+    {
+      difference: { kind: 'missing', action: 'exportMidi' },
+      reason: '9 changes the scale; saving MIDI is on the Song screen',
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'scale',
+        key: '9',
+        action: 'exportMidi',
+      },
+      reason: '9 changes the scale; saving MIDI is on the Song screen',
+    },
+    ...(['tpiano', 'tdrums'] as const).map((app): KnownKeyDifference => ({
+      difference: {
+        kind: 'otherApp',
+        own: 'nextScene',
+        key: '/',
+        app,
+        action: 'help',
+      },
+      reason: 'Plain / picks the next scene; help is on ?',
+    })),
+    {
+      difference: {
+        kind: 'otherApp',
+        own: 'nextTrack',
+        key: 'Tab',
+        app: 'tpiano',
+        action: 'playStop',
+      },
+      reason: `Tab picks the next track here. ${TAB_PLAYS}`,
+    },
+    ...(
+      [
+        ['play', 'B', 'click'],
+        ['play', 'T', 'tapTempo'],
+        ['play', 'U', 'takeBackNote'],
+        ['screens', 'O', 'exportMidi'],
+      ] as const
+    ).map(([own, key, action]): KnownKeyDifference => ({
+      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
+      reason: DRUMS_LETTERS,
+    })),
+  ],
+}
+
+/**
+An app's shared map as the known list has it: `SHARED_KEYS` with the app's
+known `missing` and `keys` differences. Labels are the shared ones.
+*/
+export const knownKeyMap = (app: AppName): Partial<KeyMap> => {
+  const changes: Partial<Record<SharedAction, ActionKeys | undefined>> = {}
+  for (const { difference } of KNOWN_KEY_DIFFERENCES[app]) {
+    if (difference.kind === 'missing') {
+      changes[difference.action] = undefined
+    } else if (difference.kind === 'keys') {
+      changes[difference.action] = {
+        ...SHARED_KEYS[difference.action],
+        keys: difference.keys,
+      }
+    }
+  }
+
+  return keyMap(changes)
+}
+
+/**
+A difference as text that doesn't depend on the order its fields were
+written in.
+*/
+const differenceKey = (difference: KeyDifference): string =>
+  JSON.stringify(difference, (_, value: unknown) =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b))
+        )
+      : value
+  )
+
+export type UnexpectedKeyDifference = {
+  /**
+  `unexpected`: the app's keys differ in a way the known list doesn't have.
+  `gone`: the known list has a difference the app's keys no longer show.
+  */
+  status: 'unexpected' | 'gone'
+  difference: KeyDifference
+}
+
+/**
+The differences between an app's keys and `SHARED_KEYS`, other apps
+included, that `KNOWN_KEY_DIFFERENCES` doesn't list, then the listed ones
+that no longer apply. An app's whole key test:
+
+```ts
+t.deepEqual(unexpectedKeyDifferences('tband', BAND_KEYS, APP_KEYS), [])
+```
+*/
+export const unexpectedKeyDifferences = (
+  app: AppName,
+  shared: Partial<KeyMap>,
+  own: Record<string, ActionKeys> = {}
+): UnexpectedKeyDifference[] => {
+  const otherApps: Partial<Record<AppName, Partial<KeyMap>>> = {}
+  for (const other of APPS) {
+    if (other !== app) {
+      otherApps[other] = knownKeyMap(other)
+    }
+  }
+
+  const found = keyDifferences(shared, own, otherApps)
+  const known = KNOWN_KEY_DIFFERENCES[app].map(({ difference }) => difference)
+  const foundKeys = new Set(
+    found.map((difference) => differenceKey(difference))
+  )
+  const knownKeys = new Set(
+    known.map((difference) => differenceKey(difference))
+  )
+  return [
+    ...found
+      .filter((difference) => !knownKeys.has(differenceKey(difference)))
+      .map((difference) => ({ status: 'unexpected' as const, difference })),
+    ...known
+      .filter((difference) => !foundKeys.has(differenceKey(difference)))
+      .map((difference) => ({ status: 'gone' as const, difference })),
+  ]
 }
