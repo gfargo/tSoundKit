@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import test from 'ava'
 import { Autosaver, type SaveTimers, writeFileAtomic } from '../autosave.js'
 
@@ -392,4 +393,33 @@ test('a save from the timer keeps a symbolic link too', async (t) => {
   t.true(fs.lstatSync(link).isSymbolicLink())
   t.is(fs.readFileSync(target, 'utf8'), 'new')
   t.deepEqual(fs.readdirSync(path.dirname(target)), ['bank.json'])
+})
+
+const permissions = (file: string) => fs.statSync(file).mode % 0o1000
+
+// Windows has no owner-only permissions to keep.
+const posix = process.platform === 'win32' ? test.skip : test
+
+posix('a write keeps a private file private', (t) => {
+  const directory = folder()
+  const file = path.join(directory, 'settings.json')
+  fs.writeFileSync(file, 'old')
+  fs.chmodSync(file, 0o600)
+  writeFileAtomic(file, 'new')
+  t.is(fs.readFileSync(file, 'utf8'), 'new')
+  t.is(permissions(file), 0o600)
+})
+
+posix('a save from the timer keeps a private file private', async (t) => {
+  const directory = folder()
+  const file = path.join(directory, 'settings.json')
+  fs.writeFileSync(file, 'old')
+  fs.chmodSync(file, 0o600)
+  const { timers, fire } = fakeTimers()
+  const saver = new Autosaver({ file, content: () => 'new', timers })
+  saver.change()
+  fire()
+  await saver.settled()
+  t.is(fs.readFileSync(file, 'utf8'), 'new')
+  t.is(permissions(file), 0o600)
 })

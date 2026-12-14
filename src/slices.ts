@@ -457,6 +457,21 @@ The whole recording a set was cut from, kept so it can be cut again.
 export const TAKE_FILE = 'take.wav'
 
 /**
+How a set is meant to be played: `hits` are one-shots for pads, like a
+chopped drum loop; `instrument` is a set of notes to play from a keyboard,
+pitched up and down from each slice's own note.
+*/
+export type SliceKind = 'hits' | 'instrument'
+
+export const SLICE_KINDS: readonly SliceKind[] = ['hits', 'instrument']
+
+/**
+One slice in `slices.json`: its file, where it was cut from in the take, and
+the MIDI note it sounds at, where that is known.
+*/
+export type SliceEntry = { file: string; note?: number } & Range
+
+/**
 What `slices.json` holds.
 */
 export type SliceManifest = {
@@ -469,8 +484,22 @@ export type SliceManifest = {
   */
   take: string
   trim: Range
-  slices: Array<{ file: string } & Range>
+  slices: SliceEntry[]
+  /**
+  How the set is meant to be played. Sets saved before this was kept have
+  none, and are played as hits.
+  */
+  kind?: SliceKind
 }
+
+/**
+A MIDI note number, 0 to 127.
+*/
+export const isMidiNote = (value: unknown): value is number =>
+  typeof value === 'number' &&
+  Number.isSafeInteger(value) &&
+  value >= 0 &&
+  value <= 127
 
 /**
 A name made safe for a folder: letters, numbers, `-` and `_`, no more than
@@ -504,6 +533,16 @@ export type SaveSliceSetOptions = {
   Replace a set of the same name instead of picking a free name.
   */
   replace?: boolean
+  /**
+  How the set is meant to be played. Left out of `slices.json` when not
+  given.
+  */
+  kind?: SliceKind
+  /**
+  The MIDI note each slice sounds at, in order, where it's known. Others are
+  left out.
+  */
+  notes?: ReadonlyArray<number | undefined>
 } & Pick<CutOptions, 'fadeIn' | 'fadeOut'>
 
 export type SavedSliceSet = {
@@ -541,6 +580,8 @@ export const saveSliceSet = (
     replace = false,
     fadeIn,
     fadeOut,
+    kind,
+    notes = [],
   }: SaveSliceSetOptions = {}
 ): SavedSliceSet => {
   const base = safeName(name)
@@ -597,7 +638,10 @@ export const saveSliceSet = (
         take.sampleRate
       )
     )
-    listed.push({ file, ...slice })
+    const note = notes[index]
+    listed.push(
+      isMidiNote(note) ? { file, ...slice, note } : { file, ...slice }
+    )
   }
 
   const manifest: SliceManifest = {
@@ -608,6 +652,7 @@ export const saveSliceSet = (
     take: TAKE_FILE,
     trim,
     slices: listed,
+    ...(kind !== undefined && { kind }),
   }
   writeFileAtomic(
     path.join(folder, SLICES_FILE),
@@ -635,7 +680,8 @@ const isPlainFile = (name: unknown): name is string =>
 /**
 Read a set's `slices.json`. Throws with a short reason: `not a slice set`,
 `slices.json is broken`, or what is wrong in it. File names in it must be
-plain names in the set's own folder.
+plain names in the set's own folder. A `kind` or `note` it doesn't know is
+left out, so a set made by a newer app still opens.
 */
 export const readSliceManifest = (folder: string): SliceManifest => {
   let text: string
@@ -681,6 +727,7 @@ export const readSliceManifest = (folder: string): SliceManifest => {
     throw new Error(`${SLICES_FILE} is broken`)
   }
 
+  const kind = SLICE_KINDS.find((known) => known === manifest.kind)
   return {
     format: 'tsoundkit-slices',
     version: 1,
@@ -689,7 +736,10 @@ export const readSliceManifest = (folder: string): SliceManifest => {
     sampleRate: manifest.sampleRate,
     take: manifest.take,
     trim: manifest.trim,
-    slices: manifest.slices,
+    slices: manifest.slices.map(({ file, start, end, note }) =>
+      isMidiNote(note) ? { file, start, end, note } : { file, start, end }
+    ),
+    ...(kind !== undefined && { kind }),
   }
 }
 
@@ -703,11 +753,20 @@ export type LoadedSlice = {
   Mono at the rate asked for, with soft edges.
   */
   sound: Float32Array
+  /**
+  The MIDI note it sounds at, where that is known.
+  */
+  note?: number
 }
 
 export type LoadedSliceSet = {
   name: string
   folder: string
+  /**
+  How the set is meant to be played: `hits` when its `slices.json` doesn't
+  say.
+  */
+  kind: SliceKind
   slices: LoadedSlice[]
   /**
   Slices that couldn't be read, with why. The rest still load.
@@ -730,23 +789,35 @@ export const loadSliceSet = (
   for (const [index, slice] of manifest.slices.entries()) {
     const file = path.join(folder, slice.file)
     try {
-      slices.push({
-        name: String(index + 1),
-        file,
-        sound: loadOneShot(file, sampleRate, { fadeIn: 0, fadeOut: 0 }),
-      })
+      const sound = loadOneShot(file, sampleRate, { fadeIn: 0, fadeOut: 0 })
+      slices.push(
+        slice.note === undefined
+          ? { name: String(index + 1), file, sound }
+          : { name: String(index + 1), file, sound, note: slice.note }
+      )
     } catch (error) {
       problems.push(`${slice.file}: ${(error as Error).message}`)
     }
   }
 
-  return { name: manifest.name, folder, slices, problems }
+  return {
+    name: manifest.name,
+    folder,
+    kind: manifest.kind ?? 'hits',
+    slices,
+    problems,
+  }
 }
 
 export type SliceSetEntry = {
   name: string
   folder: string
   slices: number
+  /**
+  How the set is meant to be played: `hits` when its `slices.json` doesn't
+  say.
+  */
+  kind: SliceKind
   modified: Date
 }
 
@@ -773,6 +844,7 @@ export const listSliceSets = (
         name,
         folder,
         slices: manifest.slices.length,
+        kind: manifest.kind ?? 'hits',
         modified: fs.statSync(path.join(folder, SLICES_FILE)).mtime,
       })
     } catch {
