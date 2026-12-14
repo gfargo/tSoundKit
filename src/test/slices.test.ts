@@ -293,6 +293,67 @@ test('a slice set is saved, listed and loaded', (t) => {
   )
 })
 
+test('a set keeps how it is played and the note of each slice', (t) => {
+  const directory = temporary()
+  const data = hits(1, [0.1, 0.4, 0.7])
+  const trim = trimRange(data, { sampleRate: rate })
+  const markers = detectOnsets(data, { sampleRate: rate, range: trim })
+  const saved = saveSliceSet(
+    'voice',
+    { data, sampleRate: rate, trim, markers },
+    { directory, kind: 'instrument', notes: [60, undefined, 200] }
+  )
+  t.is(saved.manifest.kind, 'instrument')
+  const manifest = readSliceManifest(saved.folder)
+  t.is(manifest.kind, 'instrument')
+  t.deepEqual(
+    manifest.slices.map((slice) => slice.note),
+    [60, undefined, undefined]
+  )
+  t.false('note' in manifest.slices[1]!)
+  const loaded = loadSliceSet(saved.folder, rate)
+  t.is(loaded.kind, 'instrument')
+  t.is(loaded.slices[0]!.note, 60)
+  t.false('note' in loaded.slices[1]!)
+  t.is(listSliceSets(directory)[0]!.kind, 'instrument')
+
+  // A set saved without either is played as hits, as before.
+  const plain = saveSliceSet(
+    'loop',
+    { data, sampleRate: rate, trim, markers },
+    { directory }
+  )
+  t.false('kind' in readSliceManifest(plain.folder))
+  t.is(loadSliceSet(plain.folder, rate).kind, 'hits')
+  t.is(
+    listSliceSets(directory).find((set) => set.name === 'loop')!.kind,
+    'hits'
+  )
+})
+
+test('a kind or note a set has that is not known is left out', (t) => {
+  const directory = temporary()
+  const data = hits(1, [0.1, 0.4])
+  const trim = trimRange(data, { sampleRate: rate })
+  const saved = saveSliceSet(
+    'odd',
+    { data, sampleRate: rate, trim, markers: [] },
+    { directory }
+  )
+  const file = path.join(saved.folder, 'slices.json')
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<
+    string,
+    unknown
+  > & { slices: Array<Record<string, unknown>> }
+  manifest['kind'] = 'loop'
+  manifest.slices[0]!['note'] = 60.5
+  fs.writeFileSync(file, JSON.stringify(manifest))
+  const read = readSliceManifest(saved.folder)
+  t.false('kind' in read)
+  t.false('note' in read.slices[0]!)
+  t.is(loadSliceSet(saved.folder, rate).kind, 'hits')
+})
+
 test('an empty take is not saved', (t) => {
   t.throws(
     () =>

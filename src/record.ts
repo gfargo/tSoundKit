@@ -471,6 +471,7 @@ const attempt = async (
     let stopped: Promise<Float32Array> | undefined
     const whenDone: Array<() => void> = []
     let stdoutClosed = child.stdout === null
+    let drain: ReturnType<typeof setTimeout> | undefined
 
     const finished = () => exited && stdoutClosed
     const settleDone = () => {
@@ -526,6 +527,7 @@ const attempt = async (
     })
     child.stdout?.once('close', () => {
       stdoutClosed = true
+      clearTimeout(drain)
       settleDone()
     })
     child.stderr?.setEncoding('utf8')
@@ -566,6 +568,16 @@ const attempt = async (
         }, 100)
       } else if (!stopping) {
         ended({ kind: 'failed', reason: failureReason(errorText, code) })
+      }
+
+      if (!stdoutClosed) {
+        // A child the recorder started can hold its output open after it
+        // exits. Take what has arrived, then stop waiting for the rest.
+        drain = setTimeout(() => {
+          child.stdout?.destroy()
+          stdoutClosed = true
+          settleDone()
+        }, 250)
       }
 
       settleDone()

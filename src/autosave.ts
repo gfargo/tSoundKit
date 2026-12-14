@@ -43,6 +43,14 @@ const writeTarget = (file: string): string => {
 }
 
 /**
+The permissions of the file a write will replace, so a private file stays
+private, or undefined when there's no file yet. The last three octal
+digits of the mode are the read, write and run bits.
+*/
+const modeOf = (stats: fs.Stats | undefined): number | undefined =>
+  stats === undefined ? undefined : stats.mode % 0o1000
+
+/**
 Write a file in one step: to a temporary file in the same folder, flushed
 to disk, then renamed over the old one, so a crash leaves the old file or
 the new one and never half of either. Makes the folder if needed. A
@@ -55,9 +63,15 @@ export const writeFileAtomic = (
   const target = writeTarget(file)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   const temporary = `${target}.${process.pid}.tmp`
+  const mode = modeOf(fs.statSync(target, { throwIfNoEntry: false }))
   try {
-    const handle = fs.openSync(temporary, 'w')
+    const handle = fs.openSync(temporary, 'w', mode)
     try {
+      if (mode !== undefined) {
+        // The umask, or a temporary file left from before, can differ.
+        fs.fchmodSync(handle, mode)
+      }
+
       fs.writeFileSync(handle, data)
       fs.fsyncSync(handle)
     } finally {
@@ -99,12 +113,18 @@ hold up the sound.
 */
 const writeTemporary = async (
   temporary: string,
-  data: string | Uint8Array
+  data: string | Uint8Array,
+  target: string
 ): Promise<void> => {
   await fs.promises.mkdir(path.dirname(temporary), { recursive: true })
+  const mode = modeOf(await fs.promises.stat(target).catch(() => undefined))
   try {
-    const handle = await fs.promises.open(temporary, 'w')
+    const handle = await fs.promises.open(temporary, 'w', mode)
     try {
+      if (mode !== undefined) {
+        await handle.chmod(mode)
+      }
+
       await handle.writeFile(data)
       await handle.sync()
     } finally {
@@ -388,7 +408,7 @@ export class Autosaver {
           : this.options.file()
       const target = writeTarget(file)
       this.temporary = temporaryFor(target)
-      await writeTemporary(this.temporary, content)
+      await writeTemporary(this.temporary, content, target)
       if (generation !== this.generation) {
         // Saved or reset on the main thread meanwhile: this is out of date.
         return
