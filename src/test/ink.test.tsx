@@ -486,3 +486,27 @@ test('↑ goes back a page after the window grows', async (t) => {
   )
   app.unmount()
 })
+
+test('the help lays its keys out again only when they or the size change', (t) => {
+  let reads = 0
+  // Counts each time the layout reads the sections.
+  const sections = new Proxy(SECTIONS, {
+    get(target, property, receiver) {
+      if (property === 'length') {
+        reads++
+      }
+
+      return Reflect.get(target, property, receiver) as unknown
+    },
+  })
+  const app = render(<HelpScreen sections={sections} width={44} height={12} />)
+  const first = app.lastFrame()
+  const laidOut = reads
+  t.true(laidOut > 0)
+  app.rerender(<HelpScreen sections={sections} width={44} height={12} />)
+  t.is(app.lastFrame(), first)
+  t.is(reads, laidOut, 'the same props reuse the layout')
+  app.rerender(<HelpScreen sections={sections} width={60} height={16} />)
+  t.true(reads > laidOut, 'a new size lays it out again')
+  app.unmount()
+})
