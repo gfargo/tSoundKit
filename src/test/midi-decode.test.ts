@@ -551,3 +551,19 @@ test('a long song reads in good time', (t) => {
   t.is(file.tracks[1]!.notes.length, 200_000)
   t.true(performance.now() - started < 5000)
 })
+
+test('many notes stacked on one key read back in order and in good time', (t) => {
+  const count = 150_000
+  const notes = Array.from({ length: count }, (_, index) => ({
+    tick: index,
+    note: 60,
+    velocity: 1 + (index % 127),
+    duration: count,
+  }))
+  const bytes = encodeMidi([{ channel: 0, notes }], { tempo: 120 })
+  const started = performance.now()
+  const file = decodeMidi(bytes)
+  const elapsed = performance.now() - started
+  t.deepEqual(file.tracks[0]!.notes, notes)
+  t.true(elapsed < 1000, `took ${Math.round(elapsed)} ms`)
+})
