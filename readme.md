@@ -350,7 +350,30 @@ For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be 
 
 ## Measuring the output latency
 
-Play a click, have the player tap along, and `measureLatency` gives the typical gap between each click and its tap. That gap is how late the output plays, and saved as the `latency` setting it lines recorded notes up with what was heard. Stray taps are left out, and taps too uneven to trust give a problem to show instead of a number.
+`LatencyCheck` is the whole check the apps run: one bar of clicks at 90 BPM to find the beat, then three bars to tap along to, about ten seconds. Give it a clock that reads the time the sound going to the player now was due, and sends clicks; it sends every click when it is made. A test can drive it with a fake clock.
+
+```ts
+import { LatencyCheck } from '@gfargo/tsoundkit/calibrate'
+
+const check = new LatencyCheck({
+  // Leave out the time sound spends inside the app; the stream adds it
+  // again on top of the saved latency.
+  now: () => stream.now() - stream.renderDelay / stream.sampleRate,
+  click(time, accent) {
+    mixer.click(stream.frameAt(time), accent)
+  },
+})
+check.tap() // on each key press; false during the lead-in or once it's done
+check.phase // 'listen' for the lead-in, then 'tap', then 'done'
+check.played // clicks so far, lead-in included
+if (check.done) {
+  const result = check.result()
+}
+```
+
+Taps count from a quarter beat before the first click that counts, and the last tap has 0.6 seconds to come in. `startIn` (1 second), `tempo`, `leadIn`, `beats`, `beatsPerBar` and `tail` change the check; `LATENCY_CHECK_TEMPO`, `LATENCY_CHECK_LEAD_IN`, `LATENCY_CHECK_BEATS` and `LATENCY_CHECK_TAIL` are the defaults, for the screen.
+
+For a check of your own, play a click, have the player tap along, and `measureLatency` gives the typical gap between each click and its tap. That gap is how late the output plays, and saved as the `latency` setting it lines recorded notes up with what was heard. Stray taps are left out, and taps too uneven to trust give a problem to show instead of a number.
 
 ```ts
 import { calibrationClicks, measureLatency } from '@gfargo/tsoundkit/calibrate'
