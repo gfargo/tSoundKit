@@ -2,7 +2,7 @@ import type { Key } from 'ink'
 import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
 
 /**
-One key map for the actions tPiano, tDrums and tBand share, so a key does
+One key map for the actions tPiano, tDrums, tBand and tBass share, so a key does
 the same thing in each and the help screens name it the same way. Each app
 keeps its own keys for everything else, and can move a shared action to
 another key where its own layout needs that key (tPiano's Space is the

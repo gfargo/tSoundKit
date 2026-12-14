@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 /**
-Play tPiano, tDrums and tBand together in separate terminals. The first app
+Play tPiano, tDrums, tBand and tBass together in separate terminals. The first app
 to join leads: it keeps a shared beat grid (a tempo and the time a bar
 started) and hands it to every app that joins after it over a local socket.
 Each app starts on the grid's next bar, and a tempo change in any app goes
@@ -206,7 +206,7 @@ export type SyncChange = {
 
 export type SyncOptions = {
   /**
-  This app's name, shown to the others: `tpiano`, `tdrums`, `tband`.
+  This app's name, shown to the others: `tpiano`, `tdrums`, `tband`, `tbass`.
   */
   app: string
   /**

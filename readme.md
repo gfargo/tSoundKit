@@ -5,7 +5,7 @@
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums) and [tBand](https://github.com/gfargo/tBand), three instruments that play live sound in a terminal.
+The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums), [tBand](https://github.com/gfargo/tBand) and [tBass](https://github.com/gfargo/tBass), four instruments that play live sound in a terminal.
 
 Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
 
@@ -40,7 +40,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                     |
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                    |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                          |
-| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs   |
+| `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs         |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                         |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                          |
@@ -174,7 +174,7 @@ Call `forget` when recorded things go some other way, such as with a whole layer
 
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions all three apps have on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
@@ -445,7 +445,7 @@ The link lives on a socket in the user's runtime folder (`XDG_RUNTIME_DIR`) when
 
 ## The metronome click
 
-`clickSounds` renders the click all three apps play, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once. No app uses `clicksBetween` or `countInLength`, so both are marked deprecated and may go in a later release.
+`clickSounds` renders the click every app plays, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once. No app uses `clicksBetween` or `countInLength`, so both are marked deprecated and may go in a later release.
 
 ```ts
 import {
@@ -637,7 +637,7 @@ if (problem !== undefined) {
 
 ## What stays in each app
 
-All three apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, and tBand renders synth tracks, so their engines differ by design.
+All four apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, tBand renders synth tracks, and tBass plays one bass voice through a resonant filter, so their engines differ by design.
 
 ## Development
 
