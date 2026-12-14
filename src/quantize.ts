@@ -137,10 +137,9 @@ const strengthOf = (strength: number | undefined): number =>
     : Math.min(1, Math.max(0, strength))
 
 /**
-Where a position falls in a loop of `loop`: the position from the loop's
-start, and which pass it is in, counting from 0.
+Where a position falls in a loop, for snapping.
 */
-export const placeInLoop = (
+const loopPlace = (
   position: number,
   loop: number
 ): { position: number; pass: number } => {
@@ -158,8 +157,20 @@ export const placeInLoop = (
   return { position: zero(inLoop), pass: zero(pass) }
 }
 
+/**
+Where a position falls in a loop of `loop`: the position from the loop's
+start, and which pass it is in, counting from 0.
+
+@deprecated No app uses it: the loopers in tPiano and tBand place notes
+themselves. It stays for now and may go in a later release.
+*/
+export const placeInLoop = (
+  position: number,
+  loop: number
+): { position: number; pass: number } => loopPlace(position, loop)
+
 const wrapped = (position: number, loop: number | undefined): number =>
-  loop === undefined ? position : placeInLoop(position, loop).position
+  loop === undefined ? position : loopPlace(position, loop).position
 
 /**
 Move `position` to the nearest line of a grid `grid` apart, in any unit.
@@ -198,6 +209,9 @@ export const snapTick = (
 /**
 Snap a time in seconds to the grid at `tempo`, counting the grid from time
 0.
+
+@deprecated No app uses it: the apps snap ticks with `snapTick`. It stays
+for now and may go in a later release.
 */
 export const snapTime = (
   time: number,
@@ -221,6 +235,9 @@ export type GridNote = {
 Snap a note's start to the grid and keep its length, in whole ticks. The
 length is never less than one tick and, in a loop, never longer than the
 loop.
+
+@deprecated No app uses it: the apps snap ticks with `snapTick`. It stays
+for now and may go in a later release.
 */
 export const snapNote = <T extends GridNote>(
   note: T,

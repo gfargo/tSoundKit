@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover helpers no app uses yet, kept until a release drops them. */
 import test from 'ava'
 import {
   beatsBetween,
@@ -108,6 +109,50 @@ test('count-in length', (t) => {
   t.is(countInLength(1, 120), 2)
   t.is(countInLength(2, 90, 3), 4)
   t.is(countInLength(0, 100), 0)
+})
+
+test('clicks in a three-beat bar, with a part bar of count-in rounded', (t) => {
+  const waltz = clicksBetween(0, 3, {
+    start: 1.5,
+    tempo: 120,
+    beatsPerBar: 3,
+    countIn: 0.6,
+  })
+  t.deepEqual(
+    waltz.map((click) => [click.beat, click.accent, click.countingIn]),
+    [
+      [-3, true, 3],
+      [-2, false, 2],
+      [-1, false, 1],
+      [0, true, undefined],
+      [1, false, undefined],
+      [2, false, undefined],
+    ]
+  )
+})
+
+test('blocks laid end to end click each beat once', (t) => {
+  const options = { start: 2, tempo: 137, countIn: 1 }
+  const whole = clicksBetween(0, 6, options).map((click) => click.beat)
+  const pieces: number[] = []
+  for (let from = 0; from < 6; from += 0.0113) {
+    pieces.push(
+      ...clicksBetween(from, Math.min(6, from + 0.0113), options).map(
+        (click) => click.beat
+      )
+    )
+  }
+
+  t.deepEqual(pieces, whole)
+})
+
+test('a count-in of less than nothing is none', (t) => {
+  t.is(countInLength(-2, 120), 0)
+  t.is(countInLength(1.4, 120), 2)
+  t.is(countInLength(1.6, 120), 4)
+  t.deepEqual(clicksBetween(0, 2, { start: 1, tempo: 60, countIn: -1 }), [
+    { beat: 0, accent: true, time: 1, countingIn: undefined },
+  ])
 })
 
 test('a block starting just before beat 0 gives beat 0, not -0', (t) => {

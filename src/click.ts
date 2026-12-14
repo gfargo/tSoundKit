@@ -142,6 +142,10 @@ export type ClickTime = ClickBeat & {
 The clicks that fall from `from` up to but not including `to`, in seconds,
 for a stream that renders a block at a time: the count-in bars before
 `start` and, with the metronome on, every beat from `start` on.
+
+@deprecated No app uses it: tDrums, tPiano and tBand schedule their clicks
+with `beatsBetween` or their own count-in. It stays for now and may go in a
+later release.
 */
 export const clicksBetween = (
   from: number,
@@ -172,6 +176,9 @@ export const clicksBetween = (
 /**
 How long a count-in of `bars` lasts, in seconds, to start playback that
 long before the bar it should land on.
+
+@deprecated No app uses it: the apps work out their own count-in. It stays
+for now and may go in a later release.
 */
 export const countInLength = (
   bars: number,

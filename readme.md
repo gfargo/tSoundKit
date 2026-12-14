@@ -399,7 +399,7 @@ The link lives on a socket in the user's runtime folder (`XDG_RUNTIME_DIR`) when
 
 ## The metronome click
 
-`clickSounds` renders the click all three apps play, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once.
+`clickSounds` renders the click all three apps play, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once. No app uses `clicksBetween` or `countInLength`, so both are marked deprecated and may go in a later release.
 
 ```ts
 import {
@@ -490,7 +490,7 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 })
 ```
 
-`snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
+`snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. No app uses `placeInLoop`, `snapNote` or `snapTime` (the apps use `snapTick`), so they are marked deprecated and may go in a later release. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
 
 ## Loading samples
 
