@@ -72,6 +72,53 @@ test('config folder on each platform', (t) => {
   )
 })
 
+test('TSOUNDKIT_CONFIG_DIR moves every app, before XDG_CONFIG_HOME', (t) => {
+  t.is(
+    configDirectory('tpiano', {
+      environment: Object.fromEntries([
+        ['TSOUNDKIT_CONFIG_DIR', '/opt/profile'],
+        ['XDG_CONFIG_HOME', '/home/a/cfg'],
+      ]),
+      platform: 'linux',
+      home: '/home/a',
+    }),
+    '/opt/profile/tpiano'
+  )
+  t.is(
+    configDirectory('tband', {
+      environment: Object.fromEntries([['TSOUNDKIT_CONFIG_DIR', 'D:\\tsk']]),
+      platform: 'win32',
+      home: 'C:\\Users\\a',
+    }),
+    'D:\\tsk\\tband'
+  )
+  t.is(
+    settingsPath('tdrums', {
+      environment: Object.fromEntries([['TSOUNDKIT_CONFIG_DIR', '/opt/p']]),
+      platform: 'darwin',
+      home: '/Users/a',
+    }),
+    '/opt/p/tdrums/settings.json'
+  )
+  // A relative or empty one is ignored, like XDG_CONFIG_HOME.
+  t.is(
+    configDirectory('tpiano', {
+      environment: Object.fromEntries([['TSOUNDKIT_CONFIG_DIR', 'profile']]),
+      platform: 'linux',
+      home: '/home/a',
+    }),
+    '/home/a/.config/tpiano'
+  )
+  t.is(
+    configDirectory('tpiano', {
+      environment: Object.fromEntries([['TSOUNDKIT_CONFIG_DIR', '']]),
+      platform: 'darwin',
+      home: '/Users/a',
+    }),
+    '/Users/a/Library/Application Support/tpiano'
+  )
+})
+
 test('a missing file reads as empty', (t) => {
   const loaded = loadSettings(
     path.join(temporary(), 'settings.json'),

@@ -114,14 +114,37 @@ export type FilePlayer = {
   args: (file: string) => string[]
 }
 
+export type StreamPlayersOptions = {
+  /**
+  How much bigger to make each player's own buffer than its default, from 1
+  to 8, so a slow machine can trade a little delay for fewer dropouts. The
+  delay each player is counted as having grows with it. ffplay has no buffer
+  to set and stays as it is.
+  */
+  bufferScale?: number
+}
+
+/**
+The most `bufferScale` can be.
+*/
+export const MAX_BUFFER_SCALE = 8
+
+const clampScale = (scale: number | undefined): number =>
+  scale === undefined || !Number.isFinite(scale)
+    ? 1
+    : Math.min(MAX_BUFFER_SCALE, Math.max(1, scale))
+
 /**
 The stream players worth trying on a platform, best first. `clientName` is
 how PulseAudio and PipeWire list the app in their volume controls.
 */
 export const streamPlayers = (
   platform: NodeJS.Platform = process.platform,
-  clientName = 'tSoundKit'
+  clientName = 'tSoundKit',
+  { bufferScale }: StreamPlayersOptions = {}
 ): StreamPlayer[] => {
+  const scale = clampScale(bufferScale)
+  const scaled = (value: number) => Math.round(value * scale)
   const sox: StreamPlayer = {
     name: 'sox',
     command: 'play',
@@ -131,7 +154,7 @@ export const streamPlayers = (
       // sizes SoX's ring of audio for the sound device, and 512 bytes leaves
       // room for only 256 frames, less than some devices take at a time.
       '--buffer',
-      platform === 'darwin' ? '2048' : '512',
+      String(scaled(platform === 'darwin' ? 2048 : 512)),
       // Report progress (and only failures besides), so the clock can follow
       // how far the player has really got.
       '-V1',
@@ -150,7 +173,7 @@ export const streamPlayers = (
       String(channels),
       '-',
     ],
-    latency: 0.05,
+    latency: 0.05 * scale,
     progress: soxProgress,
   }
   const ffplay: StreamPlayer = {
@@ -197,10 +220,10 @@ export const streamPlayers = (
           '--format=s16le',
           `--rate=${rate}`,
           `--channels=${channels}`,
-          '--latency-msec=30',
+          `--latency-msec=${scaled(30)}`,
           `--client-name=${clientName}`,
         ],
-        latency: 0.03,
+        latency: 0.03 * scale,
       },
       {
         name: 'aplay',
@@ -215,10 +238,10 @@ export const streamPlayers = (
           String(rate),
           '-c',
           String(channels),
-          '--buffer-time=50000',
+          `--buffer-time=${scaled(50_000)}`,
           '-',
         ],
-        latency: 0.05,
+        latency: 0.05 * scale,
       },
       sox,
       ffplay,

@@ -93,7 +93,7 @@ Every block goes through a look-ahead limiter and dithered 16-bit encoding on th
 
 If the player quits or stops reading, sound moves to another one: the same player again first, then the others. A player opening a slow sound device gets 8 seconds before it counts as stuck. The renderer and the clock carry on through the switch, so a loop or a held note doesn't skip.
 
-The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`.
+The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`. `streamPlayers(platform, appName, {bufferScale})`, or `bufferScale` passed to `openStream`, makes each player's own buffer up to 8 times bigger, so a slow machine can trade a little delay for fewer dropouts.
 
 ## Held keys in a terminal
 
@@ -247,7 +247,7 @@ writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then patte
 
 ## Settings
 
-Each app keeps a `settings.json` in its config folder: `$XDG_CONFIG_HOME/app` where that is set to an absolute path, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
+Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
 
 ```ts
 import {

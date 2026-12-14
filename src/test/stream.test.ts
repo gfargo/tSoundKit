@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -957,4 +958,59 @@ test('openStream passes finishMs on to the players it starts', async (t) => {
   // With the default of 2 seconds it would still be running.
   t.true(existsSync(stopped))
   t.true(Number(readFileSync(stopped, 'utf8')) - closedAt < 900)
+})
+
+test('openStream passes bufferScale on to the players it lists', async (t) => {
+  const tried: string[][] = []
+  await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    platform: 'linux',
+    bufferScale: 2,
+    available: (candidate) => candidate.name === 'pacat',
+    async launch(candidate) {
+      tried.push(candidate.args(RATE, 2))
+      return 'no device'
+    },
+  })
+  t.true(tried[0]?.includes('--latency-msec=60'))
+})
+
+test('a player whose last words arrive after it exits is reported by them', async (t) => {
+  // eslint-disable-next-line unicorn/prefer-event-target -- a stand-in for a ChildProcess
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stderr: new PassThrough(),
+    kill() {
+      return true
+    },
+  })
+  const launching = launchStreamPlayer(
+    {
+      name: 'play',
+      command: 'play',
+      args: () => [],
+      latency: 0.05,
+    },
+    {
+      sampleRate: RATE,
+      channels: 2,
+      attach() {
+        // Nothing to stream.
+      },
+      onProgress() {
+        // No progress.
+      },
+    },
+    {
+      settleMs: 2000,
+      spawn: (() => child) as unknown as typeof spawn,
+    }
+  )
+  child.emit('exit', 2, null)
+  child.stderr.end('play FAIL: no default audio device')
+  t.is(await launching, 'play: play FAIL: no default audio device')
 })
