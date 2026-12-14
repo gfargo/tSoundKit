@@ -138,7 +138,7 @@ export function normalizeKey(
 }
 
 /**
-The kitty keyboard options for Ink's `render`, as all three apps use them:
+The kitty keyboard options for Ink's `render`, as every app uses them:
 on where the terminal supports it, with key releases. Letters report releases
 only when every key is sent as an escape code.
 */

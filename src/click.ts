@@ -1,7 +1,7 @@
 import { fadeEdges, noise } from './dsp.js'
 
 /**
-The metronome all three apps share: one short, bright tick with a little
+The metronome every app shares: one short, bright tick with a little
 noise, higher on the first beat of each bar, and the beats it falls on
 between two points in time, counting in included.
 */
@@ -143,7 +143,7 @@ The clicks that fall from `from` up to but not including `to`, in seconds,
 for a stream that renders a block at a time: the count-in bars before
 `start` and, with the metronome on, every beat from `start` on.
 
-@deprecated No app uses it: tDrums, tPiano and tBand schedule their clicks
+@deprecated No app uses it: tDrums, tPiano, tBand and tBass schedule their clicks
 with `beatsBetween` or their own count-in. It stays for now and may go in a
 later release.
 */
