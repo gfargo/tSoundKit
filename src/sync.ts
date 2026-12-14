@@ -161,6 +161,28 @@ const addressState = (address: string): 'none' | 'ours' | 'foreign' => {
     : 'foreign'
 }
 
+/**
+Which file is at a path, to tell one socket file from another put in its
+place. The change time tells a new file apart from an old one whose inode
+number it was given again.
+*/
+type FileIdentity = { dev: bigint; ino: bigint; ctime: bigint }
+
+const fileAt = (address: string): FileIdentity | undefined => {
+  try {
+    const stats = fs.lstatSync(address, { bigint: true })
+    return { dev: stats.dev, ino: stats.ino, ctime: stats.ctimeNs }
+  } catch {
+    return undefined
+  }
+}
+
+const sameFile = (
+  a: FileIdentity | undefined,
+  b: FileIdentity | undefined
+): boolean =>
+  a !== undefined && a.dev === b?.dev && a.ino === b.ino && a.ctime === b.ctime
+
 type Message =
   | { t: 'hello'; app: string; version: number }
   | { t: 'welcome'; grid: SyncGrid; apps: string[] }
@@ -206,6 +228,7 @@ const PING_COUNT = 5
 const PING_EVERY_MS = 10_000
 const JOIN_TIMEOUT_MS = 2000
 const REJOIN_MS = 2000
+const WATCH_MS = 1000
 
 /**
 How a try to follow went: `joined`; `gone` when nobody is listening;
@@ -279,6 +302,12 @@ export class SyncLink {
   private bestRoundTrip = Infinity
   private pingTimer: NodeJS.Timeout | undefined
   private rejoinTimer: NodeJS.Timeout | undefined
+  private watchTimer: NodeJS.Timeout | undefined
+  /**
+  The file that was at the address when the last try to follow found
+  nobody listening.
+  */
+  private silent: FileIdentity | undefined
   private pingId = 0
   private readonly pings = new Map<number, number>()
   private closed = false
@@ -334,6 +363,7 @@ export class SyncLink {
     this.closed = true
     clearInterval(this.pingTimer)
     clearTimeout(this.rejoinTimer)
+    clearInterval(this.watchTimer)
     for (const follower of this.followers.keys()) {
       follower.destroy()
     }
@@ -366,9 +396,13 @@ export class SyncLink {
     let result = await this.tryFollow()
     if (result === 'gone') {
       // Nobody is listening: a leader that crashed left its socket behind.
+      // Another app may have found the same and already put its own socket
+      // there, so the file goes only if it's still the one that didn't
+      // answer. If it isn't, leading fails and this app follows that one.
       if (
         process.platform !== 'win32' &&
-        addressState(this.address) === 'ours'
+        addressState(this.address) === 'ours' &&
+        sameFile(this.silent, fileAt(this.address))
       ) {
         try {
           fs.unlinkSync(this.address)
@@ -487,7 +521,46 @@ export class SyncLink {
     this.role = 'leader'
     this.offset = 0
     this.apps = [this.app]
+    this.watch(server)
     return true
+  }
+
+  /**
+  Check now and then that the socket file is still this leader's. Two apps
+  that clear a crashed leader's socket at the same moment can both end up
+  leading, one of them on a file the other removed; the one whose file is
+  gone hands its followers over and joins again.
+  */
+  private watch(server: net.Server): void {
+    clearInterval(this.watchTimer)
+    if (process.platform === 'win32') {
+      return
+    }
+
+    const own = fileAt(this.address)
+    this.watchTimer = setInterval(() => {
+      const now = fileAt(this.address)
+      if (
+        this.closed ||
+        this.server !== server ||
+        (now?.dev === own?.dev && now?.ino === own?.ino)
+      ) {
+        return
+      }
+
+      clearInterval(this.watchTimer)
+      // Closing the server would remove whatever file is at the address
+      // now, which may be the other leader's. Nobody can reach this one any
+      // more, so it's left open and let go of.
+      this.server = undefined
+      for (const follower of this.followers.keys()) {
+        follower.destroy()
+      }
+
+      this.followers.clear()
+      void this.takeOver()
+    }, WATCH_MS)
+    this.watchTimer.unref()
   }
 
   private welcome(socket: net.Socket): void {
@@ -542,6 +615,7 @@ export class SyncLink {
   }
 
   private async tryFollow(): Promise<FollowResult> {
+    this.silent = fileAt(this.address)
     const state = addressState(this.address)
     if (state !== 'ours') {
       return state === 'none' ? 'gone' : 'foreign'

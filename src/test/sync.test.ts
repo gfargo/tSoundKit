@@ -228,6 +228,55 @@ posixOnly('a socket left by a crashed leader is cleared', async (t) => {
 })
 
 posixOnly(
+  'two apps clearing a crashed leader’s socket at once end up together',
+  async (t) => {
+    const where = address('race')
+    const band = await leaderProcess(where)
+    band.kill('SIGKILL')
+    await exited(band)
+    const [drums, piano] = await Promise.all([
+      joinSync({ app: 'tdrums', tempo: 100, address: where }),
+      joinSync({ app: 'tpiano', tempo: 120, address: where }),
+    ])
+    t.deepEqual([drums.role, piano.role].toSorted(), ['follower', 'leader'])
+    await until(() => drums.apps.length === 2 && piano.apps.length === 2)
+    t.deepEqual(drums.apps.toSorted(), ['tdrums', 'tpiano'])
+    drums.setTempo(150)
+    await until(() => piano.grid.tempo === 150)
+    t.is(piano.grid.tempo, 150)
+    close(drums, piano)
+  }
+)
+
+posixOnly(
+  'a leader whose socket another leader replaced joins that one',
+  async (t) => {
+    const where = address('replaced')
+    const drums = await joinSync({ app: 'tdrums', tempo: 100, address: where })
+    const piano = await joinSync({ app: 'tpiano', tempo: 100, address: where })
+    // What a lost race leaves: another app removed the socket and leads.
+    fs.unlinkSync(where)
+    const band = await joinSync({ app: 'tband', tempo: 90, address: where })
+    t.is(band.role, 'leader')
+    for (let tries = 0; tries < 40 && band.apps.length < 3; tries++) {
+      // eslint-disable-next-line no-await-in-loop -- polling a socket
+      await wait(100)
+    }
+
+    t.is(drums.role, 'follower')
+    t.is(piano.role, 'follower')
+    t.deepEqual(band.apps.toSorted(), ['tband', 'tdrums', 'tpiano'])
+    t.is(drums.grid.tempo, 90)
+    t.is(piano.grid.tempo, 90)
+    // The old leader quitting leaves the new one's socket alone.
+    drums.close()
+    await wait(50)
+    t.true(fs.lstatSync(where).isSocket())
+    close(piano, band)
+  }
+)
+
+posixOnly(
   'a stopped leader keeps the address and its group meets again',
   async (t) => {
     const where = address('stopped')
