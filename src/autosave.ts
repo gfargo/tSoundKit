@@ -71,6 +71,51 @@ export const writeFileAtomic = (
   }
 }
 
+let temporaries = 0
+
+/**
+A temporary file of its own for a save written in the background.
+*/
+const temporaryFor = (file: string): string =>
+  `${file}.${process.pid}.${++temporaries}.tmp`
+
+const discard = (temporary: string | undefined): void => {
+  if (temporary === undefined) {
+    return
+  }
+
+  try {
+    fs.rmSync(temporary, { force: true })
+  } catch {
+    // Only a stray temporary file is left.
+  }
+}
+
+/**
+The slow part of writeFileAtomic, off the main thread: the new content is
+written to `temporary` in the folder of the file it will replace and
+flushed to disk in the background, so a disk that's slow to answer doesn't
+hold up the sound.
+*/
+const writeTemporary = async (
+  temporary: string,
+  data: string | Uint8Array
+): Promise<void> => {
+  await fs.promises.mkdir(path.dirname(temporary), { recursive: true })
+  try {
+    const handle = await fs.promises.open(temporary, 'w')
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+  } catch (error) {
+    await fs.promises.rm(temporary, { force: true })
+    throw error
+  }
+}
+
 export type SaveTimers = {
   set: (callback: () => void, ms: number) => unknown
   clear: (handle: unknown) => void
@@ -138,10 +183,30 @@ const copy = (
 
 /**
 Saves a moment after each change, writes nothing that's already saved, and
-never throws from its timer: a failure goes to `onError`.
+never throws from its timer: a failure goes to `onError`. Saves from the
+timer are written and flushed to disk in the background, one at a time, so
+the app's main thread (and the sound it keeps playing) never waits on the
+disk; `flush()` and `close()` save right away.
 */
 export class Autosaver {
   private timer: unknown
+  /**
+  A save from the timer is being written in the background.
+  */
+  private writing: Promise<void> | undefined
+  /**
+  The temporary file that save is being written to.
+  */
+  private temporary: string | undefined
+  /**
+  The timer went off again while that save was being written.
+  */
+  private again = false
+  /**
+  Counts saves and resets made on the main thread. A save from the timer
+  that finishes writing after one of them is out of date and is dropped.
+  */
+  private generation = 0
   private last: string | Uint8Array | undefined
   private closed = false
   private count = 0
@@ -179,6 +244,17 @@ export class Autosaver {
   }
 
   /**
+  Resolves once no save from the timer is being written in the background.
+  It never rejects: a failure goes to `onError`.
+  */
+  async settled(): Promise<void> {
+    while (this.writing !== undefined) {
+      // eslint-disable-next-line no-await-in-loop -- one save follows another
+      await this.writing
+    }
+  }
+
+  /**
   Something changed: save within `delay`.
   */
   change(): void {
@@ -188,7 +264,7 @@ export class Autosaver {
 
     this.timer = this.timers.set(() => {
       this.timer = undefined
-      this.flush()
+      this.saveInBackground()
     }, this.delay)
   }
 
@@ -202,16 +278,20 @@ export class Autosaver {
   */
   markSaved(content: string | Uint8Array | undefined): void {
     this.cancel()
+    this.generation++
     this.last = copy(content)
     this.failure = undefined
   }
 
   /**
-  Save now if there's something new. Returns the file written, or undefined
-  when nothing was written or the save failed.
+  Save now if there's something new, on the main thread. A save from the
+  timer still being written is dropped, since this one is newer. Returns
+  the file written, or undefined when nothing was written or the save
+  failed.
   */
   flush(): string | undefined {
     this.cancel()
+    this.generation++
     let file: string | undefined
     try {
       const content = this.options.content()
@@ -251,6 +331,8 @@ export class Autosaver {
 
     const file = this.flush()
     this.closed = true
+    // A save from the timer may be half written; the process may end now.
+    discard(this.temporary)
     return file
   }
 
@@ -259,7 +341,83 @@ export class Autosaver {
   */
   stop(): void {
     this.cancel()
+    this.generation++
     this.closed = true
+    discard(this.temporary)
+  }
+
+  /**
+  Start a save in the background, or have the one being written followed by
+  another, so saves never overlap and the newest work is the last written.
+  */
+  private saveInBackground(): void {
+    if (this.writing !== undefined) {
+      this.again = true
+      return
+    }
+
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          this.again = false
+          // eslint-disable-next-line no-await-in-loop -- one save at a time
+          await this.writeInBackground()
+        } while (this.again && !this.closed)
+      } finally {
+        this.writing = undefined
+      }
+    }
+
+    this.writing = run()
+  }
+
+  private async writeInBackground(): Promise<void> {
+    const { generation } = this
+    let file: string | undefined
+    let content: string | Uint8Array | undefined
+    try {
+      // A copy, since the app may change its array while it's written.
+      content = copy(this.options.content())
+      if (content === undefined || same(content, this.last)) {
+        return
+      }
+
+      file =
+        typeof this.options.file === 'string'
+          ? this.options.file
+          : this.options.file()
+      const target = writeTarget(file)
+      this.temporary = temporaryFor(target)
+      await writeTemporary(this.temporary, content)
+      if (generation !== this.generation) {
+        // Saved or reset on the main thread meanwhile: this is out of date.
+        return
+      }
+
+      // On the main thread, so a save from flush() or close() can't land
+      // between the check above and the rename and then be overwritten.
+      fs.renameSync(this.temporary, target)
+      this.temporary = undefined
+    } catch (error) {
+      if (generation !== this.generation) {
+        return
+      }
+
+      const failure = error instanceof Error ? error : new Error(String(error))
+      const tried = file
+      this.failure = failure
+      this.report(() => this.options.onError?.(failure, tried))
+      return
+    } finally {
+      discard(this.temporary)
+      this.temporary = undefined
+    }
+
+    const written = file
+    this.last = content
+    this.failure = undefined
+    this.count++
+    this.report(() => this.options.onSave?.(written, this.count))
   }
 
   private cancel(): void {
