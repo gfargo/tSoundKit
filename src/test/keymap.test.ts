@@ -8,6 +8,7 @@ import {
   keyMap,
   SHARED_KEYS,
 } from '../keymap.js'
+import { normalizeKey } from '../keys.js'
 
 const key = (changes: Partial<Key> = {}): Key => ({
   upArrow: false,
@@ -57,6 +58,37 @@ test('the shared keys', (t) => {
   t.is(actionFor(shared, '', key({ escape: true })), 'silence')
   t.is(actionFor(shared, 'c', key({ ctrl: true })), 'quit')
   t.is(actionFor(shared, 'z', key({ ctrl: true })), 'suspend')
+})
+
+test('actionFor takes a key press the app already made', (t) => {
+  const press = (input: string, changes: Partial<Key> = {}) =>
+    normalizeKey(input, key(changes), { keepDelete: true })
+  t.is(actionFor(shared, press('', { return: true })), 'record')
+  t.is(actionFor(shared, press('', { backspace: true })), 'takeBackNote')
+  t.is(actionFor(shared, press('', { delete: true })), 'takeBackLayer')
+  t.is(
+    actionFor(shared, press('', { backspace: true, shift: true })),
+    'takeBackLayer'
+  )
+  t.is(actionFor(shared, press('?')), 'help')
+  t.is(actionFor(shared, press('C')), undefined)
+  t.is(actionFor(shared, press('c', { ctrl: true })), 'quit')
+  // A press made without keepDelete reads Delete as Backspace, as before.
+  const folded = normalizeKey('', key({ delete: true }))
+  t.is(actionFor(shared, folded), 'takeBackNote')
+  // Either way in, the same answer.
+  for (const changes of [
+    { delete: true },
+    { backspace: true },
+    { delete: true, shift: true },
+    { tab: true },
+    { escape: true },
+  ]) {
+    t.is(
+      actionFor(shared, press('', changes)),
+      actionFor(shared, '', key(changes))
+    )
+  }
 })
 
 test('tempo keys match with and without Shift', (t) => {

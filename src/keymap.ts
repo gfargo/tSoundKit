@@ -1,5 +1,5 @@
 import type { Key } from 'ink'
-import { normalizeKey, type KeyName } from './keys.js'
+import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
 
 /**
 One key map for the actions tPiano, tDrums and tBand share, so a key does
@@ -120,21 +120,6 @@ type Pressed = {
   meta: boolean
 }
 
-const pressed = (input: string, key: Key): Pressed => {
-  const press = normalizeKey(input, key)
-  // Ink reports Backspace as backspace and the Delete key as delete; keys.ts
-  // reads both as backspace, but here the difference is the action.
-  const name = key.delete && !key.backspace ? 'delete' : press.name
-  // Ink sets ctrl with the letter itself for Ctrl+C and Ctrl+Z.
-  return {
-    char: press.char,
-    name,
-    shift: press.shift,
-    ctrl: press.ctrl,
-    meta: press.meta,
-  }
-}
-
 /**
 Whether a press matches a binding.
 */
@@ -148,14 +133,30 @@ export const matchesBinding = (binding: KeyBinding, press: Pressed): boolean =>
 
 /**
 The shared action a key press stands for in this map, if any. Takes Ink's
-`useInput` arguments. Key releases and repeats are the app's to filter.
+`useInput` arguments, where the Delete key and Backspace are told apart, or
+a `KeyPress` the app has already made with `normalizeKey`. Make that press
+with `keepDelete` for Delete to match a `delete` binding; without it,
+Delete reads as Backspace. Key releases and repeats are the app's to filter.
 */
-export const actionFor = (
+export function actionFor(
+  map: Partial<KeyMap>,
+  press: KeyPress<KeyName | 'delete'>
+): SharedAction | undefined
+export function actionFor(
   map: Partial<KeyMap>,
   input: string,
   key: Key
-): SharedAction | undefined => {
-  const press = pressed(input, key)
+): SharedAction | undefined
+export function actionFor(
+  map: Partial<KeyMap>,
+  inputOrPress: string | KeyPress<KeyName | 'delete'>,
+  key?: Key
+): SharedAction | undefined {
+  const press: Pressed =
+    typeof inputOrPress === 'string'
+      ? // Ink sets ctrl with the letter itself for Ctrl+C and Ctrl+Z.
+        normalizeKey(inputOrPress, key!, { keepDelete: true })
+      : inputOrPress
   for (const [action, keys] of Object.entries(map) as Array<
     [SharedAction, ActionKeys]
   >) {
