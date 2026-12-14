@@ -345,3 +345,465 @@ export const writeNewFile = (
     }
   }
 }
+
+/**
+The largest file decodeMidi reads unless told otherwise: 16 MB.
+*/
+export const MAX_MIDI_BYTES = 16 * 1024 * 1024
+
+/**
+The most notes decodeMidi reads unless told otherwise.
+*/
+export const MAX_MIDI_NOTES = 1_000_000
+
+export type DecodeMidiOptions = {
+  /**
+  Refuse files bigger than this many bytes. The default is MAX_MIDI_BYTES.
+  */
+  maxBytes?: number
+  /**
+  Refuse files with more notes than this. The default is MAX_MIDI_NOTES.
+  */
+  maxNotes?: number
+}
+
+export type DecodedMidiTrack = MidiTrack & {
+  /**
+  The track chunk the notes came from, counted from 0.
+  */
+  chunk: number
+  notes: MidiNote[]
+}
+
+export type DecodedMidi = {
+  /**
+  0 is one track chunk, 1 is tracks played together, 2 is separate patterns.
+  */
+  format: 0 | 1 | 2
+  ticksPerBeat: number
+  /**
+  The first track chunk's name: the song's name in files encodeMidi writes.
+  */
+  name: string | undefined
+  /**
+  The first tempo the file sets, in beats per minute to two decimals, or
+  nothing when it sets none (players then take 120).
+  */
+  tempo: number | undefined
+  /**
+  Every tempo the file sets, in tick order.
+  */
+  tempos: Array<{ tick: number; tempo: number }>
+  /**
+  The first time signature the file sets: beats per bar and the beat's
+  note value.
+  */
+  timeSignature: [number, number] | undefined
+  /**
+  Every time signature the file sets, in tick order.
+  */
+  timeSignatures: Array<{ tick: number; timeSignature: [number, number] }>
+  /**
+  The tick the file ends on: its last end of track or note end.
+  */
+  end: number
+  /**
+  Each track chunk's name and the tick it ends on, in file order.
+  */
+  chunks: Array<{ name: string | undefined; end: number }>
+  /**
+  The notes of each track chunk, one track per channel it plays on, in file
+  order. Chunks with no notes and no program change, like a tempo track,
+  have none.
+  */
+  tracks: DecodedMidiTrack[]
+}
+
+/**
+Why decodeMidi refused a file. The message says why in plain words.
+*/
+export class MidiDecodeError extends Error {
+  override name = 'MidiDecodeError'
+}
+
+const tooShort = 'The file ends in the middle of a track'
+
+const textDecoder = new TextDecoder()
+
+const decodeText = (bytes: Uint8Array): string | undefined => {
+  let { length } = bytes
+  // Some programs pad names with zero bytes.
+  while (length > 0 && bytes[length - 1] === 0) {
+    length--
+  }
+
+  const text = textDecoder.decode(bytes.subarray(0, length))
+  return text === '' ? undefined : text
+}
+
+const size = (bytes: number): string =>
+  bytes >= 1024 * 1024
+    ? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`
+    : bytes >= 1024
+      ? `${Math.round((bytes / 1024) * 10) / 10} kB`
+      : `${bytes} bytes`
+
+const readUint32 = (bytes: Uint8Array, at: number): number =>
+  bytes[at]! * 0x1_00_00_00 +
+  (bytes[at + 1]! << 16) +
+  (bytes[at + 2]! << 8) +
+  bytes[at + 3]!
+
+const readUint16 = (bytes: Uint8Array, at: number): number =>
+  (bytes[at]! << 8) + bytes[at + 1]!
+
+const chunkType = (bytes: Uint8Array, at: number): string =>
+  String.fromCodePoint(
+    bytes[at]!,
+    bytes[at + 1]!,
+    bytes[at + 2]!,
+    bytes[at + 3]!
+  )
+
+const stray = (at: number) =>
+  new MidiDecodeError(`The file's events don't make sense (byte ${at})`)
+
+/**
+Reads one track chunk's bytes, from start up to limit.
+*/
+class ChunkReader {
+  constructor(
+    readonly bytes: Uint8Array,
+    public at: number,
+    readonly limit: number
+  ) {}
+
+  get done(): boolean {
+    return this.at >= this.limit
+  }
+
+  byte(): number {
+    if (this.at >= this.limit) {
+      throw new MidiDecodeError(tooShort)
+    }
+
+    return this.bytes[this.at++]!
+  }
+
+  /**
+  A data byte, 0 to 127.
+  */
+  data(): number {
+    const value = this.byte()
+    if (value > 0x7f) {
+      throw stray(this.at - 1)
+    }
+
+    return value
+  }
+
+  /**
+  A variable-length quantity: seven bits a byte, at most four bytes.
+  */
+  variable(): number {
+    const start = this.at
+    let value = 0
+    for (let count = 0; count < 4; count++) {
+      const next = this.byte()
+      value = value * 128 + (next & 0x7f)
+      if (next < 0x80) {
+        return value
+      }
+    }
+
+    throw new MidiDecodeError(
+      `A length in the file is too long (byte ${start})`
+    )
+  }
+
+  take(length: number): Uint8Array {
+    if (this.at + length > this.limit) {
+      throw new MidiDecodeError(tooShort)
+    }
+
+    this.at += length
+    return this.bytes.subarray(this.at - length, this.at)
+  }
+}
+
+type FileState = {
+  notes: number
+  maxNotes: number
+  tempos: DecodedMidi['tempos']
+  timeSignatures: DecodedMidi['timeSignatures']
+}
+
+type Held = { tick: number; velocity: number }
+
+/**
+One track chunk as it's read: its name, a track for each channel it plays
+on, and the notes still held on each channel and key, oldest first.
+*/
+class ChunkState {
+  name: string | undefined
+  tick = 0
+  readonly tracks = new Map<number, DecodedMidiTrack>()
+  readonly held = new Map<number, Held[]>()
+
+  constructor(
+    readonly index: number,
+    readonly file: FileState
+  ) {}
+
+  track(channel: number): DecodedMidiTrack {
+    let track = this.tracks.get(channel)
+    if (track === undefined) {
+      track = { chunk: this.index, channel, notes: [] }
+      this.tracks.set(channel, track)
+    }
+
+    return track
+  }
+
+  meta(type: number, data: Uint8Array): void {
+    const { tick, file } = this
+    if (type === 0x03) {
+      this.name ??= decodeText(data)
+    } else if (type === 0x51 && data.length >= 3) {
+      const micros = (data[0]! << 16) + (data[1]! << 8) + data[2]!
+      // Microseconds a beat don't divide evenly: 110 BPM is 545,455.
+      if (micros > 0) {
+        file.tempos.push({ tick, tempo: Math.round(6e9 / micros) / 100 })
+      }
+    } else if (type === 0x58 && data.length >= 2) {
+      file.timeSignatures.push({
+        tick,
+        timeSignature: [data[0]!, 2 ** Math.min(data[1]!, 6)],
+      })
+    }
+  }
+
+  noteOn(channel: number, note: number, velocity: number): void {
+    if (++this.file.notes > this.file.maxNotes) {
+      throw new MidiDecodeError(
+        `The file has more than ${this.file.maxNotes.toLocaleString('en-US')} notes`
+      )
+    }
+
+    const key = channel * 128 + note
+    const started = { tick: this.tick, velocity }
+    const list = this.held.get(key)
+    if (list === undefined) {
+      this.held.set(key, [started])
+    } else {
+      list.push(started)
+    }
+  }
+
+  noteOff(channel: number, note: number): void {
+    const started = this.held.get(channel * 128 + note)?.shift()
+    if (started !== undefined) {
+      this.addNote(channel, note, started)
+    }
+  }
+
+  /**
+  Notes never let go of end with the chunk.
+  */
+  finish(): void {
+    for (const [key, list] of this.held) {
+      for (const started of list) {
+        this.addNote(Math.floor(key / 128), key % 128, started)
+      }
+    }
+
+    this.held.clear()
+  }
+
+  private addNote(channel: number, note: number, started: Held): void {
+    this.track(channel).notes.push({
+      tick: started.tick,
+      note,
+      velocity: started.velocity,
+      duration: Math.max(1, this.tick - started.tick),
+    })
+  }
+}
+
+/**
+A channel event: notes on and off and program changes count, the rest are
+read past.
+*/
+const channelEvent = (
+  reader: ChunkReader,
+  state: ChunkState,
+  status: number
+): void => {
+  const kind = status & 0xf0
+  const channel = status & 0x0f
+  const first = reader.data()
+  // Program change and channel pressure carry one data byte.
+  const second = kind === 0xc0 || kind === 0xd0 ? 0 : reader.data()
+  if (kind === 0x90 && second > 0) {
+    state.noteOn(channel, first, second)
+  } else if (kind === 0x80 || kind === 0x90) {
+    state.noteOff(channel, first)
+  } else if (kind === 0xc0) {
+    state.track(channel).program ??= first
+  }
+}
+
+/**
+One track chunk's events. Leaves the tick it ends on in state.tick.
+*/
+const decodeChunk = (reader: ChunkReader, state: ChunkState): void => {
+  let status = 0
+  while (!reader.done) {
+    state.tick += reader.variable()
+    const byte = reader.byte()
+    if (byte === 0xff) {
+      const type = reader.data()
+      if (type === 0x2f) {
+        break
+      }
+
+      state.meta(type, reader.take(reader.variable()))
+    } else if (byte === 0xf0 || byte === 0xf7) {
+      reader.take(reader.variable())
+    } else if (byte >= 0x80 && byte < 0xf0) {
+      status = byte
+      channelEvent(reader, state, status)
+    } else if (status !== 0 && byte < 0x80) {
+      // Running status: the byte is the event's first data byte.
+      reader.at--
+      channelEvent(reader, state, status)
+    } else {
+      throw stray(reader.at - 1)
+    }
+  }
+
+  state.finish()
+}
+
+type Header = { format: 0 | 1 | 2; count: number; division: number; at: number }
+
+const readHeader = (bytes: Uint8Array): Header => {
+  if (bytes.length < 8 || chunkType(bytes, 0) !== 'MThd') {
+    throw new MidiDecodeError("This isn't a MIDI file")
+  }
+
+  const length = readUint32(bytes, 4)
+  if (length < 6 || 8 + length > bytes.length) {
+    throw new MidiDecodeError("The file's header is cut short")
+  }
+
+  const format = readUint16(bytes, 8)
+  if (format > 2) {
+    throw new MidiDecodeError(
+      `The file is MIDI format ${format}; only formats 0, 1 and 2 can be read`
+    )
+  }
+
+  const division = readUint16(bytes, 12)
+  if ((division & 0x80_00) !== 0) {
+    throw new MidiDecodeError('The file counts time in SMPTE frames, not beats')
+  }
+
+  if (division === 0) {
+    throw new MidiDecodeError('The file has no beat length')
+  }
+
+  const count = readUint16(bytes, 10)
+  if (count === 0) {
+    throw new MidiDecodeError('The file has no tracks')
+  }
+
+  return { format: format as 0 | 1 | 2, count, division, at: 8 + length }
+}
+
+/**
+Read a Standard MIDI File of type 0, 1 or 2: what encodeMidi writes and what
+other programs do. Throws a MidiDecodeError that says why a file can't be
+read.
+*/
+export const decodeMidi = (
+  bytes: Uint8Array,
+  options: DecodeMidiOptions = {}
+): DecodedMidi => {
+  const maxBytes = options.maxBytes ?? MAX_MIDI_BYTES
+  if (bytes.length > maxBytes) {
+    throw new MidiDecodeError(
+      `The file is over ${size(maxBytes)}, too big to read as MIDI`
+    )
+  }
+
+  const { format, count, division, at: first } = readHeader(bytes)
+  const file: FileState = {
+    notes: 0,
+    maxNotes: options.maxNotes ?? MAX_MIDI_NOTES,
+    tempos: [],
+    timeSignatures: [],
+  }
+  const chunks: DecodedMidi['chunks'] = []
+  const tracks: DecodedMidiTrack[] = []
+  let end = 0
+  let at = first
+  while (chunks.length < count) {
+    if (at + 8 > bytes.length) {
+      throw new MidiDecodeError(
+        `The file ends after ${chunks.length} of its ${count} tracks`
+      )
+    }
+
+    const start = at + 8
+    at = start + readUint32(bytes, at + 4)
+    // Chunks of other types are for other programs.
+    if (chunkType(bytes, start - 8) !== 'MTrk') {
+      continue
+    }
+
+    if (at > bytes.length) {
+      throw new MidiDecodeError(tooShort)
+    }
+
+    const state = new ChunkState(chunks.length, file)
+    decodeChunk(new ChunkReader(bytes, start, at), state)
+    chunks.push({ name: state.name, end: state.tick })
+    end = Math.max(end, state.tick)
+    for (let channel = 0; channel < 16; channel++) {
+      const track = state.tracks.get(channel)
+      if (track === undefined) {
+        continue
+      }
+
+      if (format !== 0 && state.name !== undefined) {
+        track.name = state.name
+      }
+
+      track.notes.sort((a, b) =>
+        a.tick === b.tick ? a.note - b.note : a.tick - b.tick
+      )
+      for (const note of track.notes) {
+        end = Math.max(end, note.tick + note.duration)
+      }
+
+      tracks.push(track)
+    }
+  }
+
+  // Stable, so changes on one tick keep their file order.
+  const tempos = file.tempos.toSorted((a, b) => a.tick - b.tick)
+  const timeSignatures = file.timeSignatures.toSorted((a, b) => a.tick - b.tick)
+  return {
+    format,
+    ticksPerBeat: division,
+    name: chunks[0]!.name,
+    tempo: tempos[0]?.tempo,
+    tempos,
+    timeSignature: timeSignatures[0]?.timeSignature,
+    timeSignatures,
+    end,
+    chunks,
+    tracks,
+  }
+}

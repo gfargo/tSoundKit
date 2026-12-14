@@ -41,7 +41,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                 |
 | `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                  |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                |
-| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, and a file writer that never overwrites                                                  |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, and a file writer that never overwrites                |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                 |
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                             |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                        |
@@ -225,7 +225,7 @@ A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` 
 
 In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
 
-## Saving MIDI files
+## Saving and reading MIDI files
 
 `encodeMidi` writes one or more tracks as a Standard MIDI File: one track gives a type 0 file, more give type 1 with a tempo track. With `end`, a loop keeps its full length even when its last bar is silent, and notes that run past it are cut short. A note that ends where the next one starts stays separate.
 
@@ -244,6 +244,29 @@ const bytes = encodeMidi(
 )
 writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then pattern-a-2.mid, ...
 ```
+
+`decodeMidi` reads a type 0, 1 or 2 file back: what `encodeMidi` writes, and what sequencers and other programs do, with running status and note-offs sent as velocity 0. It gives the tempo and time signature (the first and every change), the name, where the file ends, and the notes as tracks, one for each track chunk and channel it plays on, in the shape `encodeMidi` takes. A note that is never let go of ends with its track.
+
+```ts
+import { decodeMidi, MidiDecodeError } from '@gfargo/tsoundkit/midi'
+
+try {
+  const file = decodeMidi(fs.readFileSync(path))
+  // file.tempo, file.timeSignature, file.ticksPerBeat, file.end
+  for (const track of file.tracks) {
+    console.log(
+      track.name ?? `Channel ${track.channel + 1}`,
+      track.notes.length
+    )
+  }
+} catch (error) {
+  if (error instanceof MidiDecodeError) {
+    showProblem(error.message) // "This isn't a MIDI file"
+  }
+}
+```
+
+It refuses a file it can't read with a `MidiDecodeError` that says why in plain words: not a MIDI file, cut short, timed in SMPTE frames, or broken partway (with the byte it stopped at). Files over 16 MB (`MAX_MIDI_BYTES`) or with more than a million notes (`MAX_MIDI_NOTES`) are refused too; pass `{ maxBytes, maxNotes }` to change that.
 
 ## Settings
 
