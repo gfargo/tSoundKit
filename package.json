@@ -13,6 +13,7 @@
     "./click": "./dist/click.js",
     "./dsp": "./dist/dsp.js",
     "./ink": "./dist/ink.js",
+    "./instrument": "./dist/instrument.js",
     "./key-tracker": "./dist/key-tracker.js",
     "./keymap": "./dist/keymap.js",
     "./keys": "./dist/keys.js",

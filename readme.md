@@ -52,6 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                   |
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                 |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                       |
+| `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                      |
 
 ## Streaming sound to a player
 
@@ -612,6 +613,40 @@ pads.forEach((pad, index) => pad.load(slices[index]?.sound))
 `detectOnsets` finds the frames where the level jumps, a millisecond before each and on a zero crossing, so each slice keeps its attack and starts without a click. `sensitivity` runs from 0 (only clear hits) to 1 (every small bump), and `minGap` keeps onsets apart. `addMarker`, `removeNearestMarker`, `nearestZeroCrossing`, `cutSlice` and `waveformPeaks` are the pieces an editor needs, and `loadTake` reads a long WAV file to cut up.
 
 A saved set is a folder with the whole take as `take.wav`, so it can be cut again, each slice as `01.wav`, `02.wav` and so on, and `slices.json` listing them. Sets live in one folder all the apps share, `slicesDirectory()`: `$TSOUNDKIT_SLICES_DIR` where that is set to an absolute path, else `slices` in tSoundKit's config folder (`~/.config/tsoundkit/slices` on Linux). `listSliceSets()` lists them newest first. A second set of the same name goes in `name-2` unless `replace` is set, every file is written in one step, and `loadSliceSet` skips a missing or broken slice and names it in `problems`.
+
+### Hits and instruments
+
+A set says how it is meant to be played. `kind: 'hits'`, the default, is for drums and one-shots, one slice to a pad. `kind: 'instrument'` is for a sound to play as notes, and each slice can carry the MIDI note it sounds at:
+
+```ts
+import { detectPitch, noteName } from '@gfargo/tsoundkit/instrument'
+
+const sound = take.subarray(trim.start, trim.end)
+const pitch = detectPitch(sound, 44_100) // {frequency, note, cents, clarity} or undefined
+saveSliceSet('hum', {
+  data: take,
+  sampleRate: 44_100,
+  trim,
+  markers: [],
+  kind: 'instrument',
+  notes: [pitch?.note],
+})
+if (pitch) noteName(pitch.note) // such as 'A3'
+```
+
+`detectPitch` looks just after the attack and returns `undefined` for a drum hit, noise or silence. `listSliceSets()` and `loadSliceSet` give each set's `kind`, and each loaded slice its `note`.
+
+`SampledInstrument` plays a loaded set from MIDI notes, at the app's own rate:
+
+```ts
+import { instrumentFromSet } from '@gfargo/tsoundkit/instrument'
+
+const set = loadSliceSet(folder, 22_050)
+const piano = instrumentFromSet(set, { sampleRate: 22_050, mode: 'pitched' })
+voice.play(piano.soundFor(64)) // the slice pitched to E4, or undefined out of range
+```
+
+In `pitched` mode every slice with a note is a zone, and each key plays the nearest one moved up or down to its pitch, within `range` semitones (36). A set with no notes plays its first slice from `root` (60, middle C), and `slice` picks one slice to play alone. In `keys` mode slice 1 is on `firstNote` (48), slice 2 on the key above and so on. Pitched sounds are cut to `maxSeconds` (12) and the last `cacheSize` (64) are kept, so a key plays at once the second time. `pitchSound`, `parseNoteName`, `noteFrequency` and `frequencyNote` are there to use alone too.
 
 ## Starting without a terminal
 
