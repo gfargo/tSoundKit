@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.10.0](https://github.com/gfargo/tSoundKit/compare/v0.9.0...v0.10.0) (2026-12-14)
+
+
+### 🌟 New Features
+
+* a shared LatencyCheck with a clock the app gives it ([7f1ee0c](https://github.com/gfargo/tSoundKit/commit/7f1ee0c5e3f109ce2590cfc75fea7427a4d73532))
+* heardDelay and heardAt on AudioStream, playerDelay in calibrate ([b4f3991](https://github.com/gfargo/tSoundKit/commit/b4f3991ef5badf362ae4b7283521d9d90137d546))
+* one heard-time conversion and one sync status for every app ([9d54a34](https://github.com/gfargo/tSoundKit/commit/9d54a349fe7a8c323eff8a48d6c48fe5af43f6b6))
+* record from the mic and cut takes into slices ([fa1acdc](https://github.com/gfargo/tSoundKit/commit/fa1acdcc89753ea54b1ded12f0621915194118a0))
+* record from the mic and cut takes into slices ([8fd1b93](https://github.com/gfargo/tSoundKit/commit/8fd1b93f8dd14aa1ba3868a240975bf24bbb7a44))
+
+
+### 🐞 Bug Fixes
+
+* a block starting just before beat 0 gives beat 0, not -0 ([e8e735c](https://github.com/gfargo/tSoundKit/commit/e8e735ce52882cd75e98f01c127b674ed0d9bc4e))
+* keep symbolic links when saving a file ([23787cd](https://github.com/gfargo/tSoundKit/commit/23787cdbfafc9d3044b864c3bb5d25ceb5f7b37a))
+* read notes stacked on one key in linear time ([5ca2939](https://github.com/gfargo/tSoundKit/commit/5ca2939b468fab2b75a1bafd237586e3de3cb129))
+* stop two apps from both leading after a crashed leader ([f97fe17](https://github.com/gfargo/tSoundKit/commit/f97fe17dfdb67ddaf1637ed9fd971e7e9155b221))
+* write autosaves from the timer in the background ([c0eccea](https://github.com/gfargo/tSoundKit/commit/c0eccea356f248001156e5f0cfd01a874584d23b))
+
+
+### ✅ Tests
+
+* normalizeKey's names and Shift, and Text and Box under NO_COLOR ([4c8f99e](https://github.com/gfargo/tSoundKit/commit/4c8f99e528651be16d16b4fd60be3370b0d555dd))
+
 ## [0.9.0](https://github.com/gfargo/tSoundKit/compare/v0.8.0...v0.9.0) (2026-12-14)
 
 
