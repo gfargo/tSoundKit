@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.9.0](https://github.com/gfargo/tSoundKit/compare/v0.8.0...v0.9.0) (2026-12-14)
+
+
+### 🌟 New Features
+
+* a config folder override and bigger player buffers on request ([3bc2295](https://github.com/gfargo/tSoundKit/commit/3bc2295547d56d6343b329d6db13658f657af8f1))
+* a config folder override, bigger player buffers, and a player's own reason for quitting ([e834283](https://github.com/gfargo/tSoundKit/commit/e834283ca927b84b8c719fe36345078ceff1258c))
+* a local-time fileStamp beside writeNewFile ([c5dd93d](https://github.com/gfargo/tSoundKit/commit/c5dd93d2f4be4c0863c5721a3b9150af0209f04e))
+* Autosaver.markSaved for a file the app just opened ([dd810b7](https://github.com/gfargo/tSoundKit/commit/dd810b722cd58b7aa7dcf0e5bbbe8f92ea35d6f1))
+* check settings the same way in every app ([e5c1fbc](https://github.com/gfargo/tSoundKit/commit/e5c1fbcd1c38b80103843409125cc3fa2bef322d))
+* list where each app's keys differ from the shared ones ([9d41942](https://github.com/gfargo/tSoundKit/commit/9d419422174dcfc8503ca1ff45eb3c9e7c7ca403))
+* read MIDI files back with decodeMidi ([a005b58](https://github.com/gfargo/tSoundKit/commit/a005b5871171f9e191ad8c0bbbac9e4dea2a716e))
+
+
+### 🐞 Bug Fixes
+
+* let apps tell Delete from Backspace and pass a KeyPress to actionFor ([a1f1363](https://github.com/gfargo/tSoundKit/commit/a1f1363453f301d872b46cb9cfc70b8835c4b9a5))
+* let apps tell KeyTracker that key releases are on ([7ce8e52](https://github.com/gfargo/tSoundKit/commit/7ce8e52f91626d93e7bb8aa7a5aef7002483641f))
+* name why a player quit even when its last words come after it exits ([907d5be](https://github.com/gfargo/tSoundKit/commit/907d5be069ccccae9ae023c1bcd2de58408e5929))
+* pass finishMs from openStream to the players it starts ([c4d235f](https://github.com/gfargo/tSoundKit/commit/c4d235f75a16274c90dbfbf8544b02c8f5dc0a2b))
+
+
+### 📝 Documentation
+
+* list each change once in the changelog ([ab46920](https://github.com/gfargo/tSoundKit/commit/ab4692026507fa48b818d6a1e2bec0c5629737ea))
+
 ## [0.8.0](https://github.com/gfargo/tSoundKit/compare/v0.7.0...v0.8.0) (2026-12-13)
 
 
