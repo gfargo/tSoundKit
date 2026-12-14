@@ -478,20 +478,29 @@ export const HELP_PAGE_KEYS: HelpPageKeys = ['↑', '↓']
 
 /**
 The line that says there is more help, or an empty string on a single page.
-It names `keys`, ↑ ↓ unless an app turns the pages on others.
+It names `keys`, ↑ ↓ unless an app turns the pages on others. Given a
+`width` the line doesn't fit, it says just the keys and the page, like
+"PgUp PgDn · 2/3", so the page count is never cut.
 */
 export const helpPageText = (
   page: number,
   pages: number,
-  [back, on]: HelpPageKeys = HELP_PAGE_KEYS
-): string =>
-  pages <= 1
-    ? ''
-    : page === 0
-      ? `${on} more below (page 1 of ${pages})`
+  [back, on]: HelpPageKeys = HELP_PAGE_KEYS,
+  width = Infinity
+): string => {
+  if (pages <= 1) {
+    return ''
+  }
+
+  const [keys, more] =
+    page === 0
+      ? [on, 'more below']
       : page === pages - 1
-        ? `${back} more above (page ${pages} of ${pages})`
-        : `${back} ${on} more above and below (page ${page + 1} of ${pages})`
+        ? [back, 'more above']
+        : [`${back} ${on}`, 'more above and below']
+  const full = `${keys} ${more} (page ${page + 1} of ${pages})`
+  return length(full) <= width ? full : `${keys} · ${page + 1}/${pages}`
+}
 
 export type HelpScreenProps = {
   readonly sections: readonly HelpSection[]
@@ -575,7 +584,7 @@ export function HelpScreen({
     { isActive: isActive && page === undefined && count > 1 }
   )
   const shown = Math.max(0, Math.min(count - 1, page ?? ownPage))
-  const pageText = helpPageText(shown, count, pageKeys)
+  const pageText = helpPageText(shown, count, pageKeys, width)
   return (
     <InkBox flexDirection="column" width={width} flexShrink={0}>
       <InkBox>
