@@ -194,3 +194,76 @@ test('the real timer saves and does not hold the process open', async (t) => {
   })
   t.is(fs.readFileSync(file, 'utf8'), 'kept')
 })
+
+test('markSaved makes a file just opened the baseline', (t) => {
+  const directory = folder()
+  const { timers, pending, fire } = fakeTimers()
+  let name = 'a'
+  let text = 'song a'
+  const saver = new Autosaver({
+    file: () => path.join(directory, `${name}.json`),
+    content: () => text,
+    timers,
+  })
+  t.is(saver.flush(), path.join(directory, 'a.json'))
+  // Open another song: what's on disk for it needs no save.
+  name = 'b'
+  text = 'song b'
+  saver.markSaved('song b')
+  t.is(saver.flush(), undefined)
+  saver.change()
+  fire()
+  t.false(fs.existsSync(path.join(directory, 'b.json')))
+  // A change to it saves as usual.
+  text = 'song b, edited'
+  saver.change()
+  t.is(pending.size, 1)
+  fire()
+  t.is(fs.readFileSync(path.join(directory, 'b.json'), 'utf8'), text)
+  t.is(saver.saves, 2)
+})
+
+test('markSaved drops a waiting save and an old problem', (t) => {
+  const directory = folder()
+  const { timers, pending } = fakeTimers()
+  let file = path.join(directory, 'blocked')
+  fs.mkdirSync(file)
+  fs.writeFileSync(path.join(file, 'inside'), '')
+  let text = 'old song, edited'
+  const saver = new Autosaver({ file: () => file, content: () => text, timers })
+  t.is(saver.flush(), undefined)
+  t.truthy(saver.problem)
+  saver.change()
+  t.true(saver.pending)
+  file = path.join(directory, 'new.json')
+  text = 'new song'
+  saver.markSaved(text)
+  t.false(saver.pending)
+  t.is(pending.size, 0)
+  t.is(saver.problem, undefined)
+  t.is(saver.flush(), undefined)
+  t.false(fs.existsSync(file))
+})
+
+test('markSaved copies bytes, and undefined means nothing is saved', (t) => {
+  const file = path.join(folder(), 'a.bin')
+  const bytes = new Uint8Array([1, 2, 3])
+  let content: Uint8Array | undefined = bytes
+  const saver = new Autosaver({
+    file,
+    content: () => content,
+    timers: fakeTimers().timers,
+  })
+  saver.markSaved(bytes)
+  t.is(saver.flush(), undefined)
+  // The app changes the array it handed over: that's new work.
+  bytes[0] = 9
+  t.is(saver.flush(), file)
+  t.deepEqual([...fs.readFileSync(file)], [9, 2, 3])
+  saver.markSaved(undefined)
+  t.is(saver.flush(), file)
+  content = undefined
+  saver.markSaved(undefined)
+  t.is(saver.flush(), undefined)
+  t.is(saver.saves, 2)
+})

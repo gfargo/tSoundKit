@@ -95,6 +95,12 @@ const same = (
     ? a === b
     : a !== undefined && b !== undefined && Buffer.from(a).equals(b)
 
+// A copy, in case the app reuses the array it handed over.
+const copy = (
+  content: string | Uint8Array | undefined
+): string | Uint8Array | undefined =>
+  typeof content === 'string' ? content : content && new Uint8Array(content)
+
 /**
 Saves a moment after each change, writes nothing that's already saved, and
 never throws from its timer: a failure goes to `onError`.
@@ -113,10 +119,7 @@ export class Autosaver {
     this.options = options
     this.delay = options.delay ?? 1000
     this.timers = options.timers ?? defaultTimers
-    this.last =
-      typeof options.saved === 'string'
-        ? options.saved
-        : options.saved && new Uint8Array(options.saved)
+    this.last = copy(options.saved)
   }
 
   /**
@@ -155,6 +158,20 @@ export class Autosaver {
   }
 
   /**
+  What's on disk is now `content`, such as a file the app just opened: the
+  next save writes only once the work differs from it, so opening a file
+  and changing nothing doesn't write it again. Drops a save that was
+  waiting, and the problem from the last one, since both were about the
+  work that's been replaced; call `flush()` first to keep that work.
+  Undefined means nothing is saved yet, so the next change is written.
+  */
+  markSaved(content: string | Uint8Array | undefined): void {
+    this.cancel()
+    this.last = copy(content)
+    this.failure = undefined
+  }
+
+  /**
   Save now if there's something new. Returns the file written, or undefined
   when nothing was written or the save failed.
   */
@@ -172,9 +189,7 @@ export class Autosaver {
           ? this.options.file
           : this.options.file()
       writeFileAtomic(file, content)
-      // A copy, in case the app reuses the array it handed over.
-      this.last =
-        typeof content === 'string' ? content : new Uint8Array(content)
+      this.last = copy(content)
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error))
       const tried = file

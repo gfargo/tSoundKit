@@ -391,6 +391,14 @@ band.watch(() => saver.change())
 saver.close()
 ```
 
+When the app opens a file, `saver.markSaved(content)` makes it the baseline, so opening a song and changing nothing doesn't write it again. It drops a save that was waiting for the work it replaces, so call `saver.flush()` first to keep that work:
+
+```ts
+saver.flush()
+song = loadSong(file)
+saver.markSaved(serializeSong(song))
+```
+
 `writeFileAtomic(file, data)` is the one-step write on its own.
 
 ## Snapping to the grid
