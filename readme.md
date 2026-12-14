@@ -377,23 +377,32 @@ const bpm = taps.tap(output.now()) // undefined after the first tap, then the te
 `joinSync` links an app to the others running for the same user on the same machine. The first to join leads: it keeps the beat grid (a tempo, a bar length and the time a bar started) and hands it to each app that joins. A tempo change in any app reaches all of them, keeping the beat where it is, and when the leader quits another app takes over with the same grid. Grid times are on each app's own clock, which the link measures against the leader's, so apps in separate processes line up to about a millisecond.
 
 ```ts
-import { joinSync, nextBarAt } from '@gfargo/tsoundkit/sync'
+import {
+  dueForLink,
+  joinSync,
+  nextBarAt,
+  syncStatus,
+} from '@gfargo/tsoundkit/sync'
 
 const link = await joinSync({ app: 'tdrums', tempo: 100 })
 
-// Start on the next bar, leaving time to get ready. The grid is on
-// performance.now() / 1000, the clock the stream runs on.
-const offset = performance.now() / 1000 - output.now()
-const bar = nextBarAt(link.grid, link.now, 0.1)
-transport.start(bar - offset - output.latency)
+// Start on the next bar, leaving time to get ready: the first beat is
+// scheduled so that it is heard on the bar.
+const bar = nextBarAt(link.grid, link.now, 0.1 + stream.latency)
+transport.start(dueForLink(link, stream, bar))
 
 link.onChange(({ grid, reason, app }) => {
   // reason: 'tempo' (app says which app changed it), 'apps' or 'leader'
 })
 link.setTempo(120) // every app follows
 link.apps // ['tdrums', 'tpiano']
+syncStatus(link) // 'Sync: leading (tpiano)'
 link.close()
 ```
+
+Grid times are when a beat is heard, so a sound for a grid line has to be scheduled early by the output's delay. `heardOnLink(link, stream, time)` gives when a sound scheduled for `time` on the stream's clock is heard, on the link's clock, and `dueForLink(link, stream, time)` goes the other way; `heardShift(link, stream)` is the difference. They read the stream's `now()` and `heardDelay` each time, as the stream's clock moves to follow its player.
+
+`syncStatus(link)` words what the link is doing the same way in every app: "Sync: leading (tpiano, tband)", "Sync: leading, no other apps yet", "Sync: following tdrums", or "Sync: out of time" with `inTime: false` when the app can't play at the grid's tempo. With `room` it gives the longest wording that fits, down to "Sync: lead", "Sync: follow" or "Sync: off"; `syncStatusChoices` lists them all.
 
 The link lives on a socket in the user's runtime folder (`XDG_RUNTIME_DIR`) when there is one, else in the temp folder named for the user (a named pipe on Windows). It is readable only by that user and doesn't keep the process running, and an app won't connect to or remove anything at that address that isn't a socket the same user owns. If the leader is there but doesn't answer (stopped with Ctrl+Z, say), an app plays alone on its own grid rather than taking the leader's place, tries again every few seconds, and joins the group once the leader answers.
 
