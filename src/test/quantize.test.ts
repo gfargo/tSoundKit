@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover helpers no app uses yet, kept until a release drops them. */
 import test from 'ava'
 import {
   gridSeconds,
@@ -130,6 +131,44 @@ test('places a position in its pass of the loop', (t) => {
   t.deepEqual(placeInLoop(BAR * 2 + 24, BAR), { position: 24, pass: 2 })
   t.deepEqual(placeInLoop(-24, BAR), { position: BAR - 24, pass: -1 })
   t.deepEqual(placeInLoop(50, 0), { position: 50, pass: 0 })
+})
+
+test('a loop of no length, or no end, leaves the position as it is', (t) => {
+  t.deepEqual(placeInLoop(50, -BAR), { position: 50, pass: 0 })
+  t.deepEqual(placeInLoop(50, Infinity), { position: 50, pass: 0 })
+  t.deepEqual(placeInLoop(50, NaN), { position: 50, pass: 0 })
+})
+
+test('a position a hair short of the loop end stays in the loop', (t) => {
+  const loop = 0.3
+  const { position, pass } = placeInLoop(0.9 - 1e-17, loop)
+  t.true(position >= 0 && position < loop)
+  t.true(Object.is(placeInLoop(-0, loop).position, 0))
+  t.true(Object.is(placeInLoop(-0, loop).pass, 0))
+  t.true(pass === 2 || pass === 3)
+})
+
+test('snapping in seconds follows the tempo and the grid', (t) => {
+  // 90 BPM: a sixteenth is 1/6 s.
+  t.true(Math.abs(snapTime(0.2, '1/16', 90) - 1 / 6) < 1e-12)
+  t.true(Math.abs(snapTime(0.26, '1/16', 90) - 2 / 6) < 1e-12)
+  t.is(snapTime(0.7, '1/4', 60), 1)
+  t.is(snapTime(-0.1, '1/8', 120), 0)
+})
+
+test('a snapped note rounds its length and keeps other fields', (t) => {
+  const note = { start: 49.4, length: 23.6, velocity: 90 }
+  t.deepEqual(snapNote(note, '1/8', PPQ), {
+    start: 48,
+    length: 24,
+    velocity: 90,
+  })
+  t.deepEqual(snapNote(note, 'off', PPQ), {
+    start: 49,
+    length: 24,
+    velocity: 90,
+  })
+  t.is(snapNote({ start: 0, length: 10 }, '1/4', PPQ, { loop: 0.5 }).length, 10)
 })
 
 test('snaps ticks exactly as tPiano and tBand do', (t) => {

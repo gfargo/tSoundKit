@@ -150,3 +150,59 @@ test('a DEL byte in a run of keys is still Backspace with keepDelete', (t) => {
     ['a', 'backspace']
   )
 })
+
+test('named keys get their names and no character', (t) => {
+  const named: Array<[Partial<Key>, string]> = [
+    [{ upArrow: true }, 'up'],
+    [{ downArrow: true }, 'down'],
+    [{ leftArrow: true }, 'left'],
+    [{ rightArrow: true }, 'right'],
+    [{ return: true }, 'return'],
+    [{ escape: true }, 'escape'],
+    [{ tab: true }, 'tab'],
+    [{ backspace: true }, 'backspace'],
+  ]
+  for (const [flags, name] of named) {
+    t.like(normalizeKey('', { ...plain, ...flags }), { name, char: '' })
+  }
+
+  t.like(normalizeKey(' ', plain), { name: 'space', char: '' })
+})
+
+test('a shifted symbol reads as its key with Shift', (t) => {
+  t.like(normalizeKey('!', plain), { char: '1', shift: true })
+  t.like(normalizeKey('(', plain), { char: '9', shift: true })
+  t.like(normalizeKey('+', plain), { char: '=', shift: true })
+  t.like(normalizeKey('=', plain), { char: '=', shift: false })
+})
+
+test('a capital reads as the letter with Shift', (t) => {
+  t.like(normalizeKey('Q', plain), { char: 'q', shift: true })
+  t.like(normalizeKey('q', plain), { char: 'q', shift: false })
+  t.like(normalizeKey('q', { ...plain, shift: true }), {
+    char: 'q',
+    shift: true,
+  })
+})
+
+test('a paste is no key', (t) => {
+  t.like(normalizeKey('hello', plain), { char: '', name: undefined })
+})
+
+test('Ctrl, Meta and the event type come through', (t) => {
+  const press = normalizeKey('c', {
+    ...plain,
+    ctrl: true,
+    meta: true,
+    eventType: 'release',
+  })
+  t.deepEqual(press, {
+    char: 'c',
+    name: undefined,
+    shift: false,
+    ctrl: true,
+    meta: true,
+    type: 'release',
+  })
+  t.is(normalizeKey('c', plain).type, undefined)
+})
