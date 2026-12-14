@@ -39,7 +39,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                     |
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                    |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                          |
-| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                           |
+| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs   |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                         |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                          |
@@ -198,6 +198,35 @@ actionFor(keys, normalizeKey(input, key, { keepDelete: true }))
 helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the loop, overdub' }, ...]
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
+
+### Where the apps differ
+
+Some differences are kept on purpose, and `KNOWN_KEY_DIFFERENCES` lists them for each app, with the reason. `unexpectedKeyDifferences` checks an app's keys against that list, so a new clash fails the app's tests:
+
+```ts
+import { unexpectedKeyDifferences } from '@gfargo/tsoundkit/keymap'
+
+test('keys differ from the other apps only where we mean them to', (t) => {
+  t.deepEqual(unexpectedKeyDifferences('tband', BAND_KEYS, APP_KEYS), [])
+})
+```
+
+It returns `{ status, difference }` records: `unexpected` for a difference the list doesn't have, `gone` for a listed one the app's keys no longer show. `keyDifferences(shared, own, otherApps)` gives every difference on its own, in a fixed order, and `describeKeyDifference` says one in a sentence. A difference is one of:
+
+| `kind`     | Fields                        | Meaning                                                             |
+| ---------- | ----------------------------- | ------------------------------------------------------------------- |
+| `missing`  | `action`                      | The app doesn't have a shared action                                |
+| `keys`     | `action`, `keys`              | A shared action on other or extra keys (all of the app's, in order) |
+| `ownKey`   | `own`, `key`, `action`        | An app key on a key `SHARED_KEYS` uses for a shared action          |
+| `otherApp` | `own`, `key`, `app`, `action` | An app key on a key another app gave a shared action                |
+| `clash`    | `first`, `second`, `key`      | Two of the app's actions on one key                                 |
+
+The kept differences, in short:
+
+- tPiano plays and stops on Tab, because Space is its sustain pedal. Plain `/` opens the help, beside `?`.
+- tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Beside the shared keys, Shift+U takes back the last hit, T taps the tempo, O exports and plain `/` opens the help. Tab moves between its screens.
+- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene (help is `?`), and Tab picks the next track.
+- Letters play notes in tPiano and tBand, so tDrums's T, B, O and Shift+U do other things there.
 
 ## Help screens
 
