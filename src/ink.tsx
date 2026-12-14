@@ -6,7 +6,7 @@ import {
   type Key,
   type TextProps,
 } from 'ink'
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { InputMode } from './key-tracker.js'
 import { noColor } from './terminal.js'
 
@@ -560,15 +560,21 @@ export function HelpScreen({
   pageKeys = HELP_PAGE_KEYS,
   isActive = true,
 }: HelpScreenProps) {
-  const layout = layoutHelp(sections, {
-    width,
-    height,
-    gutter,
-    notes:
-      keyRelease === undefined
-        ? notes
-        : [...notes, KEY_RELEASE_TEXT[keyRelease]],
-  })
+  // Laying out every key takes a millisecond or two: do it again only when
+  // what it depends on changes, not on every render of the app.
+  const layout = useMemo(
+    () =>
+      layoutHelp(sections, {
+        width,
+        height,
+        gutter,
+        notes:
+          keyRelease === undefined
+            ? notes
+            : [...notes, KEY_RELEASE_TEXT[keyRelease]],
+      }),
+    [sections, width, height, gutter, notes, keyRelease]
+  )
   const count = layout.pages.length
   const [ownPage, setOwnPage] = useState(0)
   useInput(

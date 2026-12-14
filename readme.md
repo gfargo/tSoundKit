@@ -236,7 +236,7 @@ The kept differences, in short:
 
 ## Help screens
 
-`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves, a group that won't fit goes on under its title with "(cont.)", and a dim line says when there is more: "↓ more below (page 1 of 3)", or "↑ ↓ · 2/3" where the window is too narrow for that. ↑ ↓ and Page Up / Page Down turn the pages. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines under the keys.
+`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves, a group that won't fit goes on under its title with "(cont.)", and a dim line says when there is more: "↓ more below (page 1 of 3)", or "↑ ↓ · 2/3" where the window is too narrow for that. ↑ ↓ and Page Up / Page Down turn the pages. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines under the keys. The layout is worked out again only when `sections`, `notes`, the size, the gutter or `keyRelease` change, so keep `sections` and `notes` the same arrays from one render to the next (made once, or with `useMemo`) rather than new ones each time.
 
 ```tsx
 import { HelpScreen } from '@gfargo/tsoundkit/ink'
