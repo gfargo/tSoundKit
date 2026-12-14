@@ -28,27 +28,27 @@ npm install @gfargo/tsoundkit
 
 Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
-| Import                          | What it does                                                                                                                                        |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music             |
-| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing     |
-| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                     |
-| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                             |
-| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't      |
-| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                   |
-| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                            |
-| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                           |
-| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                 |
-| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                  |
-| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                |
-| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, a file writer that never overwrites, and local-time file stamps                          |
-| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                 |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                             |
-| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                        |
-| `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits |
-| `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                     |
-| `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                             |
-| `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check          |
+| Import                          | What it does                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                      |
+| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing              |
+| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                              |
+| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                                      |
+| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't               |
+| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                            |
+| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                     |
+| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                    |
+| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                          |
+| `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                           |
+| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                         |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps |
+| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                          |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                      |
+| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                 |
+| `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits          |
+| `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                              |
+| `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                      |
+| `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                   |
 
 ## Streaming sound to a player
 
@@ -232,7 +232,7 @@ A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` 
 
 In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
 
-## Saving MIDI files
+## Saving and reading MIDI files
 
 `encodeMidi` writes one or more tracks as a Standard MIDI File: one track gives a type 0 file, more give type 1 with a tempo track. With `end`, a loop keeps its full length even when its last bar is silent, and notes that run past it are cut short. A note that ends where the next one starts stays separate.
 
@@ -251,6 +251,29 @@ const bytes = encodeMidi(
 )
 writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then pattern-a-2.mid, ...
 ```
+
+`decodeMidi` reads a type 0, 1 or 2 file back: what `encodeMidi` writes, and what sequencers and other programs do, with running status and note-offs sent as velocity 0. It gives the tempo and time signature (the first and every change), the name, where the file ends, and the notes as tracks, one for each track chunk and channel it plays on, in the shape `encodeMidi` takes. A note that is never let go of ends with its track.
+
+```ts
+import { decodeMidi, MidiDecodeError } from '@gfargo/tsoundkit/midi'
+
+try {
+  const file = decodeMidi(fs.readFileSync(path))
+  // file.tempo, file.timeSignature, file.ticksPerBeat, file.end
+  for (const track of file.tracks) {
+    console.log(
+      track.name ?? `Channel ${track.channel + 1}`,
+      track.notes.length
+    )
+  }
+} catch (error) {
+  if (error instanceof MidiDecodeError) {
+    showProblem(error.message) // "This isn't a MIDI file"
+  }
+}
+```
+
+It refuses a file it can't read with a `MidiDecodeError` that says why in plain words: not a MIDI file, cut short, timed in SMPTE frames, or broken partway (with the byte it stopped at). Files over 16 MB (`MAX_MIDI_BYTES`) or with more than a million notes (`MAX_MIDI_NOTES`) are refused too; pass `{ maxBytes, maxNotes }` to change that.
 
 `fileStamp()` gives the local date and time for a file name, such as `20261214-093005`: names stamped this way sort by when they were made and hold no colons or spaces. Pass a `Date` to stamp another moment. With `writeNewFile`, two saves in the same second still get their own files:
 
