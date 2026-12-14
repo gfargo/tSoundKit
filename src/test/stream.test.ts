@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn, type SpawnOptions } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import process from 'node:process'
 import test from 'ava'
 import type { StreamPlayer } from '../players.js'
@@ -914,4 +917,44 @@ test('the install hint names what to install on each platform', (t) => {
   t.regex(installHint('tTest', 'darwin'), /brew install sox/v)
   t.regex(installHint('tTest', 'linux'), /pacat/v)
   t.regex(installHint('tTest', 'win32'), /PATH/v)
+})
+
+test('openStream passes finishMs on to the players it starts', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'tsk-finish-'))
+  const stopped = path.join(folder, 'stopped')
+  // A player that keeps running after its input ends, and notes when it's
+  // stopped.
+  const script = [
+    "const fs = require('node:fs')",
+    'process.stdin.resume()',
+    "process.stdin.on('end', () => {})",
+    'setInterval(() => {}, 1000)',
+    `process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(stopped)}, String(Date.now())); process.exit(0) })`,
+  ].join(';')
+  const { stream } = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    limiter: false,
+    players: [
+      {
+        name: 'node',
+        command: process.execPath,
+        args: () => ['-e', script],
+        latency: 0.05,
+      },
+    ],
+    available: () => true,
+    settleMs: 200,
+    finishMs: 150,
+  })
+  t.is(stream?.name, 'node')
+  const closedAt = Date.now()
+  stream?.close()
+  await new Promise((resolve) => {
+    setTimeout(resolve, 1000)
+  })
+  // With the default of 2 seconds it would still be running.
+  t.true(existsSync(stopped))
+  t.true(Number(readFileSync(stopped, 'utf8')) - closedAt < 900)
 })
