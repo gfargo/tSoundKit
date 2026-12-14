@@ -305,6 +305,50 @@ test('recording stops by itself when full', async (t) => {
   t.is(audio.length, 300)
 })
 
+/**
+A recorder whose child keeps the output open after the recorder exits, as
+`sh -c "(arecord …) && true"` does.
+*/
+class HeldOpenRecorder extends FakeRecorder {
+  override kill(signal: NodeJS.Signals = 'SIGTERM') {
+    this.signals.push(signal)
+    if (!this.exited) {
+      this.exited = true
+      setImmediate(() => {
+        this.emit('exit', null, signal)
+      })
+    }
+
+    return true
+  }
+}
+
+test('stop returns when the recorder exits but its output stays open', async (t) => {
+  const fake = new HeldOpenRecorder()
+  const { recording } = await startRecording({
+    appName: 'tSampler',
+    sampleRate: 1000,
+    recorders: [{ name: 'fake', command: 'fake', args: () => [] }],
+    available: () => true,
+    settleMs: 20,
+    spawn: () => asProcess(fake),
+  })
+  fake.send(tone(120))
+  await new Promise((resolve) => {
+    setTimeout(resolve, 10)
+  })
+  const audio = await Promise.race([
+    recording!.stop(),
+    new Promise<undefined>((resolve) => {
+      setTimeout(() => {
+        resolve(undefined)
+      }, 2000)
+    }),
+  ])
+  t.is(audio?.length, 120)
+  t.true(fake.stdout.destroyed)
+})
+
 test('a recorder that quits while recording keeps what it sent', async (t) => {
   const fake = new FakeRecorder()
   const ends: RecordingEnd[] = []
