@@ -814,3 +814,89 @@ export const joinSync = async ({
   await link.start()
   return link
 }
+
+/**
+What linking needs of an app's sound output: its clock, and how long after
+its time a scheduled sound is heard. An `AudioStream` is one.
+*/
+export type HeardClock = {
+  /**
+  Seconds on the output's clock.
+  */
+  now(): number
+  /**
+  Seconds from the time a sound is scheduled for to hearing it.
+  */
+  readonly heardDelay: number
+}
+
+/**
+Seconds to add to a time on the output's clock, the time a sound is
+scheduled for, to get when it is heard on the link's clock. Work it out
+each time: a stream's clock moves to follow its player.
+*/
+export const heardShift = (
+  link: Pick<SyncLink, 'now'>,
+  output: HeardClock
+): number => link.now - output.now() + output.heardDelay
+
+/**
+When a sound scheduled for `time` on the output's clock is heard, on the
+link's clock, where the grid is.
+*/
+export const heardOnLink = (
+  link: Pick<SyncLink, 'now'>,
+  output: HeardClock,
+  time: number
+): number => time + heardShift(link, output)
+
+/**
+The time on the output's clock to schedule a sound for, so that it is heard
+at `time` on the link's clock: on a grid line, say.
+*/
+export const dueForLink = (
+  link: Pick<SyncLink, 'now'>,
+  output: HeardClock,
+  time: number
+): number => time - heardShift(link, output)
+
+/**
+What the link is doing, longest first, for a screen to pick what fits:
+"Sync: leading (tpiano, tband)", "Sync: following tdrums", and shorter.
+`inTime` false says the app can't play at the grid's tempo.
+*/
+export const syncStatusChoices = (
+  link: Pick<SyncLink, 'role' | 'apps'>,
+  { inTime = true }: { inTime?: boolean } = {}
+): string[] => {
+  if (!inTime) {
+    return ['Sync: out of time', 'Sync: off']
+  }
+
+  if (link.role === 'leader') {
+    // The leader comes first in the list.
+    const others = link.apps.slice(1)
+    const leading =
+      others.length === 0
+        ? 'Sync: leading, no other apps yet'
+        : `Sync: leading (${others.join(', ')})`
+    return [leading, 'Sync: leading', 'Sync: lead']
+  }
+
+  const leader = link.apps[0]
+  return leader === undefined
+    ? ['Sync: following', 'Sync: follow']
+    : [`Sync: following ${leader}`, 'Sync: following', 'Sync: follow']
+}
+
+/**
+What the link is doing, in a few words for the screen: the longest wording
+that fits in `room` characters, and never shorter than the shortest.
+*/
+export const syncStatus = (
+  link: Pick<SyncLink, 'role' | 'apps'>,
+  { inTime = true, room = Infinity }: { inTime?: boolean; room?: number } = {}
+): string => {
+  const choices = syncStatusChoices(link, { inTime })
+  return choices.find((text) => text.length <= room) ?? choices.at(-1)!
+}
