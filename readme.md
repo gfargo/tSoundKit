@@ -132,6 +132,18 @@ A single key, a kitty event, a Ctrl or Meta key and a read with an escape sequen
 
 `tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
 
+Until the terminal sends its first release or repeat, the tracker can't tell whether releases will come, so it estimates them, and a key held before then is let go after about half a second. When the app knows the terminal reports releases, because it turned the kitty flags on with `reportEventTypes` and the terminal confirmed them, it can say so and held keys stay down from the first press:
+
+```ts
+// Known before the first key:
+const tracker = new KeyTracker({ onDown, onUp, reportsReleases: true })
+
+// Or once the terminal has confirmed the flags:
+tracker.noteReleaseReporting()
+```
+
+Ink's `mode: 'auto'` doesn't tell the app whether the terminal confirmed the flags, so leave both out unless the app knows it another way. Keys that come with no event type are still estimated.
+
 ## Taking back what was recorded
 
 `UndoHistory` keeps the newest recorded things, like loop notes or drum hits, so a key can take them back one at a time, newest first. Its budget caps how far back that goes (50 by default, 0 to 1000, and 0 turns it off). `undoBudgetProblem` checks the matching `--undo` flag:

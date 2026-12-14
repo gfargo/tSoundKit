@@ -8,6 +8,12 @@
  down, followed by the OS auto-repeat while it is held. For those terminals
  the release is estimated: a key counts as held while auto-repeat keeps
  arriving, and as released once it stops.
+
+ Until the terminal sends its first release or repeat, the tracker can't tell
+ which kind it has, so it estimates. An app that knows the terminal reports
+ releases (it turned the kitty flags on and the terminal confirmed them) can
+ say so with `reportsReleases` or `noteReleaseReporting()`, and held keys stay
+ down from the very first press.
  */
 
 export type KeyEventType = 'press' | 'repeat' | 'release'
@@ -42,6 +48,14 @@ export type KeyTrackerOptions = {
   terminal sending auto-repeat as presses.
   */
   lostReleaseMs?: number
+  /**
+  Whether the terminal is known to report key releases: the app turned on the
+  kitty keyboard protocol with the `reportEventTypes` flag and the terminal
+  confirmed it. Presses are then trusted from the first key, so a held key
+  stays down until its release. Left out, the tracker estimates releases until
+  the terminal sends its first release or repeat.
+  */
+  reportsReleases?: boolean
 }
 
 /**
@@ -110,8 +124,11 @@ export class KeyTracker {
       // Auto-repeat comes every 90 ms on macOS by default, 30 to 40 on Linux.
       repeatGapMs: 140,
       lostReleaseMs: 1000,
+      reportsReleases: false,
       ...options,
     }
+    this.reportsEventTypes = this.options.reportsReleases
+    this.mode = this.options.reportsReleases ? 'native' : 'unknown'
   }
 
   isHeld(key: string): boolean {
@@ -144,20 +161,7 @@ export class KeyTracker {
       return
     }
 
-    if (this.mode !== 'native') {
-      // The protocol switched on after startup detection. A key pressed
-      // before then, with no event type, will never get a real release, so
-      // let it go now; the others get theirs from the terminal.
-      for (const untyped of this.untyped) {
-        if (this.timers.has(untyped)) {
-          this.up(untyped)
-        }
-      }
-
-      this.clearTimers()
-      this.untyped.clear()
-      this.mode = 'native'
-    }
+    this.switchToNative()
 
     const time = this.options.now()
     const gap = time - (this.lastSeen.get(key) ?? -Infinity)
@@ -191,6 +195,18 @@ export class KeyTracker {
   }
 
   /**
+  Record that the terminal reports key releases, e.g. once it has confirmed
+  the kitty keyboard flags the app asked for. From then on presses are
+  trusted, so a held key stays down until its release, even before any key
+  has been let go. A key held so far with no event type is let go now, since
+  its release will never come.
+  */
+  noteReleaseReporting(): void {
+    this.reportsEventTypes = true
+    this.switchToNative()
+  }
+
+  /**
   Release every held key, e.g. on exit or when the user hits panic.
   */
   releaseAll(): void {
@@ -201,6 +217,25 @@ export class KeyTracker {
 
   dispose(): void {
     this.clearTimers()
+  }
+
+  private switchToNative(): void {
+    if (this.mode === 'native') {
+      return
+    }
+
+    // The protocol switched on after startup detection. A key pressed
+    // before then, with no event type, will never get a real release, so
+    // let it go now; the others get theirs from the terminal.
+    for (const untyped of this.untyped) {
+      if (this.timers.has(untyped)) {
+        this.up(untyped)
+      }
+    }
+
+    this.clearTimers()
+    this.untyped.clear()
+    this.mode = 'native'
   }
 
   private handleEstimated(key: string): void {

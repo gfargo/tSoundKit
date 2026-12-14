@@ -1,7 +1,11 @@
 import test from 'ava'
-import { KeyTracker, type TrackerTimers } from '../key-tracker.js'
+import {
+  KeyTracker,
+  type KeyTrackerOptions,
+  type TrackerTimers,
+} from '../key-tracker.js'
 
-const setup = () => {
+const setup = (options: Partial<KeyTrackerOptions> = {}) => {
   let time = 0
   const pending = new Map<number, { at: number; callback: () => void }>()
   let nextId = 1
@@ -25,6 +29,7 @@ const setup = () => {
     },
     now: () => time,
     timers,
+    ...options,
   })
   const advance = (ms: number) => {
     const end = time + ms
@@ -224,4 +229,79 @@ test('releaseAll lets go of every key', (t) => {
   tracker.handle('s', 'press')
   tracker.releaseAll()
   t.deepEqual(events, ['down a', 'down s', 'up a', 'up s'])
+})
+
+test('without word that releases are on, the first held key is let go by the clock', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', 'press')
+  advance(2000)
+  t.is(tracker.mode, 'unknown')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('told that releases are on, the first held key stays down until its release', (t) => {
+  const { tracker, events, advance } = setup({ reportsReleases: true })
+  t.is(tracker.mode, 'native')
+  tracker.handle('a', 'press')
+  advance(2000)
+  t.true(tracker.isHeld('a'))
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('told that releases are on, auto-repeat sent as presses keeps the first key held', (t) => {
+  const { tracker, events, advance } = setup({ reportsReleases: true })
+  tracker.handle('a', 'press')
+  advance(500)
+  for (let index = 0; index < 10; index++) {
+    tracker.handle('a', 'press')
+    advance(30)
+  }
+
+  advance(500)
+  t.true(tracker.isHeld('a'))
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('told that releases are on, keys with no event type are still estimated', (t) => {
+  const { tracker, events, advance } = setup({ reportsReleases: true })
+  tracker.handle('a', undefined)
+  advance(1000)
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('noteReleaseReporting trusts presses from the first key', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.noteReleaseReporting()
+  t.is(tracker.mode, 'native')
+  tracker.handle('a', 'press')
+  tracker.handle('s', 'press')
+  advance(2000)
+  tracker.handle('s', 'release')
+  advance(1000)
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'down s', 'up s', 'up a'])
+})
+
+test('noteReleaseReporting keeps a key pressed before it held until its release', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', 'press')
+  advance(100)
+  tracker.noteReleaseReporting()
+  advance(2000)
+  t.true(tracker.isHeld('a'))
+  tracker.handle('a', 'release')
+  t.deepEqual(events, ['down a', 'up a'])
+})
+
+test('noteReleaseReporting lets go of a key held with no event type', (t) => {
+  const { tracker, events, advance } = setup()
+  tracker.handle('a', undefined)
+  tracker.noteReleaseReporting()
+  t.false(tracker.isHeld('a'))
+  tracker.handle('b', 'press')
+  advance(2000)
+  tracker.handle('b', 'release')
+  t.deepEqual(events, ['down a', 'up a', 'down b', 'up b'])
 })
