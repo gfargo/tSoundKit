@@ -8,6 +8,7 @@ import test from 'ava'
 import {
   DRUM_CHANNEL,
   encodeMidi,
+  fileStamp,
   midiOptionsProblem,
   variableLength,
   writeNewFile,
@@ -288,4 +289,38 @@ test('writes a new file each time', (t) => {
     [1, 2, 3]
   )
   fs.rmSync(directory, { recursive: true })
+})
+
+test('a file stamp is the local date and time, sortable and safe in a name', (t) => {
+  t.is(fileStamp(new Date(2026, 11, 14, 9, 30, 5)), '20261214-093005')
+  t.is(fileStamp(new Date(2027, 0, 1, 23, 59, 59)), '20270101-235959')
+  t.regex(fileStamp(), /^\d{8}-\d{6}$/v)
+  t.true(
+    fileStamp(new Date(2026, 8, 30, 23, 0, 0)) <
+      fileStamp(new Date(2026, 9, 1, 0, 0, 0))
+  )
+})
+
+test('a file stamp follows the time zone, not UTC', (t) => {
+  // 02:00 UTC on 14 December is still the evening of the 13th in New York
+  // and already the afternoon of the 14th in Auckland.
+  const module = pathToFileURL(
+    path.join(import.meta.dirname, '..', 'midi.js')
+  ).href
+  const script = `
+    import { fileStamp } from ${JSON.stringify(module)}
+    process.stdout.write(fileStamp(new Date('2026-12-14T02:00:00Z')))
+  `
+  const stampIn = (zone: string) =>
+    execFileSync(process.execPath, ['--input-type=module', '--eval', script], {
+      encoding: 'utf8',
+      env: { ...process.env, ...Object.fromEntries([['TZ', zone]]) },
+    })
+  t.is(stampIn('America/New_York'), '20261213-210000')
+  t.is(stampIn('Pacific/Auckland'), '20261214-150000')
+  t.is(stampIn('UTC'), '20261214-020000')
+})
+
+test('a file stamp refuses an invalid date', (t) => {
+  t.throws(() => fileStamp(new Date(NaN)), { instanceOf: RangeError })
 })

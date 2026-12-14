@@ -41,7 +41,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                 |
 | `@gfargo/tsoundkit/keymap`      | The keys all three apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, and a check for clashes                  |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                |
-| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, and a file writer that never overwrites                                                  |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, a file writer that never overwrites, and local-time file stamps                          |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                 |
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                             |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                        |
@@ -243,6 +243,14 @@ const bytes = encodeMidi(
   { tempo: 96, name: 'tDrums', end: 16 * 24 }
 )
 writeNewFile(directory, 'pattern-a', '.mid', bytes) // pattern-a.mid, then pattern-a-2.mid, ...
+```
+
+`fileStamp()` gives the local date and time for a file name, such as `20261214-093005`: names stamped this way sort by when they were made and hold no colons or spaces. Pass a `Date` to stamp another moment. With `writeNewFile`, two saves in the same second still get their own files:
+
+```ts
+import { fileStamp, writeNewFile } from '@gfargo/tsoundkit/midi'
+
+writeNewFile(directory, `pattern-a-${fileStamp()}`, '.mid', bytes) // pattern-a-20261214-093005.mid
 ```
 
 ## Settings
