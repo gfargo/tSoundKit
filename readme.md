@@ -253,16 +253,19 @@ Each app keeps a `settings.json` in its config folder: `$XDG_CONFIG_HOME/app` wh
 import {
   loadSettings,
   mergeOptions,
+  rangeCheck,
   settingsPath,
+  SHARED_SETTING_CHECKS,
   SHARED_SETTINGS,
   updateSettings,
 } from '@gfargo/tsoundkit/settings'
 
 const file = settingsPath('tdrums')
-const { values, problems } = loadSettings(file, {
-  ...SHARED_SETTINGS,
-  tempo: 'number',
-})
+const { values, problems } = loadSettings(
+  file,
+  { ...SHARED_SETTINGS, tempo: 'number' },
+  { checks: { ...SHARED_SETTING_CHECKS, tempo: rangeCheck(40, 240) } }
+)
 const options = mergeOptions(
   { output: 'auto', latency: 0, tempo: 100 },
   values,
@@ -273,6 +276,10 @@ updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
 `SHARED_SETTINGS` names the ones every app reads: `output`, `stream`, `player` and `latency` (in seconds).
+
+`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, and `latency` must be from 0 to `MAX_LATENCY` (2) seconds. `rangeCheck(min, max, {wholeNumber})` makes a check for any number. `quantizeReason` and `undoBudgetReason` check a grid and an undo budget the same way.
+
+For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 
 ## Measuring the output latency
 

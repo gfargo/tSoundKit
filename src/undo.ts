@@ -16,16 +16,25 @@ Most things an undo history can keep.
 export const MAX_UNDO_STEPS = 1000
 
 /**
+Why an undo budget can't be used, worded to follow its name, or nothing when
+it is fine. Works as a check for `loadSettings`.
+*/
+export const undoBudgetReason = (value: number): string | undefined =>
+  Number.isSafeInteger(value) && value >= 0 && value <= MAX_UNDO_STEPS
+    ? undefined
+    : `must be a whole number from 0 to ${MAX_UNDO_STEPS}`
+
+/**
 Checks an undo budget flag. Returns why it can't be used, or nothing when it
 is fine.
 */
 export const undoBudgetProblem = (
   value: number,
   flag = 'undo'
-): string | undefined =>
-  Number.isSafeInteger(value) && value >= 0 && value <= MAX_UNDO_STEPS
-    ? undefined
-    : `--${flag} must be a whole number from 0 to ${MAX_UNDO_STEPS}`
+): string | undefined => {
+  const reason = undoBudgetReason(value)
+  return reason === undefined ? undefined : `--${flag} ${reason}`
+}
 
 /**
 Brings a budget into range: a whole number from 0 to MAX_UNDO_STEPS.

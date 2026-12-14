@@ -4,6 +4,7 @@ import {
   DEFAULT_UNDO_STEPS,
   MAX_UNDO_STEPS,
   undoBudgetProblem,
+  undoBudgetReason,
   UndoHistory,
 } from '../undo.js'
 
@@ -92,4 +93,11 @@ test('says when an undo flag is out of range', (t) => {
     undoBudgetProblem(1.5, 'undo-hits'),
     '--undo-hits must be a whole number from 0 to 1000'
   )
+})
+
+test('an undo budget reason worded to follow its name', (t) => {
+  t.is(undoBudgetReason(0), undefined)
+  t.is(undoBudgetReason(1000), undefined)
+  t.is(undoBudgetReason(-1), 'must be a whole number from 0 to 1000')
+  t.is(undoBudgetReason(2.5), 'must be a whole number from 0 to 1000')
 })

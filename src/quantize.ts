@@ -56,16 +56,25 @@ export const parseQuantize = (value: unknown): Quantize | undefined => {
 }
 
 /**
+Why a grid can't be used, worded to follow its name, or nothing when it is
+fine or not set. Works as a check for `loadSettings`.
+*/
+export const quantizeReason = (value: unknown): string | undefined =>
+  value === undefined || parseQuantize(value) !== undefined
+    ? undefined
+    : `must be ${choices}`
+
+/**
 Checks a grid flag. Returns why it can't be used, or nothing when it is fine
 or not set.
 */
 export const quantizeProblem = (
   value: unknown,
   flag = 'quantize'
-): string | undefined =>
-  value === undefined || parseQuantize(value) !== undefined
-    ? undefined
-    : `--${flag} must be ${choices}`
+): string | undefined => {
+  const reason = quantizeReason(value)
+  return reason === undefined ? undefined : `--${flag} ${reason}`
+}
 
 /**
 Checks a grid read from a settings file, worded like the settings module's
@@ -76,7 +85,7 @@ export const quantizeSettingProblem = (
   file: string,
   name = 'quantize'
 ): string | undefined =>
-  value === undefined || parseQuantize(value) !== undefined
+  quantizeReason(value) === undefined
     ? undefined
     : `"${name}" in ${file} should be ${choices}, so it was skipped`
 

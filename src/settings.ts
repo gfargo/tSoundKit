@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { writeFileAtomic } from './autosave.js'
+import { splitCommand } from './players.js'
 
 /**
 A settings file per app, so options like the player and the output latency
@@ -95,6 +96,99 @@ export type SettingValues<S extends SettingsSchema> = {
   [K in keyof S]?: ValueOf<S[K]>
 }
 
+/**
+Why a setting's value can't be used, worded to follow its name, such as
+`must be a number from 0 to 2`; undefined when it is fine. It only sees
+values of the right kind.
+*/
+export type SettingCheck<T> = (value: T) => string | undefined
+
+/**
+A check for each setting that needs more than the right kind of value.
+*/
+export type SettingChecks<S extends SettingsSchema> = {
+  [K in keyof S]?: SettingCheck<ValueOf<S[K]>>
+}
+
+export type LoadSettingsOptions<S extends SettingsSchema> = {
+  /**
+  Checks to run on the values of the right kind. A value a check turns down
+  is named in `problems` and left out, like one of the wrong kind.
+  */
+  checks?: SettingChecks<S>
+}
+
+/**
+Most output latency, in seconds, that every app takes from a flag or the
+settings file.
+*/
+export const MAX_LATENCY = 2
+
+/**
+Why an output latency can't be used, worded to follow its name, or
+undefined when it is fine or not set.
+*/
+export const latencyReason = (value: number | undefined): string | undefined =>
+  value === undefined ||
+  (Number.isFinite(value) && value >= 0 && value <= MAX_LATENCY)
+    ? undefined
+    : `must be a number of seconds from 0 to ${MAX_LATENCY}`
+
+/**
+Checks a latency flag. Returns why it can't be used, such as `--latency
+must be a number of seconds from 0 to 2`, or nothing when it is fine or not
+set.
+*/
+export const latencyProblem = (
+  value: number | undefined,
+  flag = 'latency'
+): string | undefined => {
+  const reason = latencyReason(value)
+  return reason === undefined ? undefined : `--${flag} ${reason}`
+}
+
+/**
+A check for a number setting that must be from `min` to `max`, and a whole
+number when `wholeNumber` is set.
+*/
+export const rangeCheck =
+  (
+    min: number,
+    max: number,
+    { wholeNumber = false }: { wholeNumber?: boolean } = {}
+  ): SettingCheck<number> =>
+  (value) =>
+    Number.isFinite(value) &&
+    value >= min &&
+    value <= max &&
+    (!wholeNumber || Number.isSafeInteger(value))
+      ? undefined
+      : `must be ${wholeNumber ? 'a whole number' : 'a number'} from ${min} to ${max}`
+
+const commandCheck: SettingCheck<string> = (value) => {
+  if (value.trim() === '') {
+    return 'is empty'
+  }
+
+  try {
+    splitCommand(value)
+    return undefined
+  } catch (error) {
+    return (error as Error).message
+  }
+}
+
+/**
+Checks for the settings every app shares: `stream` and `player` must be
+commands that can be split into words, and `latency` must be from 0 to
+MAX_LATENCY seconds.
+*/
+export const SHARED_SETTING_CHECKS = {
+  stream: commandCheck,
+  player: commandCheck,
+  latency: latencyReason,
+} as const satisfies SettingChecks<typeof SHARED_SETTINGS>
+
 export type LoadedSettings<S extends SettingsSchema> = {
   values: SettingValues<S>
   /**
@@ -112,12 +206,14 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /**
 Read the settings an app knows from its settings file. A missing file reads
-as empty with no problems; a broken file or a value of the wrong kind is
-named in `problems` and left out, so the app starts with its defaults.
+as empty with no problems; a broken file, a value of the wrong kind or one
+that `checks` turns down is named in `problems` and left out, so the app
+starts with its defaults.
 */
 export const loadSettings = <S extends SettingsSchema>(
   file: string,
-  schema: S
+  schema: S,
+  { checks = {} }: LoadSettingsOptions<S> = {}
 ): LoadedSettings<S> => {
   let text: string
   try {
@@ -163,14 +259,23 @@ export const loadSettings = <S extends SettingsSchema>(
     }
 
     if (
-      typeof value === type &&
-      (type !== 'number' || Number.isFinite(value))
+      typeof value !== type ||
+      (type === 'number' && !Number.isFinite(value))
     ) {
-      values[name] = value
-    } else {
       problems.push(
         `"${name}" in ${file} should be a ${type}, so it was skipped`
       )
+      continue
+    }
+
+    const check = Object.hasOwn(checks, name)
+      ? (checks as Record<string, SettingCheck<unknown>>)[name]
+      : undefined
+    const reason = check?.(value)
+    if (reason === undefined) {
+      values[name] = value
+    } else {
+      problems.push(`"${name}" in ${file} ${reason}, so it was skipped`)
     }
   }
 
