@@ -359,7 +359,26 @@ export class AudioStream {
   Seconds between asking for a sound now and hearing it.
   */
   get latency(): number {
-    return this.lead + this.renderDelay / this.sampleRate + this.sinkLatency
+    return this.lead + this.heardDelay
+  }
+
+  /**
+  Seconds from the time a sound is scheduled for to hearing it, for a sound
+  scheduled at least one lead ahead: the renderer's delay, the limiter and
+  the player's own delay. Less than `latency` by the lead, which only a
+  sound asked for now waits.
+  */
+  get heardDelay(): number {
+    return this.renderDelay / this.sampleRate + this.sinkLatency
+  }
+
+  /**
+  When a sound asked for at `time` seconds on the stream's clock is heard,
+  on the same clock. Anything sooner than one lead from now plays one lead
+  from now, as `frameAt` places it.
+  */
+  heardAt(time: number): number {
+    return Math.max(time, this.now() + this.lead) + this.heardDelay
   }
 
   /**

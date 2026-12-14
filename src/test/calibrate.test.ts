@@ -3,6 +3,7 @@ import {
   calibrationClicks,
   MAX_CALIBRATION_LATENCY,
   measureLatency,
+  playerDelay,
 } from '../calibrate.js'
 
 const { all, counted } = calibrationClicks(10, {
@@ -60,4 +61,13 @@ test('early taps read as no latency, and the result has a ceiling', (t) => {
     slow.map((click) => click + 0.49)
   )
   t.true(late.ok && late.latency <= MAX_CALIBRATION_LATENCY)
+})
+
+test('the player delay leaves out the time spent inside the app', (t) => {
+  const taps = counted.map((click) => click + 0.08)
+  const measured = measureLatency(counted, taps)
+  t.like(playerDelay(measured, 0.0015), { ok: true, latency: 0.079, taps: 16 })
+  t.like(playerDelay(measured, 0.2), { ok: true, latency: 0 })
+  const failed = measureLatency(counted, [])
+  t.is(playerDelay(failed, 0.01), failed)
 })
