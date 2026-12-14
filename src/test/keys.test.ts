@@ -1,6 +1,11 @@
 import test from 'ava'
 import type { Key } from 'ink'
-import { KITTY_KEYBOARD, normalizeKey, splitKeys } from '../keys.js'
+import {
+  KITTY_KEYBOARD,
+  normalizeKey,
+  splitKeys,
+  type KeyPress,
+} from '../keys.js'
 
 const plain: Key = {
   upArrow: false,
@@ -114,4 +119,34 @@ test('the kitty options turn on key releases where the terminal can', (t) => {
       'reportAllKeysAsEscapeCodes',
     ],
   })
+})
+
+test('Delete reads as Backspace unless the app keeps it', (t) => {
+  const backspace = { ...plain, backspace: true }
+  const forwardDelete = { ...plain, delete: true }
+  // What every app has seen so far, typed as before.
+  const folded: KeyPress = normalizeKey('', forwardDelete)
+  t.is(folded.name, 'backspace')
+  t.is(normalizeKey('', backspace).name, 'backspace')
+  t.is(normalizeKey('', forwardDelete, {}).name, 'backspace')
+  t.is(normalizeKey('', forwardDelete, { keepDelete: false }).name, 'backspace')
+  // Kept apart on request, with its modifiers.
+  t.is(normalizeKey('', forwardDelete, { keepDelete: true }).name, 'delete')
+  t.is(normalizeKey('', backspace, { keepDelete: true }).name, 'backspace')
+  const shifted = normalizeKey(
+    '',
+    { ...forwardDelete, shift: true, eventType: 'press' },
+    { keepDelete: true }
+  )
+  t.like(shifted, { name: 'delete', char: '', shift: true, type: 'press' })
+})
+
+test('a DEL byte in a run of keys is still Backspace with keepDelete', (t) => {
+  const presses = splitKeys('a\u{7F}', plain).map(([each, eachKey]) =>
+    normalizeKey(each, eachKey, { keepDelete: true })
+  )
+  t.deepEqual(
+    presses.map((press) => press.name ?? press.char),
+    ['a', 'backspace']
+  )
 })

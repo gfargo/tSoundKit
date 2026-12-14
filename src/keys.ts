@@ -14,15 +14,16 @@ export type KeyName =
 
 /**
 One key event, the same whether the terminal speaks the kitty keyboard
-protocol or not.
+protocol or not. `normalizeKey` with `keepDelete` gives a
+`KeyPress<KeyName | 'delete'>`, where the Delete key keeps its own name.
 */
-export type KeyPress = {
+export type KeyPress<Name extends string = KeyName> = {
   /**
   The unshifted character on the key, lowercased: `z` for both `z` and `Z`,
   `1` for `!`. Empty for named keys.
   */
   char: string
-  name: KeyName | undefined
+  name: Name | undefined
   shift: boolean
   ctrl: boolean
   meta: boolean
@@ -57,11 +58,35 @@ const UNSHIFTED: Record<string, string> = {
   '~': '`',
 }
 
+export type NormalizeKeyOptions = {
+  /**
+  Name the Delete key `delete` instead of reading it as Backspace, for an
+  app that gives Delete its own action. Default false: both are
+  `backspace`, as they always have been.
+  */
+  keepDelete?: boolean
+}
+
 /**
-Turn Ink's `useInput` arguments into a `KeyPress`.
+Turn Ink's `useInput` arguments into a `KeyPress`. Backspace and Delete are
+both `backspace`, unless `keepDelete` is set.
 */
-export const normalizeKey = (input: string, key: Key): KeyPress => {
-  let name: KeyName | undefined
+export function normalizeKey(
+  input: string,
+  key: Key,
+  options?: NormalizeKeyOptions & { keepDelete?: false }
+): KeyPress
+export function normalizeKey(
+  input: string,
+  key: Key,
+  options: NormalizeKeyOptions
+): KeyPress<KeyName | 'delete'>
+export function normalizeKey(
+  input: string,
+  key: Key,
+  options: NormalizeKeyOptions = {}
+): KeyPress<KeyName | 'delete'> {
+  let name: KeyName | 'delete' | undefined
   if (key.upArrow) {
     name = 'up'
   } else if (key.downArrow) {
@@ -76,8 +101,12 @@ export const normalizeKey = (input: string, key: Key): KeyPress => {
     name = 'escape'
   } else if (key.tab) {
     name = 'tab'
-  } else if (key.backspace || key.delete) {
+  } else if (key.backspace) {
     name = 'backspace'
+  } else if (key.delete) {
+    // Ink reads Backspace (DEL, 0x7F) as backspace and the Delete key
+    // (ESC [3~) as delete.
+    name = options.keepDelete ? 'delete' : 'backspace'
   } else if (input === ' ') {
     name = 'space'
   }

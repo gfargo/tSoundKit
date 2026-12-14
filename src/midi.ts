@@ -321,6 +321,25 @@ export const encodeMidi = (
 }
 
 /**
+A date and time for a file name, in local time: `20261214-093005` for
+9:30:05 in the morning on 14 December 2026. Names stamped this way sort by
+when they were made, and have no colons or spaces for any file system to
+trip on. Pair it with `writeNewFile` so two saves in the same second still
+get their own files. Throws a RangeError for an invalid date.
+*/
+export const fileStamp = (now: Date = new Date()): string => {
+  if (Number.isNaN(now.getTime())) {
+    throw new RangeError('fileStamp needs a valid date.')
+  }
+
+  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+  return (
+    `${pad(now.getFullYear(), 4)}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+    `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  )
+}
+
+/**
 Write a file that doesn't exist yet: `name.ext`, or `name-2.ext`,
 `name-3.ext` and so on when it does. Returns the path it wrote.
 */
