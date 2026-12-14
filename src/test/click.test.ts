@@ -109,3 +109,8 @@ test('count-in length', (t) => {
   t.is(countInLength(2, 90, 3), 4)
   t.is(countInLength(0, 100), 0)
 })
+
+test('a block starting just before beat 0 gives beat 0, not -0', (t) => {
+  const [first] = beatsBetween(-0.2, 1)
+  t.true(Object.is(first?.beat, 0))
+})

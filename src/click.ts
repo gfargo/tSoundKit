@@ -85,8 +85,9 @@ export const beatsBetween = (
 ): ClickBeat[] => {
   const bar = Math.max(1, Math.round(beatsPerBar))
   const beats: ClickBeat[] = []
+  // Adding 0 turns the -0 that Math.ceil gives just below 0 into 0.
   for (
-    let beat = Math.ceil(from / ticksPerBeat);
+    let beat = Math.ceil(from / ticksPerBeat) + 0;
     beat * ticksPerBeat < to;
     beat++
   ) {
