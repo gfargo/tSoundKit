@@ -54,6 +54,33 @@ test('a failed write keeps the old file and cleans up', (t) => {
   t.deepEqual(fs.readdirSync(directory).toSorted(), ['a.json', 'b.json'])
 })
 
+test('writing through a symbolic link keeps the link and updates its target', (t) => {
+  const directory = folder()
+  const dotfiles = path.join(directory, 'dotfiles')
+  fs.mkdirSync(dotfiles)
+  const target = path.join(dotfiles, 'settings.json')
+  fs.writeFileSync(target, 'old')
+  const link = path.join(directory, 'config', 'settings.json')
+  fs.mkdirSync(path.dirname(link))
+  fs.symlinkSync(path.join('..', 'dotfiles', 'settings.json'), link)
+  writeFileAtomic(link, 'new')
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.readFileSync(target, 'utf8'), 'new')
+  t.is(fs.readFileSync(link, 'utf8'), 'new')
+  t.deepEqual(fs.readdirSync(dotfiles), ['settings.json'])
+  t.deepEqual(fs.readdirSync(path.dirname(link)), ['settings.json'])
+})
+
+test('a link to a file that is not there yet makes that file', (t) => {
+  const directory = folder()
+  const target = path.join(directory, 'dotfiles', 'settings.json')
+  const link = path.join(directory, 'settings.json')
+  fs.symlinkSync(target, link)
+  writeFileAtomic(link, 'first')
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.readFileSync(target, 'utf8'), 'first')
+})
+
 test('saves once a moment after the first change', (t) => {
   const file = path.join(folder(), 'bank.json')
   const { timers, pending, delays, fire } = fakeTimers()
