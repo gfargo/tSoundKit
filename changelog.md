@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/gfargo/tSoundKit/compare/v0.10.0...v0.11.0) (2026-12-14)
+
+
+### 🌟 New Features
+
+* play slice sets as instruments ([ea4e8ee](https://github.com/gfargo/tSoundKit/commit/ea4e8eef6e87b5e0ba1c93df11f03ad20ac3ca35))
+
 ## [0.10.0](https://github.com/gfargo/tSoundKit/compare/v0.9.0...v0.10.0) (2026-12-14)
 
 
