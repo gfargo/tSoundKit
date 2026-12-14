@@ -10,16 +10,51 @@ on quit, so a crash or a closed terminal loses a second of work at most.
 */
 
 /**
+Where a write to a path lands: the file at the end of any symbolic links,
+so a settings file kept in a dotfiles folder and linked into place stays a
+link and its target gets the new content. A link to a file that doesn't
+exist yet lands on that file. A path that doesn't exist is used as it is.
+*/
+const writeTarget = (file: string): string => {
+  let current = file
+  // Links that point at each other are refused by realpath as a loop; this
+  // only stops a chain of missing targets from going on for ever.
+  for (let hops = 0; hops < 40; hops++) {
+    try {
+      return fs.realpathSync(current)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
+      }
+    }
+
+    let link: string
+    try {
+      link = fs.readlinkSync(current)
+    } catch {
+      // Not a link, or not there at all: write the path itself.
+      return current
+    }
+
+    current = path.resolve(path.dirname(current), link)
+  }
+
+  return current
+}
+
+/**
 Write a file in one step: to a temporary file in the same folder, flushed
 to disk, then renamed over the old one, so a crash leaves the old file or
-the new one and never half of either. Makes the folder if needed.
+the new one and never half of either. Makes the folder if needed. A
+symbolic link is kept, and the file it points to is the one replaced.
 */
 export const writeFileAtomic = (
   file: string,
   data: string | Uint8Array
 ): void => {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
+  const target = writeTarget(file)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const temporary = `${target}.${process.pid}.tmp`
   try {
     const handle = fs.openSync(temporary, 'w')
     try {
@@ -29,7 +64,7 @@ export const writeFileAtomic = (
       fs.closeSync(handle)
     }
 
-    fs.renameSync(temporary, file)
+    fs.renameSync(temporary, target)
   } catch (error) {
     fs.rmSync(temporary, { force: true })
     throw error
