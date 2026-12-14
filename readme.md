@@ -14,6 +14,7 @@ Making sound in a terminal app means streaming raw audio to whatever player the 
 - **Sound that keeps playing:** a stream that stays in step with the player, and moves to another player without a gap if one quits or stalls
 - **Held keys that work:** key down and key up from the kitty keyboard protocol where the terminal has it, and careful estimates where it doesn't, with no double strikes from auto-repeat
 - **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
+- **Your own samples:** record from the microphone through whatever recorder the machine has, trim the silence, and cut a take into slices by hand, evenly or at each hit, saved where every app can load them
 - **Sound design helpers:** filters, seeded noise, normalize, oversampled drive, bit crush, fades and silence trimming
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
 - **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
@@ -49,6 +50,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                              |
 | `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                      |
 | `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                   |
+| `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                 |
+| `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                       |
 
 ## Streaming sound to a player
 
@@ -549,6 +552,66 @@ const { seconds } = readWavInfo(head, fileSize)
 ```
 
 `loadOneShot` reads the header first, so a long file, or one in an encoding it can't play (like ADPCM), is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
+
+## Recording and cutting up your own sounds
+
+`startRecording` records from the microphone, or whatever input the system has picked, through the first recorder that runs: parecord, arecord, SoX's `rec` or FFmpeg on Linux, SoX or FFmpeg on macOS, and SoX on Windows. Each writes raw audio to its output, so nothing is saved until the app says so:
+
+```ts
+import { recorderInstallHint, startRecording } from '@gfargo/tsoundkit/record'
+
+const { recording, problems } = await startRecording({
+  appName: 'tSampler',
+  sampleRate: 44_100,
+  maxSeconds: 120,
+  onLevel(peak, seconds) {
+    drawMeter(peak, seconds)
+  },
+  onEnd(end) {
+    // 'full' at maxSeconds, or 'failed' with the recorder's reason.
+  },
+})
+if (recording === undefined) {
+  console.error(problems.join('\n') || recorderInstallHint('tSampler'))
+}
+
+const take = await recording.stop() // mono Float32Array at 44.1 kHz
+```
+
+A recorder must keep running for `RECORD_SETTLE_MS` (400 ms) to count as started, since one with no input device quits at once; the audio it sent in that time is kept. `stop()` asks the recorder to write out what it still holds before it ends. For a recorder asked for by name (an `--input` option), `unavailableRecorder` says why it can't be used, and `parseRecorder` takes a custom command with `{rate}` and `{channels}`, such as `"arecord -D hw:1 -t raw -f S16_LE -r {rate} -c {channels}"`. `Pcm16Reader`, `peakLevel` and `decibels` are there to use alone too.
+
+`@gfargo/tsoundkit/slices` turns a take into slices. Ranges and markers are in frames:
+
+```ts
+import {
+  detectOnsets,
+  evenMarkers,
+  loadSliceSet,
+  saveSliceSet,
+  slicesOf,
+  trimRange,
+} from '@gfargo/tsoundkit/slices'
+
+const trim = trimRange(take, { sampleRate: 44_100 }) // the silence at each end cut off
+const markers = detectOnsets(take, { sampleRate: 44_100, range: trim }) // where each hit starts
+// or evenMarkers(trim, 8, take) for eight equal slices
+slicesOf(trim, markers) // [{start, end}, ...]
+
+const { folder } = saveSliceSet('drum-loop', {
+  data: take,
+  sampleRate: 44_100,
+  trim,
+  markers,
+})
+
+// In any app, at its own rate:
+const { slices, problems } = loadSliceSet(folder, 48_000)
+pads.forEach((pad, index) => pad.load(slices[index]?.sound))
+```
+
+`detectOnsets` finds the frames where the level jumps, a millisecond before each and on a zero crossing, so each slice keeps its attack and starts without a click. `sensitivity` runs from 0 (only clear hits) to 1 (every small bump), and `minGap` keeps onsets apart. `addMarker`, `removeNearestMarker`, `nearestZeroCrossing`, `cutSlice` and `waveformPeaks` are the pieces an editor needs, and `loadTake` reads a long WAV file to cut up.
+
+A saved set is a folder with the whole take as `take.wav`, so it can be cut again, each slice as `01.wav`, `02.wav` and so on, and `slices.json` listing them. Sets live in one folder all the apps share, `slicesDirectory()`: `$TSOUNDKIT_SLICES_DIR` where that is set to an absolute path, else `slices` in tSoundKit's config folder (`~/.config/tsoundkit/slices` on Linux). `listSliceSets()` lists them newest first. A second set of the same name goes in `name-2` unless `replace` is set, every file is written in one step, and `loadSliceSet` skips a missing or broken slice and names it in `problems`.
 
 ## Starting without a terminal
 
