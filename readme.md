@@ -130,6 +130,8 @@ useInput((input, key) => {
 
 A single key, a kitty event, a Ctrl or Meta key and a read with an escape sequence in it come back as they are.
 
+`normalizeKey` reads the Delete key as Backspace, as it always has. Pass `{ keepDelete: true }` to give Delete its own name, `delete`, for an app that gives it its own action. Backspace stays `backspace` either way.
+
 `tracker.mode` says which way it's working: `native` with real releases, `estimated` without them. In estimated mode the tracker learns how long the operating system waits before auto-repeat starts, so a held key sounds once and a quick tap stays short. Call `releaseAll()` on exit or panic.
 
 Until the terminal sends its first release or repeat, the tracker can't tell whether releases will come, so it estimates them, and a key held before then is let go after about half a second. When the app knows the terminal reports releases, because it turned the kitty flags on with `reportEventTypes` and the terminal confirmed them, it can say so and held keys stay down from the first press:
@@ -176,6 +178,7 @@ import {
   keyClashes,
   keyMap,
 } from '@gfargo/tsoundkit/keymap'
+import { normalizeKey } from '@gfargo/tsoundkit/keys'
 
 // tPiano's Space is the sustain pedal, so its loop plays and stops on Tab.
 const keys = keyMap({ playStop: { keys: [{ name: 'tab' }] }, clear: undefined })
@@ -187,6 +190,10 @@ useInput((input, key) => {
     }
   }
 })
+
+// Or with a press the app has already made. keepDelete lets Delete take
+// back a layer; without it, Delete reads as Backspace.
+actionFor(keys, normalizeKey(input, key, { keepDelete: true }))
 
 helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the loop, overdub' }, ...]
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
