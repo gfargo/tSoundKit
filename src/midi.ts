@@ -560,6 +560,13 @@ type FileState = {
 type Held = { tick: number; velocity: number }
 
 /**
+The notes held on one channel and key, oldest first. Note offs take from
+the front by moving head along rather than shifting the list, which would
+make a file with thousands of notes stacked on one key slow to read.
+*/
+type HeldQueue = { list: Held[]; head: number }
+
+/**
 One track chunk as it's read: its name, a track for each channel it plays
 on, and the notes still held on each channel and key, oldest first.
 */
@@ -567,7 +574,7 @@ class ChunkState {
   name: string | undefined
   tick = 0
   readonly tracks = new Map<number, DecodedMidiTrack>()
-  readonly held = new Map<number, Held[]>()
+  readonly held = new Map<number, HeldQueue>()
 
   constructor(
     readonly index: number,
@@ -611,28 +618,38 @@ class ChunkState {
 
     const key = channel * 128 + note
     const started = { tick: this.tick, velocity }
-    const list = this.held.get(key)
-    if (list === undefined) {
-      this.held.set(key, [started])
+    const queue = this.held.get(key)
+    if (queue === undefined) {
+      this.held.set(key, { list: [started], head: 0 })
     } else {
-      list.push(started)
+      queue.list.push(started)
     }
   }
 
   noteOff(channel: number, note: number): void {
-    const started = this.held.get(channel * 128 + note)?.shift()
-    if (started !== undefined) {
-      this.addNote(channel, note, started)
+    const queue = this.held.get(channel * 128 + note)
+    if (queue === undefined || queue.head >= queue.list.length) {
+      return
     }
+
+    const started = queue.list[queue.head++]!
+    // Drop the notes already let go of once they're half the list, so it
+    // doesn't keep growing while the key is played.
+    if (queue.head * 2 >= queue.list.length) {
+      queue.list.splice(0, queue.head)
+      queue.head = 0
+    }
+
+    this.addNote(channel, note, started)
   }
 
   /**
   Notes never let go of end with the chunk.
   */
   finish(): void {
-    for (const [key, list] of this.held) {
-      for (const started of list) {
-        this.addNote(Math.floor(key / 128), key % 128, started)
+    for (const [key, { list, head }] of this.held) {
+      for (let index = head; index < list.length; index++) {
+        this.addNote(Math.floor(key / 128), key % 128, list[index]!)
       }
     }
 
