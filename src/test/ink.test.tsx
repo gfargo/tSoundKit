@@ -309,6 +309,48 @@ test('helpPageStep and helpPageText', (t) => {
   t.is(helpPageText(2, 3, keys), 'PgUp more above (page 3 of 3)')
 })
 
+test('a narrow page line keeps the page and total', (t) => {
+  const keys = ['PgUp', 'PgDn'] as const
+  t.is(helpPageText(1, 3, keys, 42), 'PgUp PgDn · 2/3')
+  t.is(
+    helpPageText(1, 3, keys, 44),
+    'PgUp PgDn more above and below (page 2 of 3)'
+  )
+  t.is(helpPageText(0, 3, keys, 42), 'PgDn more below (page 1 of 3)')
+  t.is(helpPageText(2, 3, keys, 20), 'PgUp · 3/3')
+  t.is(helpPageText(1, 3, undefined, 30), '↑ ↓ · 2/3')
+  t.is(helpPageText(0, 1, keys, 10), '')
+})
+
+test('the page line shows the total at 42 columns and in full at 100', (t) => {
+  const lines = (columns: number, rows: number, page: number) => {
+    const app = render(
+      <HelpScreen
+        sections={SECTIONS}
+        width={columns}
+        height={rows}
+        page={page}
+        pageKeys={['PgUp', 'PgDn']}
+      />
+    )
+    const text = plain(app.lastFrame() ?? '')
+    app.unmount()
+    return text.split('\n')
+  }
+
+  const narrow = layoutHelp(SECTIONS, { width: 42, height: 12 }).pages.length
+  t.true(narrow > 2)
+  t.true(lines(42, 12, 1).includes(`PgUp PgDn · 2/${narrow}`))
+  t.true(lines(42, 12, 0).includes(`PgDn more below (page 1 of ${narrow})`))
+  const wide = layoutHelp(SECTIONS, { width: 100, height: 6 }).pages.length
+  t.true(wide > 2)
+  t.true(
+    lines(100, 6, 1).includes(
+      `PgUp PgDn more above and below (page 2 of ${wide})`
+    )
+  )
+})
+
 test('the page line names the keys an app turns the pages on', (t) => {
   const frame = (page: number, pageKeys?: readonly [string, string]) => {
     const app = render(
