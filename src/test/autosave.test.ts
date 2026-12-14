@@ -54,7 +54,34 @@ test('a failed write keeps the old file and cleans up', (t) => {
   t.deepEqual(fs.readdirSync(directory).toSorted(), ['a.json', 'b.json'])
 })
 
-test('saves once a moment after the first change', (t) => {
+test('writing through a symbolic link keeps the link and updates its target', (t) => {
+  const directory = folder()
+  const dotfiles = path.join(directory, 'dotfiles')
+  fs.mkdirSync(dotfiles)
+  const target = path.join(dotfiles, 'settings.json')
+  fs.writeFileSync(target, 'old')
+  const link = path.join(directory, 'config', 'settings.json')
+  fs.mkdirSync(path.dirname(link))
+  fs.symlinkSync(path.join('..', 'dotfiles', 'settings.json'), link)
+  writeFileAtomic(link, 'new')
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.readFileSync(target, 'utf8'), 'new')
+  t.is(fs.readFileSync(link, 'utf8'), 'new')
+  t.deepEqual(fs.readdirSync(dotfiles), ['settings.json'])
+  t.deepEqual(fs.readdirSync(path.dirname(link)), ['settings.json'])
+})
+
+test('a link to a file that is not there yet makes that file', (t) => {
+  const directory = folder()
+  const target = path.join(directory, 'dotfiles', 'settings.json')
+  const link = path.join(directory, 'settings.json')
+  fs.symlinkSync(target, link)
+  writeFileAtomic(link, 'first')
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.readFileSync(target, 'utf8'), 'first')
+})
+
+test('saves once a moment after the first change', async (t) => {
   const file = path.join(folder(), 'bank.json')
   const { timers, pending, delays, fire } = fakeTimers()
   let text = 'a'
@@ -76,6 +103,9 @@ test('saves once a moment after the first change', (t) => {
   t.true(saver.pending)
   fire()
   t.false(saver.pending)
+  // Written in the background, not while the timer holds the main thread.
+  t.false(fs.existsSync(file))
+  await saver.settled()
   t.is(fs.readFileSync(file, 'utf8'), 'b')
   t.deepEqual(saved, [[file, 1]])
   t.is(saver.saves, 1)
@@ -115,7 +145,7 @@ test('compares bytes, not the array the app reuses', (t) => {
   t.deepEqual([...fs.readFileSync(file)], [9, 2, 3])
 })
 
-test('reports a failure from the timer instead of throwing, then recovers', (t) => {
+test('reports a failure from the timer instead of throwing, then recovers', async (t) => {
   const directory = folder()
   const blocked = path.join(directory, 'blocked')
   fs.writeFileSync(blocked, '')
@@ -132,11 +162,13 @@ test('reports a failure from the timer instead of throwing, then recovers', (t) 
   })
   saver.change()
   t.notThrows(fire)
+  await saver.settled()
   t.deepEqual(errors, [file])
   t.truthy(saver.problem)
   file = path.join(directory, 'song.json')
   saver.change()
   fire()
+  await saver.settled()
   t.is(saver.problem, undefined)
   t.is(fs.readFileSync(file, 'utf8'), 'notes')
 })
@@ -192,10 +224,11 @@ test('the real timer saves and does not hold the process open', async (t) => {
   await new Promise((resolve) => {
     setTimeout(resolve, 50)
   })
+  await saver.settled()
   t.is(fs.readFileSync(file, 'utf8'), 'kept')
 })
 
-test('markSaved makes a file just opened the baseline', (t) => {
+test('markSaved makes a file just opened the baseline', async (t) => {
   const directory = folder()
   const { timers, pending, fire } = fakeTimers()
   let name = 'a'
@@ -213,12 +246,14 @@ test('markSaved makes a file just opened the baseline', (t) => {
   t.is(saver.flush(), undefined)
   saver.change()
   fire()
+  await saver.settled()
   t.false(fs.existsSync(path.join(directory, 'b.json')))
   // A change to it saves as usual.
   text = 'song b, edited'
   saver.change()
   t.is(pending.size, 1)
   fire()
+  await saver.settled()
   t.is(fs.readFileSync(path.join(directory, 'b.json'), 'utf8'), text)
   t.is(saver.saves, 2)
 })
@@ -266,4 +301,95 @@ test('markSaved copies bytes, and undefined means nothing is saved', (t) => {
   saver.markSaved(undefined)
   t.is(saver.flush(), undefined)
   t.is(saver.saves, 2)
+})
+
+test.serial(
+  'saves from the timer never overlap and the newest work is written last',
+  async (t) => {
+    const directory = folder()
+    const file = path.join(directory, 'a.json')
+    const { timers, fire } = fakeTimers()
+    let text = 'one'
+    const saved: number[] = []
+    const saver = new Autosaver({
+      file,
+      content: () => text,
+      timers,
+      onSave(_where, count) {
+        saved.push(count)
+      },
+    })
+    // Count the files open for writing at once, and make each write slow.
+    const { open } = fs.promises
+    let writing = 0
+    let most = 0
+    fs.promises.open = async (...parameters: Parameters<typeof open>) => {
+      writing++
+      most = Math.max(most, writing)
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20)
+      })
+      const handle = await open(...parameters)
+      const close = handle.close.bind(handle)
+      handle.close = async () => {
+        writing--
+        return close()
+      }
+
+      return handle
+    }
+
+    try {
+      saver.change()
+      fire()
+      text = 'two'
+      saver.change()
+      fire()
+      text = 'three'
+      saver.change()
+      fire()
+      await saver.settled()
+    } finally {
+      fs.promises.open = open
+    }
+
+    t.is(most, 1)
+    t.is(fs.readFileSync(file, 'utf8'), 'three')
+    t.deepEqual(saved, [1, 2])
+    t.deepEqual(fs.readdirSync(directory), ['a.json'])
+  }
+)
+
+test('close saves at once over a save still being written', async (t) => {
+  const directory = folder()
+  const file = path.join(directory, 'a.json')
+  const { timers, fire } = fakeTimers()
+  let text = 'older'
+  const saver = new Autosaver({ file, content: () => text, timers })
+  saver.change()
+  fire()
+  text = 'newest'
+  t.is(saver.close(), file)
+  t.is(fs.readFileSync(file, 'utf8'), 'newest')
+  await saver.settled()
+  t.is(fs.readFileSync(file, 'utf8'), 'newest')
+  t.deepEqual(fs.readdirSync(directory), ['a.json'])
+  t.is(saver.saves, 1)
+})
+
+test('a save from the timer keeps a symbolic link too', async (t) => {
+  const directory = folder()
+  const target = path.join(directory, 'dotfiles', 'bank.json')
+  fs.mkdirSync(path.dirname(target))
+  fs.writeFileSync(target, 'old')
+  const link = path.join(directory, 'bank.json')
+  fs.symlinkSync(target, link)
+  const { timers, fire } = fakeTimers()
+  const saver = new Autosaver({ file: link, content: () => 'new', timers })
+  saver.change()
+  fire()
+  await saver.settled()
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.readFileSync(target, 'utf8'), 'new')
+  t.deepEqual(fs.readdirSync(path.dirname(target)), ['bank.json'])
 })
