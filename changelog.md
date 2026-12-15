@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.0](https://github.com/gfargo/tSoundKit/compare/v0.12.0...v0.13.0) (2026-12-15)
+
+
+### 🌟 New Features
+
+* add a polyphonic synth, patches, an arpeggiator and chords ([d587534](https://github.com/gfargo/tSoundKit/commit/d5875340073e95aad4a72aeee7bc00018b77b813))
+* move tPiano's looper into a shared looper entry point ([2817af0](https://github.com/gfargo/tSoundKit/commit/2817af0010e4cf0bfc2f4d460fefa7f4348e1f21))
+* tPiano plays and stops on Space like the other apps ([33e8fcc](https://github.com/gfargo/tSoundKit/commit/33e8fcc95f317142f1ef75cdee743542cd90219d))
+
 ## [0.12.0](https://github.com/gfargo/tSoundKit/compare/v0.11.0...v0.12.0) (2026-12-15)
 
 
