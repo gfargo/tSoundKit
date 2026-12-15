@@ -8,7 +8,7 @@ import {
   keyMap,
   SHARED_KEYS,
 } from '../keymap.js'
-import { normalizeKey } from '../keys.js'
+import { normalizeKey, splitKeys } from '../keys.js'
 
 const key = (changes: Partial<Key> = {}): Key => ({
   upArrow: false,
@@ -58,6 +58,19 @@ test('the shared keys', (t) => {
   t.is(actionFor(shared, '', key({ escape: true })), 'silence')
   t.is(actionFor(shared, 'c', key({ ctrl: true })), 'quit')
   t.is(actionFor(shared, 'z', key({ ctrl: true })), 'suspend')
+  t.is(actionFor(shared, 'y', key({ ctrl: true })), 'bringBack')
+})
+
+test('Ctrl+Y brings back, and plain Y does not', (t) => {
+  // Ctrl+Y read together with a note, as splitKeys hands it over.
+  const [input, raw] = splitKeys('a\u{19}', key())[1]!
+  t.is(actionFor(shared, input, raw), 'bringBack')
+  // Plain Y plays a note in some apps, so it must not bring back.
+  t.is(actionFor(shared, 'y', key()), undefined)
+  t.is(actionFor(shared, 'Y', key({ shift: true })), undefined)
+  // With Shift too, as the kitty protocol can report it.
+  t.is(actionFor(shared, 'Y', key({ ctrl: true, shift: true })), 'bringBack')
+  t.is(formatBinding(SHARED_KEYS.bringBack.keys[0]!), 'Ctrl+Y')
 })
 
 test('actionFor takes a key press the app already made', (t) => {
