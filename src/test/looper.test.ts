@@ -1177,3 +1177,140 @@ test('opens a kept loop stopped, ready to play and take back', (t) => {
   t.like(undone, { result: 'undone', note: { midi: 67 } })
   t.is(looper.layerCount, 1)
 })
+
+/**
+A one-bar loop recorded with the grid off: 60 near the top, then 62 and 64
+overdubbed off the grid. Returns the loop's first frame.
+*/
+const offGrid = (engine: FakeEngine, looper: Looper): number => {
+  const loopStart = recordOneBar(engine, looper)
+  for (const [tick, midi] of [
+    [30, 62],
+    [130, 64],
+  ] as const) {
+    engine.advanceTo(loopStart + BAR + tick * TICK)
+    const handle = looper.noteStart(midi)
+    engine.advance(TICK * 10)
+    looper.noteEnd(handle)
+  }
+
+  return loopStart
+}
+
+const ticksOf = (looper: Looper): Array<[number, number]> =>
+  looper
+    .notes()
+    .map((note): [number, number] => [note.midi, note.tick])
+    .toSorted((a, b) => a[0] - b[0])
+
+test('snaps a loop recorded off the grid, and Backspace puts it back', (t) => {
+  const { engine, looper } = newLooper()
+  offGrid(engine, looper)
+  const played = ticksOf(looper)
+  t.deepEqual(played, [
+    [60, 2],
+    [62, 30],
+    [64, 130],
+  ])
+  looper.quantize = '1/16'
+  t.deepEqual(looper.snapLoop(), {
+    result: 'snapped',
+    moved: 3,
+    quantize: '1/16',
+  })
+  t.deepEqual(ticksOf(looper), [
+    [60, 0],
+    [62, 24],
+    [64, 120],
+  ])
+  t.deepEqual(looper.undoNote(), { result: 'unsnapped', moved: 3 })
+  t.deepEqual(ticksOf(looper), played)
+  t.is(looper.canBringBack, 1)
+  t.deepEqual(looper.bringBack(), { result: 'snapped', moved: 3 })
+  t.deepEqual(ticksOf(looper), [
+    [60, 0],
+    [62, 24],
+    [64, 120],
+  ])
+})
+
+test('the snapped loop plays on the grid', (t) => {
+  const { engine, looper } = newLooper({ quantize: '1/8' })
+  looper.quantize = 'off'
+  const loopStart = offGrid(engine, looper)
+  looper.quantize = '1/8'
+  looper.snapLoop()
+  engine.notes = []
+  engine.advanceTo(loopStart + 4 * BAR)
+  t.deepEqual(
+    engine.notesFor(62).map((note) => (note.on - loopStart) % BAR),
+    [48 * TICK, 48 * TICK]
+  )
+  t.deepEqual(
+    engine.notesFor(64).map((note) => (note.on - loopStart) % BAR),
+    [144 * TICK, 144 * TICK]
+  )
+})
+
+test('snapping the loop says why when there is nothing to snap', (t) => {
+  const { engine, looper } = newLooper()
+  t.deepEqual(looper.snapLoop(), { result: 'no-loop' })
+  offGrid(engine, looper)
+  t.deepEqual(looper.snapLoop(), { result: 'grid-off' })
+  looper.quantize = '1/32'
+  t.is(looper.snapLoop().result, 'snapped')
+  t.deepEqual(looper.snapLoop(), { result: 'on-grid' })
+  t.deepEqual(looper.undoNote(), { result: 'unsnapped', moved: 3 })
+})
+
+test('Backspace takes back notes recorded after a snap before the snap', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = offGrid(engine, looper)
+  looper.quantize = '1/4'
+  looper.snapLoop()
+  looper.quantize = 'off'
+  engine.advanceTo(loopStart + 2 * BAR + 250 * TICK)
+  looper.noteEnd(looper.noteStart(67))
+  const undone = looper.undoNote()
+  t.is(undone.result === 'undone' ? undone.note.midi : 0, 67)
+  t.deepEqual(looper.undoNote(), { result: 'unsnapped', moved: 3 })
+  const note = looper.undoNote()
+  t.is(note.result === 'undone' ? note.note.midi : 0, 64)
+})
+
+test('a snap leaves held notes, and a new note ends bringing it back', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = offGrid(engine, looper)
+  engine.advanceTo(loopStart + 2 * BAR + 250 * TICK)
+  const held = looper.noteStart(67)
+  looper.quantize = '1/4'
+  t.deepEqual(looper.snapLoop(), {
+    result: 'snapped',
+    moved: 3,
+    quantize: '1/4',
+  })
+  looper.noteEnd(held)
+  t.deepEqual(ticksOf(looper).at(-1), [67, 250])
+  t.is(looper.undoNote().result, 'unsnapped')
+  engine.advance(TICK)
+  looper.noteEnd(looper.noteStart(69))
+  t.deepEqual(looper.bringBack(), { result: 'nothing' })
+})
+
+test('a note snapped past the playhead is not heard twice in that pass', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = recordOneBar(engine, looper)
+  engine.advanceTo(loopStart + BAR + 170 * TICK)
+  looper.noteEnd(looper.noteStart(65))
+  looper.record() // Stop overdubbing; the loop plays on.
+  // Just after 65 played at tick 170 in this pass, it snaps ahead to 192.
+  engine.advanceTo(loopStart + 3 * BAR + 180 * TICK)
+  looper.quantize = '1/4'
+  t.is(looper.snapLoop().result, 'snapped')
+  engine.notes = []
+  engine.advanceTo(loopStart + 5 * BAR)
+  t.deepEqual(
+    engine.notesFor(65).map((note) => note.on - loopStart),
+    [4 * BAR + 192 * TICK]
+  )
+})

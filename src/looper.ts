@@ -1,5 +1,12 @@
 import { beatsBetween } from './click.js'
-import { gridTicks, nextQuantize, snapTick, type Quantize } from './quantize.js'
+import {
+  gridTicks,
+  nextQuantize,
+  snapLoopNotes,
+  snapTick,
+  type Quantize,
+  type SnapMove,
+} from './quantize.js'
 import {
   barSeconds,
   nextBarAt,
@@ -81,24 +88,49 @@ What taking back the newest note did.
 - `nothing`: nothing is recorded.
 */
 export type NoteUndo =
-  { result: 'undone'; note: LoopNote } | { result: 'used-up' | 'nothing' }
+  | { result: 'undone'; note: LoopNote }
+  | { result: 'unsnapped'; moved: number }
+  | { result: 'used-up' | 'nothing' }
 
 /**
 What bringing back the last thing taken back did.
 - `note`: a note taken back came back.
 - `layer`: a layer taken back came back.
+- `snapped`: a snap taken back was done again, moving `moved` notes.
 - `nothing`: nothing was taken back since the last note was recorded.
 */
 export type BringBack =
   | { result: 'note'; note: LoopNote }
   | { result: 'layer' }
+  | { result: 'snapped'; moved: number }
   | { result: 'nothing' }
+
+/**
+What snapping the loop to the grid did:
+- `snapped`: `moved` notes moved onto the `quantize` grid.
+- `on-grid`: every note is on the grid already.
+- `grid-off`: there is no grid to snap to: 8 picks one.
+- `no-loop`: there is no closed loop with notes to snap.
+*/
+export type SnapLoop =
+  | { result: 'snapped'; moved: number; quantize: Quantize }
+  | { result: 'on-grid' | 'grid-off' | 'no-loop' }
+
+/**
+A snap of the whole loop, kept in the history among the notes, so Backspace
+takes it back as it would the newest note.
+*/
+type LoopSnap = { moves: Array<SnapMove<LoopNote>> }
+
+const isSnap = (item: LoopNote | LoopSnap): item is LoopSnap => 'moves' in item
 
 /**
 Something taken back, newest last, with where it was, so it can come back
 there.
 */
-type TakenBack = {
+type TakenBack = TakenBackNotes | { kind: 'snap' }
+
+type TakenBackNotes = {
   kind: 'note' | 'layer'
   layer: Layer
   /**
@@ -292,9 +324,10 @@ export class Looper {
   */
   private readonly tapTempo = new TapTempo({ min: MIN_TEMPO, max: MAX_TEMPO })
   /**
-  Recorded notes that can be taken back one at a time, newest first.
+  Recorded notes, and snaps of the whole loop, that can be taken back one at
+  a time, newest first.
   */
-  private readonly history: UndoHistory<LoopNote>
+  private readonly history: UndoHistory<LoopNote | LoopSnap>
   /**
   Notes and layers taken back since the last note was recorded, newest
   last, so they can be brought back. The notes themselves are in `history`.
@@ -476,6 +509,41 @@ export class Looper {
     this.quantize = nextQuantize(this.quantize)
     this.changed()
     return this.quantize
+  }
+
+  /**
+  Snap every note of the loop to the grid, as if each had been played on
+  it: notes recorded with the grid off, or on another grid. Notes still
+  held stay where they are. Backspace takes the snap back, and Ctrl+Y does
+  it again, as with a note.
+  */
+  snapLoop(): SnapLoop {
+    if (!this.hasLoop || this.layerCount === 0) {
+      return { result: 'no-loop' }
+    }
+
+    if (gridTicks(this.quantize, PPQ) === 0) {
+      return { result: 'grid-off' }
+    }
+
+    const held = new Set([...this.held].map((handle) => handle.note))
+    const moves = snapLoopNotes(
+      this.allLayers.flatMap((layer) =>
+        layer.notes.filter((note) => !held.has(note))
+      ),
+      this.quantize,
+      PPQ,
+      { loop: this.loopTicks }
+    )
+    if (moves.length === 0) {
+      return { result: 'on-grid' }
+    }
+
+    this.moveNotes(moves, 'to')
+    // What was taken back can't come back once something new is done.
+    this.endBringingBack()
+    this.history.add({ moves })
+    return { result: 'snapped', moved: moves.length, quantize: this.quantize }
   }
 
   /**
@@ -796,9 +864,16 @@ export class Looper {
 
     // Notes on a layer taken back stay in the history, as the layer can
     // come back with them.
-    const note = this.history.takeBack({
-      matches: (item) => this.layerOf(item) !== undefined,
+    const item = this.history.takeBack({
+      matches: (each) => this.isKept(each),
     })
+    if (item && isSnap(item)) {
+      const moved = this.moveNotes(item.moves, 'from')
+      this.takenBack.push({ kind: 'snap' })
+      return { result: 'unsnapped', moved }
+    }
+
+    const note = item
     const layer = note && this.layerOf(note)
     if (!note || !layer) {
       return { result: 'used-up' }
@@ -869,6 +944,13 @@ export class Looper {
       return { result: 'nothing' }
     }
 
+    if (taken.kind === 'snap') {
+      const snap = this.history.bringBack()
+      return snap && isSnap(snap)
+        ? { result: 'snapped', moved: this.moveNotes(snap.moves, 'to') }
+        : { result: 'nothing' }
+    }
+
     const { kind, layer } = taken
     if (kind === 'layer') {
       for (const note of layer.notes) {
@@ -881,7 +963,7 @@ export class Looper {
     }
 
     const note = this.history.bringBack()
-    if (!note) {
+    if (!note || isSnap(note)) {
       return { result: 'nothing' }
     }
 
@@ -1045,7 +1127,7 @@ export class Looper {
   Put a layer taken back where it was: recording again if it was being
   recorded and still could be, or among the layers.
   */
-  private restoreLayer({ layer, recording, at }: TakenBack): void {
+  private restoreLayer({ layer, recording, at }: TakenBackNotes): void {
     if (recording && this.recordingNow && this.recording === undefined) {
       this.recording = layer
       return
@@ -1083,7 +1165,54 @@ export class Looper {
     }
 
     this.takenBack = []
-    this.history.forget((note) => this.layerOf(note) === undefined)
+    this.history.forget((item) => !this.isKept(item))
+  }
+
+  /**
+  Whether a note in the history is still in the loop, or a snap still has a
+  note there to move.
+  */
+  private isKept(item: LoopNote | LoopSnap): boolean {
+    return isSnap(item)
+      ? item.moves.some(({ note }) => this.layerOf(note) !== undefined)
+      : this.layerOf(item) !== undefined
+  }
+
+  /**
+  Move snapped notes onto the grid (`to`) or back to where they were played
+  (`from`), skipping notes no longer in the loop. Returns how many moved.
+  While the loop plays, a note moved from behind the playhead to ahead of
+  it has already played this pass, so it waits for the next.
+  */
+  private moveNotes(
+    moves: ReadonlyArray<SnapMove<LoopNote>>,
+    where: 'from' | 'to'
+  ): number {
+    const loop = this.loopTicks
+    const playing =
+      loop > 0 && (this.state === 'playing' || this.state === 'overdub')
+    const now = this.tickAt(this.engine.frame)
+    const pass = playing ? Math.floor(now / loop) : 0
+    const playhead = now - pass * loop
+    let moved = 0
+    for (const move of moves) {
+      const { note } = move
+      if (this.layerOf(note) === undefined) {
+        continue
+      }
+
+      const tick = move[where]
+      if (playing && note.tick < playhead && tick >= playhead) {
+        note.cycle = Math.max(note.cycle, pass)
+      }
+
+      note.tick = tick
+      moved++
+    }
+
+    this.reschedule()
+    this.changed()
+    return moved
   }
 
   private forgetTakenBack(): void {
@@ -1092,9 +1221,14 @@ export class Looper {
   }
 
   private layerOf(note: LoopNote): Layer | undefined {
-    return [...this.layers, ...(this.recording ? [this.recording] : [])].find(
-      (layer) => layer.notes.includes(note)
-    )
+    return this.allLayers.find((layer) => layer.notes.includes(note))
+  }
+
+  /**
+  Every layer, the one being recorded last.
+  */
+  private get allLayers(): Layer[] {
+    return [...this.layers, ...(this.recording ? [this.recording] : [])]
   }
 
   private finishHeld(heard: number): void {

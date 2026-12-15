@@ -20,6 +20,7 @@ export type SharedAction =
   | 'tapTempo'
   | 'click'
   | 'quantize'
+  | 'snapLoop'
   | 'exportMidi'
   | 'help'
   | 'silence'
@@ -81,7 +82,11 @@ export const SHARED_KEYS: KeyMap = {
   click: { keys: [{ char: '5', shift: false }], label: 'Click on / off' },
   quantize: {
     keys: [{ char: '8', shift: false }],
-    label: 'Snap to a grid',
+    label: 'Snap new notes to a grid',
+  },
+  snapLoop: {
+    keys: [{ char: '8', shift: true }],
+    label: 'Snap the loop to the grid',
   },
   exportMidi: {
     keys: [{ char: '9', shift: false }],
@@ -500,6 +505,10 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       reason: 'Steps are always on the grid',
     },
     {
+      difference: { kind: 'missing', action: 'snapLoop' },
+      reason: 'Steps are always on the grid',
+    },
+    {
       difference: {
         kind: 'keys',
         action: 'takeBackNote',
@@ -545,6 +554,15 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         own: 'patterns',
         key: '8',
         action: 'quantize',
+      },
+      reason: '1 to 8 pick patterns; tDrums has no snap to a grid',
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'patterns',
+        key: '8',
+        action: 'snapLoop',
       },
       reason: '1 to 8 pick patterns; tDrums has no snap to a grid',
     },
@@ -601,6 +619,10 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       difference: { kind: 'missing', action: 'quantize' },
       reason: 'Every note is on a step already',
     },
+    {
+      difference: { kind: 'missing', action: 'snapLoop' },
+      reason: 'Every note is on a step already',
+    },
     ...(
       [
         ['notes', 'B', 'click'],
@@ -622,6 +644,7 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         ['tapTempo', SAMPLER_NO_TEMPO],
         ['click', SAMPLER_NO_TEMPO],
         ['quantize', SAMPLER_NO_TEMPO],
+        ['snapLoop', SAMPLER_NO_TEMPO],
         ['exportMidi', 'tSampler saves slices on S, not MIDI'],
       ] as const
     ).map(([action, reason]): KnownKeyDifference => ({

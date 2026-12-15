@@ -102,6 +102,7 @@ const drums = {
     tapTempo: { keys: [{ char: '0', shift: false }, { char: 't' }] },
     click: { keys: [{ char: 'b' }] },
     quantize: undefined,
+    snapLoop: undefined,
     exportMidi: { keys: [{ char: '9', shift: false }, { char: 'o' }] },
     help: {
       keys: [
@@ -162,6 +163,7 @@ const bass = {
     takeBackNote: { keys: [{ name: 'backspace', shift: false }] },
     takeBackLayer: undefined,
     quantize: undefined,
+    snapLoop: undefined,
     help: slashHelp,
   }),
   own: {
@@ -197,6 +199,7 @@ const sampler = {
     tapTempo: undefined,
     click: undefined,
     quantize: undefined,
+    snapLoop: undefined,
     exportMidi: undefined,
     help: slashHelp,
   }),
@@ -273,6 +276,7 @@ test('the shared keys differ from nothing', (t) => {
 test('keyDifferences lists each kind, in order', (t) => {
   const shared = keyMap({
     quantize: undefined,
+    snapLoop: undefined,
     click: { keys: [{ char: 'b' }] },
     help: { keys: [{ char: '/' }] },
   })
@@ -285,10 +289,12 @@ test('keyDifferences lists each kind, in order', (t) => {
     keyDifferences(shared, own, { tdrums: drums.shared, tband: band.shared }),
     [
       { kind: 'missing', action: 'quantize' },
+      { kind: 'missing', action: 'snapLoop' },
       { kind: 'keys', action: 'click', keys: [{ char: 'b' }] },
       { kind: 'keys', action: 'help', keys: [{ char: '/' }] },
       { kind: 'ownKey', own: 'patterns', key: '5', action: 'click' },
       { kind: 'ownKey', own: 'patterns', key: '8', action: 'quantize' },
+      { kind: 'ownKey', own: 'patterns', key: '8', action: 'snapLoop' },
       { kind: 'ownKey', own: 'find', key: '/', action: 'help' },
       {
         kind: 'otherApp',
@@ -335,12 +341,14 @@ test('keyDifferences says each difference in a sentence', (t) => {
     [
       "takeBackLayer isn't here (shared: Delete, Shift+Backspace, Alt+Backspace)",
       "quantize isn't here (shared: 8)",
+      "snapLoop isn't here (shared: *)",
       'takeBackNote is on Backspace, Shift+U (shared: Backspace)',
       'tapTempo is on 0, T (shared: 0)',
       'click is on B (shared: 5)',
       'exportMidi is on 9, O (shared: 9)',
       'patterns is on 5, the shared key for click',
       'patterns is on 8, the shared key for quantize',
+      'patterns is on 8, the shared key for snapLoop',
     ]
   )
   t.is(
@@ -490,6 +498,7 @@ test('a known difference that no longer applies shows up', (t) => {
     takeBackLayer: undefined,
     clear: { keys: [{ char: '\\', shift: false }, { name: 'backspace' }] },
     quantize: undefined,
+    snapLoop: undefined,
   })
   t.deepEqual(unexpectedKeyDifferences('tdrums', before, drums.own), [
     {

@@ -214,7 +214,7 @@ Call `forget` when recorded things go some other way, such as with a whole layer
 
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
@@ -474,9 +474,12 @@ looper.record() // close the loop on whole bars; later passes overdub
 looper.undoNote()
 looper.undoLayer()
 looper.bringBack() // { result: 'layer' }, then { result: 'note', note }
+looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 ```
 
 `bringBack` (on Ctrl+Y in the shared key map) brings back the note or layer taken back last, where it was, one each time, newest first. It returns `{ result: 'note', note }`, `{ result: 'layer' }` or `{ result: 'nothing' }`, so an app can say "Brought back a note" or "Nothing to bring back". `canBringBack` says how many can come back. Recording a new note ends it, as do `clear`, `open` and stopping a first take. Notes come back only as far as the `undoNotes` budget took them; layers always can.
+
+`snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
 Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps.
 
@@ -606,7 +609,7 @@ saver.markSaved(serializeSong(song))
 
 ## Snapping to the grid
 
-`QUANTIZE_STEPS` is the grids every app offers, in the order a key cycles through them: `off`, `1/4`, `1/8`, `1/16` and `1/32`. `gridTicks` and `gridSeconds` give the distance between grid lines, and `snapTick` moves a tick to the nearest one, rounded to a whole tick, as tPiano and tBand did on their own. A `strength` below 1 moves it only part of the way, and with a `loop` length a note snapped onto the loop's end wraps round to its start.
+`QUANTIZE_STEPS` is the grids every app offers, in the order a key cycles through them: `off`, `1/4`, `1/8`, `1/16` and `1/32`. `gridTicks` and `gridSeconds` give the distance between grid lines, and `snapTick` moves a tick to the nearest one, rounded to a whole tick, as tPiano and tBand did on their own. A `strength` below 1 moves it only part of the way, and with a `loop` length a note snapped onto the loop's end wraps round to its start. `snapLoopNotes` does it for every note of a recorded loop: it lists each note that would move with where it was and where it goes, and moves nothing, so the app can move them and keep the list to put them back.
 
 ```ts
 import {
@@ -614,9 +617,13 @@ import {
   parseQuantize,
   placeInLoop,
   quantizeProblem,
+  snapLoopNotes,
   snapNote,
   snapTick,
 } from '@gfargo/tsoundkit/quantize'
+
+const moves = snapLoopNotes(loopNotes, '1/16', 96, { loop: loopTicks })
+// [{ note, from: 130, to: 144 }, ...]; an empty list when nothing moves
 
 const problem = quantizeProblem(flags.quantize) // '--quantize must be off, 1/4, 1/8, 1/16 or 1/32'
 let quantize = parseQuantize(flags.quantize) ?? 'off' // '16th' reads as '1/16'
