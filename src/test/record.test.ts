@@ -8,6 +8,7 @@ import {
   peakLevel,
   recorderInstallHint,
   recorders,
+  SampleBuffer,
   startRecording,
   unavailableRecorder,
   type RecorderProcess,
@@ -277,6 +278,19 @@ test('no recorder gives every reason', async (t) => {
   })
   t.is(recording, undefined)
   t.deepEqual(problems, ['gone: spawn gone ENOENT'])
+})
+
+test('the recording buffer never grows past its limit', (t) => {
+  const buffer = new SampleBuffer()
+  const limit = 100_000
+  const block = new Float32Array(44_100).fill(0.5)
+  for (let index = 0; index < 4; index++) {
+    buffer.append(block, limit)
+  }
+
+  t.is(buffer.length, limit)
+  t.true(buffer.capacity <= limit)
+  t.is(buffer.result().length, limit)
 })
 
 test('recording stops by itself when full', async (t) => {
