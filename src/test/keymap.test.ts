@@ -55,6 +55,7 @@ test('the shared keys', (t) => {
   t.is(actionFor(shared, '8', key()), 'quantize')
   t.is(actionFor(shared, '9', key()), 'exportMidi')
   t.is(actionFor(shared, '?', key()), 'help')
+  t.is(actionFor(shared, '/', key()), 'help')
   t.is(actionFor(shared, '', key({ escape: true })), 'silence')
   t.is(actionFor(shared, 'c', key({ ctrl: true })), 'quit')
   t.is(actionFor(shared, 'z', key({ ctrl: true })), 'suspend')
@@ -111,6 +112,16 @@ test('tempo keys match with and without Shift', (t) => {
   t.is(actionFor(shared, '+', key()), 'tempoUp')
 })
 
+test('? and plain / both show the help', (t) => {
+  t.is(actionFor(shared, '?', key({ shift: true })), 'help')
+  t.is(actionFor(shared, '/', key({ shift: false })), 'help')
+  // An app that uses / for something else keeps the help on ? alone.
+  const band = keyMap({ help: { keys: [{ char: '/', shift: true }] } })
+  t.is(actionFor(band, '?', key()), 'help')
+  t.is(actionFor(band, '/', key()), undefined)
+  t.is(helpRows(band).find((row) => row.action === 'help')?.keys, '?')
+})
+
 test('other keys are not shared actions', (t) => {
   t.is(actionFor(shared, 'c', key()), undefined)
   t.is(actionFor(shared, '|', key()), undefined)
@@ -142,7 +153,7 @@ test('help rows name the keys', (t) => {
     rows.find((row) => row.action === 'takeBackLayer')?.keys,
     'Delete, Shift+Backspace, Alt+Backspace'
   )
-  t.is(rows.find((row) => row.action === 'help')?.keys, '?')
+  t.is(rows.find((row) => row.action === 'help')?.keys, '?, /')
   t.is(formatBinding({ char: 'c', ctrl: true }), 'Ctrl+C')
   t.is(formatBinding({ char: 'l', shift: true }), 'Shift+L')
 })

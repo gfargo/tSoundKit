@@ -18,8 +18,10 @@ import {
 // src/band/layout.ts), tDrums's src/ui/keys.ts, tBass's src/ui/keys.ts
 // (with the knobs from src/sound.ts), tSampler's src/ui/keys.ts (its OWN
 // list, with the slice keys 1 to 9 and 0 as `slices`) and tSynth's
-// src/keys.ts. tSampler's help is on ? and /, and tSynth brings back on
-// Ctrl+Y. Update them when an app's keys change.
+// src/keys.ts. tPiano, tDrums, tBass, tSampler and tSynth still pass ? and
+// / for the help, now the shared keys, and tBand passes ? alone, as it must
+// once it takes this version, so / still picks the next scene. Update them
+// when an app's keys change.
 
 const chars = (text: string, shift?: boolean): KeyBinding[] =>
   [...text].map((char) => ({ char, shift }))
@@ -55,7 +57,10 @@ const piano = {
 }
 
 const band = {
-  shared: keyMap({ exportMidi: undefined }),
+  shared: keyMap({
+    exportMidi: undefined,
+    help: { keys: [{ char: '/', shift: true }] },
+  }),
   own: {
     play: { keys: chars('zxcvbnmasdfghjqwertyu'), label: 'Play' },
     track: { keys: chars('1234'), label: 'Pick a track' },
@@ -274,21 +279,23 @@ test('keyDifferences lists each kind, in order', (t) => {
   const own = {
     patterns: { keys: chars('58'), label: 'Pattern' },
     find: { keys: chars('/', false), label: 'Find' },
+    tune: { keys: chars('t'), label: 'Tune' },
   }
   t.deepEqual(
-    keyDifferences(shared, own, { tpiano: piano.shared, tband: band.shared }),
+    keyDifferences(shared, own, { tdrums: drums.shared, tband: band.shared }),
     [
       { kind: 'missing', action: 'quantize' },
       { kind: 'keys', action: 'click', keys: [{ char: 'b' }] },
       { kind: 'keys', action: 'help', keys: [{ char: '/' }] },
       { kind: 'ownKey', own: 'patterns', key: '5', action: 'click' },
       { kind: 'ownKey', own: 'patterns', key: '8', action: 'quantize' },
+      { kind: 'ownKey', own: 'find', key: '/', action: 'help' },
       {
         kind: 'otherApp',
-        own: 'find',
-        key: '/',
-        app: 'tpiano',
-        action: 'help',
+        own: 'tune',
+        key: 'T',
+        app: 'tdrums',
+        action: 'tapTempo',
       },
       { kind: 'clash', first: 'help', second: 'find', key: '/' },
     ]
@@ -332,7 +339,6 @@ test('keyDifferences says each difference in a sentence', (t) => {
       'tapTempo is on 0, T (shared: 0)',
       'click is on B (shared: 5)',
       'exportMidi is on 9, O (shared: 9)',
-      'help is on ?, / (shared: ?)',
       'patterns is on 5, the shared key for click',
       'patterns is on 8, the shared key for quantize',
     ]
@@ -535,21 +541,69 @@ test('every app has a known list, and no entry twice', (t) => {
 })
 
 test('tBand picks a scene on the / that opens the help in the others', (t) => {
-  const helpOnSlash = APPS.filter(
-    (app) =>
-      app !== 'tband' &&
-      knownKeyMap(app).help?.keys.some(
-        (binding) => binding.char === '/' && binding.shift === false
-      )
+  const helpOnSlash = APPS.filter((app) =>
+    knownKeyMap(app).help?.keys.some(
+      (binding) => binding.char === '/' && binding.shift === false
+    )
   )
   t.deepEqual(helpOnSlash, ['tpiano', 'tdrums', 'tbass', 'tsampler', 'tsynth'])
   t.deepEqual(
     KNOWN_KEY_DIFFERENCES.tband
       .map(({ difference }) => difference)
-      .filter((difference) => difference.kind === 'otherApp')
-      .filter((difference) => difference.own === 'nextScene')
-      .map((difference) => difference.app),
-    helpOnSlash
+      .filter(
+        (difference) =>
+          (difference.kind === 'keys' ||
+            difference.kind === 'ownKey' ||
+            difference.kind === 'otherApp') &&
+          difference.action === 'help'
+      )
+      .map((difference) => describeKeyDifference(difference)),
+    [
+      'help is on ? (shared: ?, /)',
+      'nextScene is on /, the shared key for help',
+    ]
+  )
+  // The other apps' own keys don't need an entry for tBand's help.
+  for (const app of APPS) {
+    t.false(
+      KNOWN_KEY_DIFFERENCES[app].some(
+        ({ difference }) =>
+          difference.kind === 'otherApp' && difference.action === 'help'
+      ),
+      app
+    )
+  }
+})
+
+test('the apps need no / of their own for the help', (t) => {
+  const slashApps = ['tpiano', 'tdrums', 'tbass', 'tsampler', 'tsynth'] as const
+  for (const app of slashApps) {
+    const { shared, own } = apps[app]
+    // Their ? and / for the help read as the shared keys.
+    t.deepEqual(shared.help?.keys, SHARED_KEYS.help.keys, app)
+    // So the help can be left to the shared keys, with nothing to list.
+    t.deepEqual(
+      unexpectedKeyDifferences(app, { ...shared, help: SHARED_KEYS.help }, own),
+      [],
+      app
+    )
+  }
+})
+
+test('tBand must keep its help off /, or / stops picking the next scene', (t) => {
+  t.deepEqual(
+    unexpectedKeyDifferences(
+      'tband',
+      keyMap({ exportMidi: undefined }),
+      band.own
+    ).map(
+      ({ status, difference }) =>
+        `${status}: ${describeKeyDifference(difference)}`
+    ),
+    [
+      'unexpected: help and nextScene share /',
+      'gone: help is on ? (shared: ?, /)',
+    ]
   )
 })
 
@@ -570,16 +624,19 @@ test('tSynth brings back on Ctrl+Y and tSampler opens the help on /', (t) => {
   t.deepEqual(
     unexpectedKeyDifferences(
       'tsampler',
-      { ...sampler.shared, help: SHARED_KEYS.help },
+      {
+        ...sampler.shared,
+        help: { ...SHARED_KEYS.help, keys: [{ char: '/', shift: true }] },
+      },
       sampler.own
     ),
     [
       {
-        status: 'gone',
+        status: 'unexpected',
         difference: {
           kind: 'keys',
           action: 'help',
-          keys: slashHelp.keys,
+          keys: [{ char: '/', shift: true }],
         },
       },
     ]
