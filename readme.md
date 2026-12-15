@@ -270,8 +270,11 @@ The kept differences, in short:
 
 - tPiano opens the help on plain `/`, beside `?`. It plays and stops on Space like the others, and its sustain pedal is on N.
 - tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Beside the shared keys, Shift+U takes back the last hit, T taps the tempo, O exports and plain `/` opens the help.
-- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene (help is `?`).
-- Letters play notes in tPiano and tBand, so tDrums's T, B, O and Shift+U do other things there.
+- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene (help is `?`), where the other apps open the help.
+- tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step. Plain `/` opens the help, beside `?`.
+- tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, 1 to 9 and 0 play slices, and plain `/` opens the help, beside `?`.
+- tSynth opens the help on plain `/`, beside `?`.
+- Letters play notes or do the app's own things in tPiano, tBand, tBass, tSampler and tSynth, so tDrums's T, B, O and Shift+U do other things there.
 
 ## Help screens
 

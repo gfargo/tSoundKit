@@ -15,8 +15,11 @@ import {
 
 // These mirror the apps' key maps on their main branches: tPiano's
 // src/keys.ts, tBand's src/ui/keys.ts (with PLAY_ROWS from
-// src/band/layout.ts) and tDrums's src/ui/keys.ts, with tDrums's whole-row
-// clear moved off Backspace. Update them when an app's keys change.
+// src/band/layout.ts), tDrums's src/ui/keys.ts, tBass's src/ui/keys.ts
+// (with the knobs from src/sound.ts), tSampler's src/ui/keys.ts (its OWN
+// list, with the slice keys 1 to 9 and 0 as `slices`) and tSynth's
+// src/keys.ts. tSampler's help is on ? and /, and tSynth brings back on
+// Ctrl+Y. Update them when an app's keys change.
 
 const chars = (text: string, shift?: boolean): KeyBinding[] =>
   [...text].map((char) => ({ char, shift }))
@@ -135,7 +138,125 @@ const drums = {
   } satisfies Record<string, ActionKeys>,
 }
 
-const apps = { tpiano: piano, tdrums: drums, tband: band }
+const slashHelp = {
+  keys: [
+    { char: '/', shift: true },
+    { char: '/', shift: false },
+  ],
+}
+
+const arrows = [
+  { name: 'up' },
+  { name: 'down' },
+  { name: 'left' },
+  { name: 'right' },
+] satisfies KeyBinding[]
+
+const bass = {
+  shared: keyMap({
+    takeBackNote: { keys: [{ name: 'backspace', shift: false }] },
+    takeBackLayer: undefined,
+    quantize: undefined,
+    help: slashHelp,
+  }),
+  own: {
+    notes: {
+      keys: chars('zsxdcvgbhnjm'),
+      label: 'play a note (Shift: accent)',
+    },
+    octave: { keys: chars('[]', false), label: 'octave down / up' },
+    transpose: { keys: chars('[]', true), label: 'transpose the pattern' },
+    patterns: { keys: chars('1234'), label: 'pick or copy a pattern' },
+    knobs: { keys: chars('qwertyuiop'), label: 'turn a knob' },
+    wave: { keys: chars('a', false), label: 'saw / square / sample' },
+    starters: { keys: chars('a', true), label: 'next starter sound' },
+    samples: { keys: chars('k'), label: 'pick a sample set' },
+    swing: { keys: chars('f'), label: 'swing' },
+    length: { keys: chars('l'), label: 'pattern length' },
+    step: { keys: chars('.', false), label: 'step on / off' },
+    accent: { keys: chars(',', false), label: 'accent' },
+    slide: { keys: chars(';'), label: 'slide' },
+    stepEntry: { keys: chars("'"), label: 'step entry on / off' },
+    rotate: { keys: chars(',.', true), label: 'turn the pattern' },
+    songAdd: { keys: chars('6'), label: 'add to the song' },
+    songPlay: { keys: chars('`'), label: 'play the song' },
+    move: { keys: arrows, label: 'move, pitch' },
+  } satisfies Record<string, ActionKeys>,
+}
+
+const sampler = {
+  shared: keyMap({
+    takeBackLayer: undefined,
+    tempoDown: undefined,
+    tempoUp: undefined,
+    tapTempo: undefined,
+    click: undefined,
+    quantize: undefined,
+    exportMidi: undefined,
+    help: slashHelp,
+  }),
+  own: {
+    playTake: { keys: chars('p'), label: 'Play the trimmed take' },
+    left: { keys: [{ name: 'left', shift: false }], label: '' },
+    right: { keys: [{ name: 'right', shift: false }], label: '' },
+    leftFar: { keys: [{ name: 'left', shift: true }], label: '' },
+    rightFar: { keys: [{ name: 'right', shift: true }], label: '' },
+    previousMarker: { keys: chars('['), label: 'Previous marker' },
+    nextMarker: { keys: chars(']'), label: 'Next marker' },
+    zoomOut: { keys: chars('-'), label: 'Zoom out' },
+    zoomIn: { keys: chars('='), label: 'Zoom in' },
+    addMarker: { keys: chars('m'), label: 'Cut here' },
+    removeMarker: { keys: chars('x'), label: 'Remove the nearest marker' },
+    detect: { keys: chars('t'), label: 'Cut at every hit' },
+    sensitivityDown: { keys: chars(','), label: 'Fewer hits' },
+    sensitivityUp: { keys: chars('.'), label: 'More hits' },
+    even: { keys: chars('e'), label: 'Cut into equal slices' },
+    trimIn: { keys: chars('i'), label: 'Start the take here' },
+    trimOut: { keys: chars('o'), label: 'End the take here' },
+    autoTrim: {
+      keys: [{ char: 'z', shift: false, ctrl: false }],
+      label: 'Trim the silence',
+    },
+    wholeTake: { keys: chars('z', true), label: 'Keep the whole take' },
+    normalize: { keys: chars('n'), label: 'Make it louder' },
+    kind: { keys: chars('k'), label: 'Hits or an instrument' },
+    noteUp: { keys: [{ name: 'up' }], label: 'Note up' },
+    noteDown: { keys: [{ name: 'down' }], label: 'Note down' },
+    save: { keys: chars('s'), label: 'Save the slices' },
+    open: { keys: chars('l'), label: 'Load a saved set' },
+    switchScreen: { keys: [{ name: 'tab' }], label: 'Record and Chop' },
+    slices: { keys: chars('1234567890', false), label: 'Play a slice' },
+  } satisfies Record<string, ActionKeys>,
+}
+
+const synth = {
+  shared: keyMap({ help: slashHelp }),
+  own: {
+    notes: {
+      keys: chars("awsedftgyhujkolp;'"),
+      label: 'play a note (Shift: louder)',
+    },
+    octave: { keys: chars('zx'), label: 'octave down / up' },
+    chord: { keys: chars('c'), label: 'chord shape (Shift: back)' },
+    arp: { keys: chars('q'), label: 'arpeggiator on / off' },
+    hold: { keys: chars('r'), label: 'arpeggiator hold' },
+    patch: { keys: chars('v'), label: 'next patch (Shift: back)' },
+    slots: { keys: chars('1234'), label: 'play a kept patch (Shift: keep)' },
+    panel: {
+      keys: [{ name: 'tab' }, ...arrows],
+      label: 'pick and change a setting',
+    },
+  } satisfies Record<string, ActionKeys>,
+}
+
+const apps = {
+  tpiano: piano,
+  tdrums: drums,
+  tband: band,
+  tbass: bass,
+  tsampler: sampler,
+  tsynth: synth,
+}
 
 test('the shared keys differ from nothing', (t) => {
   t.deepEqual(keyDifferences(SHARED_KEYS), [])
@@ -400,5 +521,84 @@ test('keyClashes works as before', (t) => {
   t.deepEqual(
     keyClashes({ ...SHARED_KEYS, scale: { keys: chars('9'), label: 'Scale' } }),
     [['exportMidi', 'scale', '9']]
+  )
+})
+
+test('every app has a known list, and no entry twice', (t) => {
+  t.deepEqual(Object.keys(KNOWN_KEY_DIFFERENCES), [...APPS])
+  for (const app of APPS) {
+    const sentences = KNOWN_KEY_DIFFERENCES[app].map(({ difference }) =>
+      describeKeyDifference(difference)
+    )
+    t.deepEqual(sentences, [...new Set(sentences)], app)
+  }
+})
+
+test('tBand picks a scene on the / that opens the help in the others', (t) => {
+  const helpOnSlash = APPS.filter(
+    (app) =>
+      app !== 'tband' &&
+      knownKeyMap(app).help?.keys.some(
+        (binding) => binding.char === '/' && binding.shift === false
+      )
+  )
+  t.deepEqual(helpOnSlash, ['tpiano', 'tdrums', 'tbass', 'tsampler', 'tsynth'])
+  t.deepEqual(
+    KNOWN_KEY_DIFFERENCES.tband
+      .map(({ difference }) => difference)
+      .filter((difference) => difference.kind === 'otherApp')
+      .filter((difference) => difference.own === 'nextScene')
+      .map((difference) => difference.app),
+    helpOnSlash
+  )
+})
+
+test('tSynth brings back on Ctrl+Y and tSampler opens the help on /', (t) => {
+  t.deepEqual(
+    unexpectedKeyDifferences(
+      'tsynth',
+      keyMap({ ...synth.shared, bringBack: undefined }),
+      synth.own
+    ),
+    [
+      {
+        status: 'unexpected',
+        difference: { kind: 'missing', action: 'bringBack' },
+      },
+    ]
+  )
+  t.deepEqual(
+    unexpectedKeyDifferences(
+      'tsampler',
+      { ...sampler.shared, help: SHARED_KEYS.help },
+      sampler.own
+    ),
+    [
+      {
+        status: 'gone',
+        difference: {
+          kind: 'keys',
+          action: 'help',
+          keys: slashHelp.keys,
+        },
+      },
+    ]
+  )
+})
+
+test('tSampler passes its slice keys as slices', (t) => {
+  const { slices, ...withoutSlices } = sampler.own
+  t.is(slices.keys.length, 10)
+  t.deepEqual(
+    unexpectedKeyDifferences('tsampler', sampler.shared, withoutSlices).map(
+      ({ status, difference }) =>
+        `${status}: ${describeKeyDifference(difference)}`
+    ),
+    [
+      'gone: slices is on 5, the shared key for click',
+      'gone: slices is on 8, the shared key for quantize',
+      'gone: slices is on 9, the shared key for exportMidi',
+      'gone: slices is on 0, the shared key for tapTempo',
+    ]
   )
 })
