@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'ava'
 import {
   detectPitch,
@@ -9,6 +12,7 @@ import {
   pitchSound,
   SampledInstrument,
 } from '../instrument.js'
+import { loadSliceSet, saveSliceSet } from '../slices.js'
 
 const rate = 22_050
 
@@ -224,6 +228,39 @@ test('keys mode puts each slice on a key of its own', (t) => {
   t.is(instrument.soundFor(38), slices[2]!.sound)
   t.is(instrument.soundFor(35), undefined)
   t.is(instrument.soundFor(39), undefined)
+})
+
+test('keys mode keeps each slice on its key when one is missing', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-keys-'))
+  const data = new Float32Array(rate)
+  for (const start of [0, 0.25, 0.5, 0.75]) {
+    data.set(noiseHit(0.1), Math.round(start * rate))
+  }
+
+  const saved = saveSliceSet(
+    'four',
+    {
+      data,
+      sampleRate: rate,
+      trim: { start: 0, end: data.length },
+      markers: [0.25, 0.5, 0.75].map((time) => Math.round(time * rate)),
+    },
+    { directory }
+  )
+  fs.rmSync(path.join(saved.folder, '02.wav'))
+  const set = loadSliceSet(saved.folder, rate)
+  t.is(set.slices.length, 3)
+  const instrument = instrumentFromSet(set, {
+    sampleRate: rate,
+    mode: 'keys',
+    firstNote: 36,
+  })
+  t.is(instrument.soundFor(36), set.slices[0]!.sound)
+  t.is(instrument.soundFor(37), undefined)
+  t.is(instrument.soundFor(38), set.slices[1]!.sound)
+  t.is(set.slices[1]!.name, '3')
+  t.is(instrument.soundFor(39), set.slices[2]!.sound)
+  t.is(instrument.highest, 39)
 })
 
 test('an instrument with no slices plays nothing', (t) => {
