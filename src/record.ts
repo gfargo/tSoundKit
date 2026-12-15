@@ -402,17 +402,25 @@ export type StartedRecording = {
 }
 
 /**
-Grows to hold the recording, a block at a time.
+Grows to hold the recording, a block at a time, and never past its limit.
+Apps use `startRecording`; this is exported for tests.
 */
-class SampleBuffer {
+export class SampleBuffer {
   private data = new Float32Array(44_100)
   length = 0
+
+  /**
+  How many frames it has room for now.
+  */
+  get capacity(): number {
+    return this.data.length
+  }
 
   append(block: Float32Array, limit: number): number {
     const take = Math.min(block.length, Math.max(0, limit - this.length))
     if (this.length + take > this.data.length) {
       const grown = new Float32Array(
-        Math.max(this.length + take, this.data.length * 2)
+        Math.min(limit, Math.max(this.length + take, this.data.length * 2))
       )
       grown.set(this.data.subarray(0, this.length))
       this.data = grown
