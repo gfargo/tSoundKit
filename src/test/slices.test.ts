@@ -293,6 +293,26 @@ test('a slice set is saved, listed and loaded', (t) => {
   )
 })
 
+test('a slice longer than a one-shot still loads', (t) => {
+  const directory = temporary()
+  const data = new Float32Array(30 * rate).fill(0.25)
+  const saved = saveSliceSet(
+    'long-pad',
+    {
+      data,
+      sampleRate: rate,
+      trim: { start: 0, end: data.length },
+      markers: [],
+    },
+    { directory }
+  )
+  t.is(saved.manifest.slices.length, 1)
+  const loaded = loadSliceSet(saved.folder, rate)
+  t.deepEqual(loaded.problems, [])
+  t.is(loaded.slices.length, 1)
+  t.true(Math.abs(loaded.slices[0]!.sound.length - data.length) <= 2)
+})
+
 test('a set keeps how it is played and the note of each slice', (t) => {
   const directory = temporary()
   const data = hits(1, [0.1, 0.4, 0.7])

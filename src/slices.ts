@@ -15,6 +15,11 @@ The most slices a take can be cut into.
 */
 export const MAX_SLICES = 64
 
+// How long and how big a take may be. A single slice can be the whole take,
+// so a set's slices load with the same limits.
+const TAKE_MAX_SECONDS = 600
+const TAKE_MAX_BYTES = 256 * 1024 * 1024
+
 const clamp = (value: number, low: number, high: number) =>
   Math.min(high, Math.max(low, value))
 
@@ -789,7 +794,12 @@ export const loadSliceSet = (
   for (const [index, slice] of manifest.slices.entries()) {
     const file = path.join(folder, slice.file)
     try {
-      const sound = loadOneShot(file, sampleRate, { fadeIn: 0, fadeOut: 0 })
+      const sound = loadOneShot(file, sampleRate, {
+        maxSeconds: TAKE_MAX_SECONDS,
+        maxBytes: TAKE_MAX_BYTES,
+        fadeIn: 0,
+        fadeOut: 0,
+      })
       slices.push(
         slice.note === undefined
           ? { name: String(index + 1), file, sound }
@@ -882,7 +892,7 @@ found`, `not a file`, `too big`, `longer than 600 seconds`, or what
 */
 export const loadTake = (
   file: string,
-  { maxSeconds = 600, maxBytes = 256 * 1024 * 1024 }: TakeOptions = {}
+  { maxSeconds = TAKE_MAX_SECONDS, maxBytes = TAKE_MAX_BYTES }: TakeOptions = {}
 ): LoadedTake => {
   let stats: fs.Stats
   try {
