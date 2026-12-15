@@ -5,8 +5,7 @@ import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
 One key map for the actions tPiano, tDrums, tBand and tBass share, so a key does
 the same thing in each and the help screens name it the same way. Each app
 keeps its own keys for everything else, and can move a shared action to
-another key where its own layout needs that key (tPiano's Space is the
-sustain pedal, so its loop plays and stops on Tab).
+another key where its own layout needs that key.
 */
 
 export type SharedAction =
@@ -450,8 +449,6 @@ export type KnownKeyDifference = {
   reason: string
 }
 
-const TAB_PLAYS =
-  "Space is tPiano's sustain pedal, so its loop plays and stops on Tab"
 const SLASH_HELP = 'Plain / has always opened the help here, beside ?'
 const DRUMS_LETTERS =
   'tDrums keeps T, B, O and Shift+U beside the shared keys; letters play notes in the other apps'
@@ -465,10 +462,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
 > = {
   tpiano: [
     {
-      difference: { kind: 'keys', action: 'playStop', keys: [{ name: 'tab' }] },
-      reason: TAB_PLAYS,
-    },
-    {
       difference: {
         kind: 'keys',
         action: 'help',
@@ -478,15 +471,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         ],
       },
       reason: SLASH_HELP,
-    },
-    {
-      difference: {
-        kind: 'ownKey',
-        own: 'pedal',
-        key: 'Space',
-        action: 'playStop',
-      },
-      reason: TAB_PLAYS,
     },
     ...(
       [
@@ -570,16 +554,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       },
       reason: '1 to 8 pick patterns; tDrums has no snap to a grid',
     },
-    {
-      difference: {
-        kind: 'otherApp',
-        own: 'screens',
-        key: 'Tab',
-        app: 'tpiano',
-        action: 'playStop',
-      },
-      reason: `Tab moves between screens here. ${TAB_PLAYS}`,
-    },
   ],
   tband: [
     {
@@ -605,16 +579,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       },
       reason: 'Plain / picks the next scene; help is on ?',
     })),
-    {
-      difference: {
-        kind: 'otherApp',
-        own: 'nextTrack',
-        key: 'Tab',
-        app: 'tpiano',
-        action: 'playStop',
-      },
-      reason: `Tab picks the next track here. ${TAB_PLAYS}`,
-    },
     ...(
       [
         ['play', 'B', 'click'],
