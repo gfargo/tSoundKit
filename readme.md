@@ -214,7 +214,7 @@ Call `forget` when recorded things go some other way, such as with a whole layer
 
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
@@ -268,12 +268,11 @@ It returns `{ status, difference }` records: `unexpected` for a difference the l
 
 The kept differences, in short:
 
-- tPiano opens the help on plain `/`, beside `?`. It plays and stops on Space like the others, and its sustain pedal is on N.
-- tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Beside the shared keys, Shift+U takes back the last hit, T taps the tempo, O exports and plain `/` opens the help.
-- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene (help is `?`), where the other apps open the help.
-- tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step. Plain `/` opens the help, beside `?`.
-- tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, 1 to 9 and 0 play slices, and plain `/` opens the help, beside `?`.
-- tSynth opens the help on plain `/`, beside `?`.
+- tPiano plays and stops on Space like the others, and its sustain pedal is on N.
+- tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Beside the shared keys, Shift+U takes back the last hit, T taps the tempo and O exports.
+- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene, so its help is on `?` alone.
+- tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step.
+- tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices.
 - Letters play notes or do the app's own things in tPiano, tBand, tBass, tSampler and tSynth, so tDrums's T, B, O and Shift+U do other things there.
 
 ## Help screens
