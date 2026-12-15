@@ -18,6 +18,8 @@
     "./keymap": "./dist/keymap.js",
     "./keys": "./dist/keys.js",
     "./launch": "./dist/launch.js",
+    "./loop-file": "./dist/loop-file.js",
+    "./looper": "./dist/looper.js",
     "./midi": "./dist/midi.js",
     "./players": "./dist/players.js",
     "./quantize": "./dist/quantize.js",
