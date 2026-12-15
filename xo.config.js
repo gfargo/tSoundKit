@@ -28,6 +28,11 @@ const xoConfig = [
     files: ['src/dsp.ts', 'src/midi.ts', 'src/wav.ts'],
     rules: { 'no-bitwise': 'off' },
   },
+  {
+    // Shared fakes live next to the tests; they hold no tests of their own.
+    files: ['src/test/**'],
+    rules: { 'node-test/no-import-test-files': 'off' },
+  },
 ]
 
 export default xoConfig
