@@ -493,6 +493,17 @@ const attempt = async (
       }
     }
 
+    // It filled up before it had settled, so `onEnd` waited for the start.
+    // Call it once the app has the recording.
+    const endedEarly = () => {
+      const how = end
+      if (how !== undefined && !stopping) {
+        setImmediate(() => {
+          options.onEnd?.(how)
+        })
+      }
+    }
+
     const halt = () => {
       if (exited) {
         return
@@ -561,6 +572,7 @@ const attempt = async (
         started = true
         clearTimeout(timer)
         resolve({ started: true, recording })
+        endedEarly()
       } else if (!settled) {
         // Give its last words a moment to arrive.
         setTimeout(() => {
@@ -622,6 +634,7 @@ const attempt = async (
         settled = true
         started = true
         resolve({ started: true, recording })
+        endedEarly()
       })
     }, settleMs)
   })
