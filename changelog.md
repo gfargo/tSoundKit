@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.14.0](https://github.com/gfargo/tSoundKit/compare/v0.13.0...v0.14.0) (2026-12-15)
+
+
+### 🌟 New Features
+
+* key check covers tBass, tSampler and tSynth ([a7a42d9](https://github.com/gfargo/tSoundKit/commit/a7a42d98355c5fc49d09bb1f8bc602947d8bde0d))
+* the shared looper can bring back what it took back ([b8bf211](https://github.com/gfargo/tSoundKit/commit/b8bf21124648203727767d8428a960f1857a9deb))
+
 ## [0.13.0](https://github.com/gfargo/tSoundKit/compare/v0.12.0...v0.13.0) (2026-12-15)
 
 
