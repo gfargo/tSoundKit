@@ -1,4 +1,5 @@
 import { fadeEdges, noise } from './dsp.js'
+import type { SettingsSchema } from './settings.js'
 
 /**
 The metronome every app shares: one short, bright tick with a little
@@ -17,21 +18,59 @@ How long a click lasts, in seconds.
 export const CLICK_LENGTH = 0.03
 
 /**
+The settings entry for an app that keeps its click volume in its settings
+file, from 0 (silent) to 1 (full).
+*/
+export const CLICK_SETTINGS = {
+  clickVolume: 'number',
+} as const satisfies SettingsSchema
+
+/**
+Why a click volume can't be used, worded to follow its name, or nothing
+when it is fine. Works as a check for `loadSettings`.
+*/
+export const clickVolumeReason = (value: number): string | undefined =>
+  Number.isFinite(value) && value >= 0 && value <= 1
+    ? undefined
+    : 'must be a number from 0 to 1'
+
+export type ClickSoundOptions = {
+  /**
+  How loud the click is, from 0 (silent) to 1 (full). Default 1.
+  */
+  level?: number
+  /**
+  How loud the click on the first beat of a bar is, from 0 to 1. Default
+  `level`.
+  */
+  accentLevel?: number
+}
+
+const levelOf = (level: number | undefined, fallback: number): number =>
+  level === undefined || Number.isNaN(level)
+    ? fallback
+    : Math.min(1, Math.max(0, level))
+
+/**
 One click at `sampleRate`: a decaying tone with a touch of seeded noise, so
 every click sounds the same, and faded at both edges so it never clicks
 itself. `accent` gives the higher one for the first beat of a bar.
 */
 export const clickSound = (
   sampleRate: number,
-  accent: boolean
+  accent: boolean,
+  { level, accentLevel }: ClickSoundOptions = {}
 ): Float32Array => {
   const frequency = accent ? CLICK_FREQUENCIES.accent : CLICK_FREQUENCIES.beat
+  const beatLevel = levelOf(level, 1)
+  const gain = accent ? levelOf(accentLevel, beatLevel) : beatLevel
   const length = Math.max(1, Math.round(sampleRate * CLICK_LENGTH))
   const sound = new Float32Array(length)
   const random = noise(7)
   for (let index = 0; index < length; index++) {
     const time = index / sampleRate
     sound[index] =
+      gain *
       Math.exp(-time / 0.006) *
       (0.8 * Math.sin(2 * Math.PI * frequency * time) + 0.1 * random())
   }
@@ -44,10 +83,11 @@ Both clicks at `sampleRate`: `high` for the first beat of a bar, `low` for
 the rest.
 */
 export const clickSounds = (
-  sampleRate: number
+  sampleRate: number,
+  options: ClickSoundOptions = {}
 ): { high: Float32Array; low: Float32Array } => ({
-  high: clickSound(sampleRate, true),
-  low: clickSound(sampleRate, false),
+  high: clickSound(sampleRate, true, options),
+  low: clickSound(sampleRate, false, options),
 })
 
 export type ClickBeat = {

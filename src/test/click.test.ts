@@ -3,11 +3,22 @@ import test from 'ava'
 import {
   beatsBetween,
   CLICK_LENGTH,
+  CLICK_SETTINGS,
   clickSound,
   clickSounds,
   clicksBetween,
+  clickVolumeReason,
   countInLength,
 } from '../click.js'
+
+const peak = (sound: Float32Array) => {
+  let top = 0
+  for (const value of sound) {
+    top = Math.max(top, Math.abs(value))
+  }
+
+  return top
+}
 
 test('a click is short, starts and ends at silence, and repeats exactly', (t) => {
   const sound = clickSound(44_100, false)
@@ -34,6 +45,37 @@ test('the accented click is higher', (t) => {
   const { high, low } = clickSounds(48_000)
   t.true(crossings(high) > crossings(low))
   t.is(high.length, low.length)
+})
+
+test('the click level follows the volume, and stays as it was by default', (t) => {
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  const full = clickSound(44_100, false)
+  const accented = clickSound(44_100, true)
+  t.deepEqual(clickSound(44_100, false, { level: 1 }), full)
+  t.deepEqual(clickSounds(44_100).high, accented)
+  t.true(Math.abs(peak(full) - 0.8) < 0.1)
+
+  const half = clickSound(44_100, false, { level: 0.5 })
+  t.true(near(peak(half), peak(full) / 2))
+  t.is(peak(clickSound(44_100, false, { level: 0 })), 0)
+  t.deepEqual(clickSound(44_100, false, { level: 2 }), full)
+
+  const { high, low } = clickSounds(44_100, { level: 0.25, accentLevel: 1 })
+  t.true(near(peak(high), peak(accented)))
+  t.true(near(peak(low), peak(full) / 4))
+  // The accent follows the level unless it has its own.
+  const quiet = clickSounds(44_100, { level: 0.5 })
+  t.true(near(peak(quiet.high), peak(accented) / 2))
+})
+
+test('a click volume setting is checked from 0 to 1', (t) => {
+  t.deepEqual(CLICK_SETTINGS, { clickVolume: 'number' })
+  t.is(clickVolumeReason(0), undefined)
+  t.is(clickVolumeReason(0.6), undefined)
+  t.is(clickVolumeReason(1), undefined)
+  t.is(clickVolumeReason(1.5), 'must be a number from 0 to 1')
+  t.is(clickVolumeReason(-0.1), 'must be a number from 0 to 1')
+  t.is(clickVolumeReason(NaN), 'must be a number from 0 to 1')
 })
 
 test('beats in a block, each counted once across blocks', (t) => {

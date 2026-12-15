@@ -350,7 +350,7 @@ updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 
 `SHARED_SETTINGS` names the ones every app reads: `output`, `stream`, `player` and `latency` (in seconds).
 
-`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, and `latency` must be from 0 to `MAX_LATENCY` (2) seconds. `rangeCheck(min, max, {wholeNumber})` makes a check for any number. `quantizeReason` and `undoBudgetReason` check a grid and an undo budget the same way.
+`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, and `latency` must be from 0 to `MAX_LATENCY` (2) seconds. `rangeCheck(min, max, {wholeNumber})` makes a check for any number. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 
@@ -475,6 +475,17 @@ for (const click of clicksBetween(from, to, {
   output.play(click.accent ? 'click-high' : 'click-low', click.time)
   // click.countingIn is 4, 3, 2, 1 through the count-in, then undefined.
 }
+```
+
+Pass `{ level, accentLevel }` to `clickSounds` or `clickSound` to set how loud the clicks are, from 0 (silent) to 1 (full, the default). `accentLevel` is the first beat of a bar and follows `level` unless given. For an app that keeps it in its settings file, `CLICK_SETTINGS` names the setting, `clickVolume`, and `clickVolumeReason` checks it is from 0 to 1:
+
+```ts
+const { values } = loadSettings(
+  file,
+  { ...SHARED_SETTINGS, ...CLICK_SETTINGS },
+  { checks: { ...SHARED_SETTING_CHECKS, clickVolume: clickVolumeReason } }
+)
+const clicks = clickSounds(44_100, { level: values.clickVolume ?? 1 })
 ```
 
 ## Saving as you go
