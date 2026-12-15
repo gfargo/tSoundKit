@@ -8,6 +8,7 @@ import {
 } from 'ink'
 import React, { useMemo, useState } from 'react'
 import type { InputMode } from './key-tracker.js'
+import { barWait, type BarWait } from './sync.js'
 import { noColor } from './terminal.js'
 
 const BOX_COLORS = [
@@ -638,5 +639,45 @@ export function HelpScreen({
         </InkText>
       ))}
     </InkBox>
+  )
+}
+
+export type BarWaitTextProps = Omit<BarWait, 'startsAt'> & {
+  /**
+  When play starts, or nothing when it isn't waiting.
+  */
+  readonly startsAt: number | undefined
+  /**
+  Characters it can take. The wording shortens to fit, down to "in 3".
+  */
+  readonly room?: number
+  /**
+  What to show once play has started, such as "▶ playing".
+  */
+  readonly children?: React.ReactNode
+}
+
+/**
+"starts on the next bar, in 3 beats" in yellow while play waits for the
+bar, counting down the beats, then `children` from the first downbeat on.
+Wrap an app's playing label with it.
+*/
+export function BarWaitText({
+  startsAt,
+  now,
+  tempo,
+  room,
+  children,
+}: BarWaitTextProps) {
+  const text =
+    startsAt === undefined ? undefined : barWait({ startsAt, now, tempo, room })
+  if (text === undefined) {
+    return <>{children}</>
+  }
+
+  return (
+    <Text color="yellow" wrap="truncate-end">
+      {text}
+    </Text>
   )
 }
