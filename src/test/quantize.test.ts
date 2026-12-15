@@ -84,6 +84,16 @@ test('cycles both ways and goes round', (t) => {
   t.is(nextQuantize('1/8', 2), '1/32')
 })
 
+test('the grid helpers take a grid as typed, like 16th', (t) => {
+  const typed = (text: string): Quantize => text as Quantize
+  t.is(gridTicks(typed('16th'), 480), 120)
+  t.is(gridTicks(typed('16'), 480), 120)
+  t.is(gridSeconds(typed('1/8th'), 120), 0.25)
+  t.is(nextQuantize(typed('16th')), '1/32')
+  t.is(nextQuantize(typed('16th'), -1), '1/8')
+  t.is(snapTick(130, typed('16th'), 480), 120)
+})
+
 test('grid lengths in ticks and seconds', (t) => {
   t.is(gridTicks('off', PPQ), 0)
   t.is(gridTicks('1/4', PPQ), 96)

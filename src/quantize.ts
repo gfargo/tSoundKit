@@ -90,31 +90,43 @@ export const quantizeSettingProblem = (
     : `"${name}" in ${file} should be ${choices}, so it was skipped`
 
 /**
+A grid as typed, such as `16th`, in its exact form. Anything else is off.
+*/
+const canonical = (quantize: Quantize): Quantize =>
+  parseQuantize(quantize) ?? 'off'
+
+/**
 The grid after `quantize`, or before it with a `step` of -1, going round
 from the last back to `off`.
 */
 export const nextQuantize = (quantize: Quantize, step = 1): Quantize => {
   const count = QUANTIZE_STEPS.length
-  const index = Math.max(0, QUANTIZE_STEPS.indexOf(quantize))
+  const index = Math.max(0, QUANTIZE_STEPS.indexOf(canonical(quantize)))
   return QUANTIZE_STEPS[(((index + Math.round(step)) % count) + count) % count]!
 }
 
-const notesPerBar = (quantize: Quantize): number =>
-  quantize === 'off' ? 0 : Number(quantize.slice(2))
+const notesPerBar = (quantize: Quantize): number => {
+  const grid = canonical(quantize)
+  return grid === 'off' ? 0 : Number(grid.slice(2))
+}
 
 /**
 How far apart the grid lines are, in ticks at `ppq` ticks per quarter note.
 0 when off.
 */
-export const gridTicks = (quantize: Quantize, ppq: number): number =>
-  quantize === 'off' ? 0 : (ppq * 4) / notesPerBar(quantize)
+export const gridTicks = (quantize: Quantize, ppq: number): number => {
+  const notes = notesPerBar(quantize)
+  return notes === 0 ? 0 : (ppq * 4) / notes
+}
 
 /**
 How far apart the grid lines are, in seconds at `tempo` quarter notes per
 minute. 0 when off.
 */
-export const gridSeconds = (quantize: Quantize, tempo: number): number =>
-  quantize === 'off' ? 0 : 240 / tempo / notesPerBar(quantize)
+export const gridSeconds = (quantize: Quantize, tempo: number): number => {
+  const notes = notesPerBar(quantize)
+  return notes === 0 ? 0 : 240 / tempo / notes
+}
 
 export type SnapOptions = {
   /**
