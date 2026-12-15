@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/gfargo/tSoundKit/compare/v0.15.0...v0.16.0) (2026-12-15)
+
+
+### 🌟 New Features
+
+* snap a recorded loop to the grid ([007218f](https://github.com/gfargo/tSoundKit/commit/007218f5d45e2f63a7ec68e16ae026206c1e06ab))
+
 ## [0.15.0](https://github.com/gfargo/tSoundKit/compare/v0.14.0...v0.15.0) (2026-12-15)
 
 
