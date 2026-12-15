@@ -268,3 +268,43 @@ export const snapNote = <T extends GridNote>(
         : length,
   }
 }
+
+/**
+One note that snapping a loop moves: the note, where it starts now and where
+it starts on the grid, in ticks.
+*/
+export type SnapMove<T> = {
+  note: T
+  from: number
+  to: number
+}
+
+/**
+Where the notes of a loop already recorded go when they are snapped to the
+grid: each note that moves, with where it starts now and where it starts on
+the grid. Notes already on a grid line stay out, and with the grid off
+nothing moves. A note snapped onto the end of the loop goes to its start.
+
+Nothing is moved here. The app moves the notes and keeps the list, so a
+take-back can move them back.
+*/
+export const snapLoopNotes = <T extends { tick: number }>(
+  notes: Iterable<T>,
+  quantize: Quantize,
+  ppq: number,
+  options: SnapOptions = {}
+): Array<SnapMove<T>> => {
+  if (gridTicks(quantize, ppq) === 0) {
+    return []
+  }
+
+  const moves: Array<SnapMove<T>> = []
+  for (const note of notes) {
+    const to = snapTick(note.tick, quantize, ppq, options)
+    if (to !== note.tick) {
+      moves.push({ note, from: note.tick, to })
+    }
+  }
+
+  return moves
+}

@@ -12,6 +12,7 @@ import {
   quantizeProblem,
   quantizeReason,
   quantizeSettingProblem,
+  snapLoopNotes,
   snapNote,
   snapTick,
   snapTime,
@@ -235,4 +236,41 @@ test('a grid reason worded to follow its name', (t) => {
   t.is(quantizeReason('1/8'), undefined)
   t.is(quantizeReason('eighth'), 'must be off, 1/4, 1/8, 1/16 or 1/32')
   t.is(quantizeReason(8), 'must be off, 1/4, 1/8, 1/16 or 1/32')
+})
+
+test('snapping a loop lists the notes that move, and where to', (t) => {
+  const notes = [
+    { midi: 60, tick: 0 },
+    { midi: 62, tick: 30 },
+    { midi: 64, tick: 100 },
+    { midi: 65, tick: 380 },
+  ]
+  const moves = snapLoopNotes(notes, '1/16', 96, { loop: 384 })
+  t.deepEqual(
+    moves.map(({ note, from, to }) => [note.midi, from, to]),
+    [
+      [62, 30, 24],
+      [64, 100, 96],
+      [65, 380, 0],
+    ]
+  )
+  // Nothing moves until the app moves it.
+  t.deepEqual(
+    notes.map((note) => note.tick),
+    [0, 30, 100, 380]
+  )
+})
+
+test('snapping a loop moves nothing with the grid off or on it already', (t) => {
+  const notes = [{ tick: 7 }, { tick: 50 }]
+  t.deepEqual(snapLoopNotes(notes, 'off', 96), [])
+  t.deepEqual(snapLoopNotes([{ tick: 0 }, { tick: 48 }], '1/8', 96), [])
+})
+
+test('snapping a loop part of the way moves notes toward the grid', (t) => {
+  const moves = snapLoopNotes([{ tick: 30 }], '1/16', 96, { strength: 0.5 })
+  t.deepEqual(
+    moves.map(({ from, to }) => [from, to]),
+    [[30, 27]]
+  )
 })
