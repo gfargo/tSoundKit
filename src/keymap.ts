@@ -14,6 +14,7 @@ export type SharedAction =
   | 'playStop'
   | 'takeBackNote'
   | 'takeBackLayer'
+  | 'bringBack'
   | 'clear'
   | 'tempoDown'
   | 'tempoUp'
@@ -69,6 +70,10 @@ export const SHARED_KEYS: KeyMap = {
       { name: 'backspace', meta: true },
     ],
     label: 'Take back the last layer',
+  },
+  bringBack: {
+    keys: [{ char: 'y', ctrl: true }],
+    label: 'Bring back what was taken back',
   },
   clear: { keys: [{ char: '\\', shift: false }], label: 'Clear (press twice)' },
   tempoDown: { keys: [{ char: '-' }], label: 'Tempo down (Shift: by 5)' },

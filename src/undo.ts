@@ -1,7 +1,7 @@
 /**
 A bounded undo history for things recorded one at a time, like loop notes or
 drum hits, so each app can take them back newest first with the same budget
-and the same flag.
+and the same flag, and bring back what it took back.
 */
 
 /**
@@ -46,23 +46,49 @@ export const clampUndoBudget = (value: number): number =>
 
 export type TakeBackOptions<T> = {
   /**
-  Take back only an item this accepts, such as one on the selected track.
-  Items it turns down stay in the history.
+  Take back (or bring back) only an item this accepts, such as one on the
+  selected track. Items it turns down stay where they are.
   */
   matches?: (item: T) => boolean
   /**
-  Items that no longer exist, dropped from the history on the way.
+  Items that no longer exist, or can't come back, dropped on the way.
   */
   isGone?: (item: T) => boolean
 }
 
 /**
-Keeps the newest `budget` items, oldest first. A budget of 0 keeps nothing,
-which turns one-at-a-time undo off.
+The newest item in `items` that `matches` accepts, removed from it, dropping
+gone items on the way.
+*/
+const takeNewest = <T>(
+  items: T[],
+  { matches, isGone }: TakeBackOptions<T>
+): T | undefined => {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!
+    if (isGone?.(item)) {
+      items.splice(index, 1)
+      continue
+    }
+
+    if (!matches || matches(item)) {
+      items.splice(index, 1)
+      return item
+    }
+  }
+
+  return undefined
+}
+
+/**
+Keeps the newest `budget` items, oldest first, and the items taken back
+since the last one was added, so they can be brought back. A budget of 0
+keeps nothing, which turns one-at-a-time undo off.
 */
 export class UndoHistory<T> {
   readonly budget: number
   private items: T[] = []
+  private takenBack: T[] = []
 
   constructor(budget = DEFAULT_UNDO_STEPS) {
     this.budget = clampUndoBudget(budget)
@@ -76,13 +102,22 @@ export class UndoHistory<T> {
   }
 
   /**
-  Remember a newly recorded item, dropping the oldest past the budget.
+  How many taken-back items can be brought back.
+  */
+  get redoSize(): number {
+    return this.takenBack.length
+  }
+
+  /**
+  Remember a newly recorded item, dropping the oldest past the budget. What
+  was taken back before it can no longer be brought back.
   */
   add(item: T): void {
     if (this.budget === 0) {
       return
     }
 
+    this.takenBack = []
     this.items.push(item)
     if (this.items.length > this.budget) {
       this.items.splice(0, this.items.length - this.budget)
@@ -91,23 +126,32 @@ export class UndoHistory<T> {
 
   /**
   Remove and return the newest item, or the newest one `matches` accepts.
-  Returns nothing when there is none left to take back.
+  Returns nothing when there is none left to take back. `bringBack` returns
+  it again.
   */
-  takeBack({ matches, isGone }: TakeBackOptions<T> = {}): T | undefined {
-    for (let index = this.items.length - 1; index >= 0; index--) {
-      const item = this.items[index]!
-      if (isGone?.(item)) {
-        this.items.splice(index, 1)
-        continue
-      }
-
-      if (!matches || matches(item)) {
-        this.items.splice(index, 1)
-        return item
-      }
+  takeBack(options: TakeBackOptions<T> = {}): T | undefined {
+    const item = takeNewest(this.items, options)
+    if (item !== undefined) {
+      this.takenBack.push(item)
     }
 
-    return undefined
+    return item
+  }
+
+  /**
+  Return the item taken back last, or the last one `matches` accepts, and
+  put it back in the history, so it can be taken back again. Returns nothing
+  when nothing taken back is left, or since a new item was added. `isGone`
+  here is for items that can no longer come back, such as notes on a layer
+  that was taken back since.
+  */
+  bringBack(options: TakeBackOptions<T> = {}): T | undefined {
+    const item = takeNewest(this.takenBack, options)
+    if (item !== undefined) {
+      this.items.push(item)
+    }
+
+    return item
   }
 
   /**
@@ -115,9 +159,11 @@ export class UndoHistory<T> {
   */
   forget(isGone: (item: T) => boolean): void {
     this.items = this.items.filter((item) => !isGone(item))
+    this.takenBack = this.takenBack.filter((item) => !isGone(item))
   }
 
   clear(): void {
     this.items = []
+    this.takenBack = []
   }
 }

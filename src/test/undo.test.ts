@@ -76,6 +76,84 @@ test('forgets items that went another way', (t) => {
   t.is(history.takeBack(), undefined)
 })
 
+test('brings back what was taken back, last first', (t) => {
+  const history = new UndoHistory<string>()
+  for (const item of ['a', 'b', 'c']) {
+    history.add(item)
+  }
+
+  t.is(history.takeBack(), 'c')
+  t.is(history.takeBack(), 'b')
+  t.is(history.redoSize, 2)
+  t.is(history.bringBack(), 'b')
+  t.is(history.bringBack(), 'c')
+  t.is(history.bringBack(), undefined)
+  t.is(history.size, 3)
+  t.is(history.redoSize, 0)
+  // What came back can be taken back again.
+  t.is(history.takeBack(), 'c')
+  t.is(history.bringBack(), 'c')
+})
+
+test('a new item ends what can be brought back', (t) => {
+  const history = new UndoHistory<string>()
+  history.add('a')
+  history.add('b')
+  t.is(history.takeBack(), 'b')
+  history.add('c')
+  t.is(history.redoSize, 0)
+  t.is(history.bringBack(), undefined)
+  t.is(history.takeBack(), 'c')
+  t.is(history.takeBack(), 'a')
+})
+
+test('brings back only what matches, and drops what cannot come back', (t) => {
+  const history = new UndoHistory<{ track: number; id: string }>()
+  for (const [track, id] of [
+    [0, 'a'],
+    [1, 'b'],
+    [0, 'c'],
+  ] as const) {
+    history.add({ track, id })
+  }
+
+  t.is(history.takeBack()?.id, 'c')
+  t.is(history.takeBack()?.id, 'b')
+  t.is(history.takeBack()?.id, 'a')
+  const onTrack = (track: number) => (item: { track: number }) =>
+    item.track === track
+  // A was taken back last, but b is the last on track 1.
+  t.is(history.bringBack({ matches: onTrack(1) })?.id, 'b')
+  t.is(history.redoSize, 2)
+  // The layer a was on went, so it can't come back, and c comes back.
+  t.is(history.bringBack({ isGone: (item) => item.id === 'a' })?.id, 'c')
+  t.is(history.redoSize, 0)
+})
+
+test('forget and clear reach what was taken back too', (t) => {
+  const history = new UndoHistory<number>()
+  for (const item of [1, 2, 3, 4]) {
+    history.add(item)
+  }
+
+  history.takeBack()
+  history.takeBack()
+  history.forget((item) => item === 4)
+  t.is(history.bringBack(), 3)
+  t.is(history.bringBack(), undefined)
+  history.takeBack()
+  history.clear()
+  t.is(history.size, 0)
+  t.is(history.redoSize, 0)
+})
+
+test('a budget of 0 brings nothing back', (t) => {
+  const history = new UndoHistory<number>(0)
+  history.add(1)
+  t.is(history.takeBack(), undefined)
+  t.is(history.bringBack(), undefined)
+})
+
 test('budgets come into range', (t) => {
   t.is(new UndoHistory().budget, DEFAULT_UNDO_STEPS)
   t.is(DEFAULT_UNDO_STEPS, 50)

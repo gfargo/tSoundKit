@@ -169,13 +169,21 @@ const last = history.takeBack({
   matches: (note) => note.track === track,
   isGone: (note) => !loop.has(note),
 })
+
+// Ctrl+Y: the note taken back last comes back, and can be taken back again.
+const again = history.bringBack({
+  matches: (note) => note.track === track,
+  isGone: (note) => !loop.hasLayer(note.layer),
+})
 ```
 
-Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does.
+`bringBack` returns what `takeBack` took, last first, and puts it back in the history. Recording something new ends that: once `add` is called, what was taken back before can't come back. Its `isGone` is for items that can no longer come back, such as notes on a layer that was taken back since; don't pass the take-back check there, as a note taken back is gone from the loop by design. `size` and `redoSize` say how many items each way there are.
+
+Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does. Both reach what was taken back too.
 
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` snaps to a grid, `9` saves a MIDI file, `?` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
