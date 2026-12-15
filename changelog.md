@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/gfargo/tSoundKit/compare/v0.14.0...v0.15.0) (2026-12-15)
+
+
+### 🌟 New Features
+
+* / opens the help in the shared key map, beside ? ([304d505](https://github.com/gfargo/tSoundKit/commit/304d5057e4bce30fd79d41b3d6e7028bae72d7c7))
+
 ## [0.14.0](https://github.com/gfargo/tSoundKit/compare/v0.13.0...v0.14.0) (2026-12-15)
 
 
