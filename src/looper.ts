@@ -84,6 +84,39 @@ export type NoteUndo =
   { result: 'undone'; note: LoopNote } | { result: 'used-up' | 'nothing' }
 
 /**
+What bringing back the last thing taken back did.
+- `note`: a note taken back came back.
+- `layer`: a layer taken back came back.
+- `nothing`: nothing was taken back since the last note was recorded.
+*/
+export type BringBack =
+  | { result: 'note'; note: LoopNote }
+  | { result: 'layer' }
+  | { result: 'nothing' }
+
+/**
+Something taken back, newest last, with where it was, so it can come back
+there.
+*/
+type TakenBack = {
+  kind: 'note' | 'layer'
+  layer: Layer
+  /**
+  The layer was the one being recorded.
+  */
+  recording: boolean
+  /**
+  Where the layer was among the layers, if it went: a whole layer, or the
+  one a note was the last of.
+  */
+  at: number | undefined
+  /**
+  Where the note was in its layer.
+  */
+  index: number
+}
+
+/**
 One recorded note.
 */
 export type LoopNote = {
@@ -262,6 +295,11 @@ export class Looper {
   Recorded notes that can be taken back one at a time, newest first.
   */
   private readonly history: UndoHistory<LoopNote>
+  /**
+  Notes and layers taken back since the last note was recorded, newest
+  last, so they can be brought back. The notes themselves are in `history`.
+  */
+  private takenBack: TakenBack[] = []
 
   constructor(
     private readonly engine: LoopEngine,
@@ -496,7 +534,7 @@ export class Looper {
     if (this.state === 'first') {
       // A first loop that never closed has no length; start over.
       this.layers = []
-      this.history.clear()
+      this.forgetTakenBack()
     }
 
     this.state = 'stopped'
@@ -645,6 +683,8 @@ export class Looper {
     const note: LoopNote = { midi, tick, length: 0, velocity, cycle }
     this.recording ??= { notes: [] }
     this.recording.notes.push(note)
+    // What was taken back can't come back once something new is recorded.
+    this.endBringingBack()
     this.history.add(note)
     const handle = { note, startTick: raw }
     this.held.add(handle)
@@ -722,7 +762,7 @@ export class Looper {
   */
   open(loop: KeptLoop, { keepTempo = false } = {}): void {
     this.held.clear()
-    this.history.clear()
+    this.forgetTakenBack()
     this.recording = undefined
     this.stop()
     this.loopTicks = loop.loopTicks
@@ -754,19 +794,32 @@ export class Looper {
       return { result: 'nothing' }
     }
 
+    // Notes on a layer taken back stay in the history, as the layer can
+    // come back with them.
     const note = this.history.takeBack({
-      isGone: (item) => this.layerOf(item) === undefined,
+      matches: (item) => this.layerOf(item) !== undefined,
     })
     const layer = note && this.layerOf(note)
     if (!note || !layer) {
       return { result: 'used-up' }
     }
 
-    layer.notes.splice(layer.notes.indexOf(note), 1)
+    const index = layer.notes.indexOf(note)
+    layer.notes.splice(index, 1)
     this.dropHeld([note])
+    let at: number | undefined
     if (layer.notes.length === 0 && layer !== this.recording) {
-      this.layers.splice(this.layers.indexOf(layer), 1)
+      at = this.layers.indexOf(layer)
+      this.layers.splice(at, 1)
     }
+
+    this.takenBack.push({
+      kind: 'note',
+      layer,
+      recording: layer === this.recording,
+      at,
+      index,
+    })
 
     // Only this pitch stops; the rest of the loop plays on.
     this.engine.silenceLoopNote(note.midi)
@@ -779,8 +832,10 @@ export class Looper {
   */
   undoLayer(): boolean {
     let layer: Layer
-    if (this.recording && this.recording.notes.length > 0) {
-      layer = this.recording
+    const recording =
+      this.recording !== undefined && this.recording.notes.length > 0
+    if (recording) {
+      layer = this.recording!
       this.recording = undefined
     } else if (this.layers.length > 0) {
       layer = this.layers.pop()!
@@ -789,8 +844,15 @@ export class Looper {
     }
 
     this.dropHeld(layer.notes)
-    const gone = new Set(layer.notes)
-    this.history.forget((note) => gone.has(note))
+    // Its notes stay in the history, to be taken back one at a time again
+    // if the layer is brought back.
+    this.takenBack.push({
+      kind: 'layer',
+      layer,
+      recording,
+      at: recording ? undefined : this.layers.length,
+      index: 0,
+    })
     this.engine.silenceLoop()
     this.reschedule()
     this.changed()
@@ -798,11 +860,54 @@ export class Looper {
   }
 
   /**
+  Bring back the note or layer taken back last, where it was. Each time
+  brings back one more, newest first, until a new note is recorded.
+  */
+  bringBack(): BringBack {
+    const taken = this.takenBack.pop()
+    if (!taken) {
+      return { result: 'nothing' }
+    }
+
+    const { kind, layer } = taken
+    if (kind === 'layer') {
+      for (const note of layer.notes) {
+        this.fitToLoop(note)
+      }
+
+      this.restoreLayer(taken)
+      this.changed()
+      return { result: 'layer' }
+    }
+
+    const note = this.history.bringBack()
+    if (!note) {
+      return { result: 'nothing' }
+    }
+
+    this.fitToLoop(note)
+    if (!this.hasLayer(layer)) {
+      this.restoreLayer(taken)
+    }
+
+    layer.notes.splice(Math.min(taken.index, layer.notes.length), 0, note)
+    this.changed()
+    return { result: 'note', note: { ...note } }
+  }
+
+  /**
+  How many notes and layers can be brought back.
+  */
+  get canBringBack(): number {
+    return this.takenBack.length
+  }
+
+  /**
   Forget the loop: every layer and its length.
   */
   clear(): void {
     this.held.clear()
-    this.history.clear()
+    this.forgetTakenBack()
     this.recording = undefined
     this.stop()
     this.layers = []
@@ -930,6 +1035,60 @@ export class Looper {
         this.held.delete(handle)
       }
     }
+  }
+
+  private hasLayer(layer: Layer): boolean {
+    return this.layers.includes(layer) || this.recording === layer
+  }
+
+  /**
+  Put a layer taken back where it was: recording again if it was being
+  recorded and still could be, or among the layers.
+  */
+  private restoreLayer({ layer, recording, at }: TakenBack): void {
+    if (recording && this.recordingNow && this.recording === undefined) {
+      this.recording = layer
+      return
+    }
+
+    this.layers.splice(
+      Math.min(at ?? this.layers.length, this.layers.length),
+      0,
+      layer
+    )
+  }
+
+  /**
+  A note taken back before the first loop closed comes back folded into it,
+  as the notes kept then were.
+  */
+  private fitToLoop(note: LoopNote): void {
+    const loop = this.loopTicks
+    if (loop === 0 || (note.tick >= 0 && note.tick < loop)) {
+      return
+    }
+
+    note.cycle = Math.floor(note.tick / loop)
+    note.tick = wrap(note.tick, loop)
+    note.length = Math.min(note.length, loop)
+  }
+
+  /**
+  Nothing taken back can come back any more: the notes of layers taken
+  back leave the history.
+  */
+  private endBringingBack(): void {
+    if (this.takenBack.length === 0) {
+      return
+    }
+
+    this.takenBack = []
+    this.history.forget((note) => this.layerOf(note) === undefined)
+  }
+
+  private forgetTakenBack(): void {
+    this.takenBack = []
+    this.history.clear()
   }
 
   private layerOf(note: LoopNote): Layer | undefined {

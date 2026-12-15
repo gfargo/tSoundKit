@@ -82,7 +82,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
 | `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                         |
-| `@gfargo/tsoundkit/looper`      | The loop recorder the keyboard apps share: count in, record, close on whole bars, overdub layers, take back notes and layers, and stay on the shared beat grid  |
+| `@gfargo/tsoundkit/looper`      | The loop recorder the keyboard apps share: count in, record, close on whole bars, overdub, take back and bring back notes and layers, and stay on the beat grid |
 | `@gfargo/tsoundkit/loop-file`   | Keep the loop between sessions: its file format, saving as you go, and a lock so two copies of an app never write over each other                               |
 
 ## Streaming sound to a player
@@ -454,7 +454,7 @@ const bpm = taps.tap(output.now()) // undefined after the first tap, then the te
 
 ## Recording loops
 
-`Looper` from `@gfargo/tsoundkit/looper` is the loop recorder tPiano plays with, for any app that plays notes from a keyboard. Enter arms it and a click counts in, the first note starts the loop, Enter again closes it on a whole number of bars, and every pass after that can add a layer on top. Backspace-style undo takes back the newest note or the newest layer.
+`Looper` from `@gfargo/tsoundkit/looper` is the loop recorder tPiano plays with, for any app that plays notes from a keyboard. Enter arms it and a click counts in, the first note starts the loop, Enter again closes it on a whole number of bars, and every pass after that can add a layer on top. Backspace-style undo takes back the newest note or the newest layer, and `bringBack` brings back what was taken back.
 
 It needs a `LoopEngine` from the app's sound output: the next frame to render, a hook called before each block, and a way to play a note or a click at an exact frame:
 
@@ -474,7 +474,10 @@ looper.noteEnd(held) // and comes up
 looper.record() // close the loop on whole bars; later passes overdub
 looper.undoNote()
 looper.undoLayer()
+looper.bringBack() // { result: 'layer' }, then { result: 'note', note }
 ```
+
+`bringBack` (on Ctrl+Y in the shared key map) brings back the note or layer taken back last, where it was, one each time, newest first. It returns `{ result: 'note', note }`, `{ result: 'layer' }` or `{ result: 'nothing' }`, so an app can say "Brought back a note" or "Nothing to bring back". `canBringBack` says how many can come back. Recording a new note ends it, as do `clear`, `open` and stopping a first take. Notes come back only as far as the `undoNotes` budget took them; layers always can.
 
 Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps.
 
