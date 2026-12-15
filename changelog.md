@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.12.0](https://github.com/gfargo/tSoundKit/compare/v0.11.0...v0.12.0) (2026-12-15)
+
+
+### 🌟 New Features
+
+* bring back what was taken back, on Ctrl+Y ([7a06fd3](https://github.com/gfargo/tSoundKit/commit/7a06fd36dbc9f66d126887a8b50fa95ca7d9d456)), refs [#84](https://github.com/gfargo/tSoundKit/issues/84)
+* let apps set the click volume ([59fdf0c](https://github.com/gfargo/tSoundKit/commit/59fdf0cdcfad427c6eeafc4141c916e405bca199))
+* show that play waits for the next bar, with a beat countdown ([372be42](https://github.com/gfargo/tSoundKit/commit/372be425a4fa1109da55ad1c170039c5400f7d65)), refs [#83](https://github.com/gfargo/tSoundKit/issues/83)
+
+
+### 🐞 Bug Fixes
+
+* call onEnd for a recording that fills up before it settles ([cd124c4](https://github.com/gfargo/tSoundKit/commit/cd124c43bd065c77c6a280a145de53be0db55723))
+* keep slices on their own keys when one is missing ([c8ec6b8](https://github.com/gfargo/tSoundKit/commit/c8ec6b886b226deeea5986754610a3a67119e418))
+* let the grid helpers take a grid as typed, like 16th ([fbba4f0](https://github.com/gfargo/tSoundKit/commit/fbba4f09f32daf89850b1b5aa9c84e428cb0306c))
+* load slices as long as the take they were cut from ([e64fc0b](https://github.com/gfargo/tSoundKit/commit/e64fc0b725884ba8863bb549d4d3ceb9e62768c4))
+* stop the record buffer from growing past its limit ([4c79771](https://github.com/gfargo/tSoundKit/commit/4c79771a82e8e76753e19d38ce6afd5c53316791))
+
 ## [0.11.0](https://github.com/gfargo/tSoundKit/compare/v0.10.0...v0.11.0) (2026-12-14)
 
 
