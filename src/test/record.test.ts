@@ -394,6 +394,81 @@ test('a recording too short to settle still counts', async (t) => {
   t.is(audio.length, 50)
 })
 
+/**
+The first end `onEnd` reports, or undefined if none comes within a second.
+*/
+const firstEnd = () => {
+  let report: (end: RecordingEnd) => void = () => undefined
+  const reported = new Promise<RecordingEnd | undefined>((resolve) => {
+    report = resolve
+    setTimeout(() => {
+      resolve(undefined)
+    }, 1000)
+  })
+  return {
+    onEnd(end: RecordingEnd) {
+      report(end)
+    },
+    reported,
+  }
+}
+
+test('a recording full before it settles still calls onEnd', async (t) => {
+  const fake = new FakeRecorder()
+  const { onEnd, reported } = firstEnd()
+  const { recording } = await startRecording({
+    appName: 'tSampler',
+    sampleRate: 1000,
+    maxSeconds: 0.05,
+    recorders: [{ name: 'fake', command: 'fake', args: () => [] }],
+    available: () => true,
+    settleMs: 200,
+    spawn() {
+      setImmediate(() => {
+        fake.send(tone(80))
+      })
+      return asProcess(fake)
+    },
+    onEnd,
+  })
+  t.truthy(recording)
+  t.deepEqual(await reported, { kind: 'full' })
+  const audio = await recording!.stop()
+  t.is(audio.length, 50)
+})
+
+test('a recording full before it settles calls onEnd while it winds down', async (t) => {
+  const fake = new FakeRecorder()
+  const { onEnd, reported } = firstEnd()
+  // It hasn't quit yet when the settle time is up.
+  fake.kill = (signal: NodeJS.Signals) => {
+    fake.signals.push(signal)
+    return true
+  }
+
+  const { recording } = await startRecording({
+    appName: 'tSampler',
+    sampleRate: 1000,
+    maxSeconds: 0.05,
+    recorders: [{ name: 'fake', command: 'fake', args: () => [] }],
+    available: () => true,
+    settleMs: 20,
+    stopWaitMs: 50,
+    spawn() {
+      setImmediate(() => {
+        fake.send(tone(80))
+      })
+      return asProcess(fake)
+    },
+    onEnd,
+  })
+  t.truthy(recording)
+  t.deepEqual(await reported, { kind: 'full' })
+  fake.quit(0)
+  const audio = await recording!.stop()
+  t.is(audio.length, 50)
+})
+
 test('bad options are refused', async (t) => {
   await t.throwsAsync(startRecording({ appName: 'x', sampleRate: 0 }))
   await t.throwsAsync(startRecording({ appName: 'x', maxSeconds: -1 }))
