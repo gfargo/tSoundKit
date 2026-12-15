@@ -25,7 +25,6 @@ const pianoNoteKeys = "awsedftgyhujkolp;'"
 
 const piano = {
   shared: keyMap({
-    playStop: { keys: [{ name: 'tab' }] },
     help: {
       keys: [
         { char: '/', shift: true },
@@ -36,7 +35,7 @@ const piano = {
   own: {
     notes: { keys: chars(pianoNoteKeys, false), label: 'Play notes' },
     accent: { keys: chars(pianoNoteKeys, true), label: 'Play a note louder' },
-    pedal: { keys: [{ name: 'space' }], label: 'Sustain pedal' },
+    pedal: { keys: [{ char: 'n' }], label: 'Sustain pedal' },
     octave: {
       keys: [{ char: 'z' }, { char: 'x' }, { name: 'down' }, { name: 'up' }],
       label: 'Octave down / up',
@@ -153,7 +152,6 @@ test('keyDifferences lists each kind, in order', (t) => {
   })
   const own = {
     patterns: { keys: chars('58'), label: 'Pattern' },
-    screens: { keys: [{ name: 'tab' as const }], label: 'Screens' },
     find: { keys: chars('/', false), label: 'Find' },
   }
   t.deepEqual(
@@ -164,13 +162,6 @@ test('keyDifferences lists each kind, in order', (t) => {
       { kind: 'keys', action: 'help', keys: [{ char: '/' }] },
       { kind: 'ownKey', own: 'patterns', key: '5', action: 'click' },
       { kind: 'ownKey', own: 'patterns', key: '8', action: 'quantize' },
-      {
-        kind: 'otherApp',
-        own: 'screens',
-        key: 'Tab',
-        app: 'tpiano',
-        action: 'playStop',
-      },
       {
         kind: 'otherApp',
         own: 'find',
@@ -263,6 +254,63 @@ test('every known difference has a reason', (t) => {
   for (const app of APPS) {
     for (const { reason } of KNOWN_KEY_DIFFERENCES[app]) {
       t.regex(reason, /^\S.*[^.]$/v, app)
+    }
+  }
+})
+
+test('tPiano plays and stops on Space, and its pedal on N needs no entry', (t) => {
+  t.deepEqual(piano.shared.playStop?.keys, SHARED_KEYS.playStop.keys)
+  const otherApps = {
+    tdrums: knownKeyMap('tdrums'),
+    tband: knownKeyMap('tband'),
+  }
+  // N isn't a shared key and no app moved a shared action onto it. tDrums's
+  // N is its own note-repeat key, which the check doesn't compare.
+  t.deepEqual(
+    keyDifferences(piano.shared, { pedal: piano.own.pedal }, otherApps),
+    keyDifferences(piano.shared, {}, otherApps)
+  )
+  t.deepEqual(
+    unexpectedKeyDifferences('tpiano', piano.shared, {
+      pedal: piano.own.pedal,
+    }).filter(({ status }) => status === 'unexpected'),
+    []
+  )
+  // The old layout, with the pedal on Space and play / stop on Tab, now
+  // shows up in tPiano, and Tab in tDrums and tBand no longer needs an entry.
+  t.deepEqual(
+    unexpectedKeyDifferences(
+      'tpiano',
+      keyMap({ ...piano.shared, playStop: { keys: [{ name: 'tab' }] } }),
+      { ...piano.own, pedal: { keys: [{ name: 'space' }], label: 'Pedal' } }
+    ),
+    [
+      {
+        status: 'unexpected',
+        difference: {
+          kind: 'keys',
+          action: 'playStop',
+          keys: [{ name: 'tab' }],
+        },
+      },
+      {
+        status: 'unexpected',
+        difference: {
+          kind: 'ownKey',
+          own: 'pedal',
+          key: 'Space',
+          action: 'playStop',
+        },
+      },
+    ]
+  )
+  for (const app of APPS) {
+    for (const { difference } of KNOWN_KEY_DIFFERENCES[app]) {
+      t.false(
+        JSON.stringify(difference).includes('"Tab"') ||
+          JSON.stringify(difference).includes('"tab"'),
+        describeKeyDifference(difference)
+      )
     }
   }
 })

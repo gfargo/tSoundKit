@@ -119,16 +119,16 @@ test('other keys are not shared actions', (t) => {
 })
 
 test('an app can move or drop an action', (t) => {
-  const piano = keyMap({
+  const app = keyMap({
     playStop: { keys: [{ name: 'tab' }] },
     quantize: { label: 'Snap new notes to a grid' },
     clear: undefined,
   })
-  t.is(actionFor(piano, ' ', key()), undefined)
-  t.is(actionFor(piano, '', key({ tab: true })), 'playStop')
-  t.is(actionFor(piano, '\\', key()), undefined)
-  t.is(piano.quantize?.label, 'Snap new notes to a grid')
-  t.deepEqual(piano.quantize?.keys, SHARED_KEYS.quantize.keys)
+  t.is(actionFor(app, ' ', key()), undefined)
+  t.is(actionFor(app, '', key({ tab: true })), 'playStop')
+  t.is(actionFor(app, '\\', key()), undefined)
+  t.is(app.quantize?.label, 'Snap new notes to a grid')
+  t.deepEqual(app.quantize?.keys, SHARED_KEYS.quantize.keys)
 })
 
 test('help rows name the keys', (t) => {
