@@ -267,12 +267,18 @@ export const pitchSound = (
 /**
 How an instrument plays a set: `pitched` plays a slice at every key, higher
 or lower from its own note; `keys` puts each slice on a key of its own, in
-order, at its own pitch.
+order, at its own pitch. Slices named "1", "2", ... keep their own keys,
+so one missing from a set leaves its key silent.
 */
 export type InstrumentMode = 'pitched' | 'keys'
 
 export type InstrumentSlice = {
   sound: Float32Array
+  /**
+  Its number in the set, "1" for the first, as `loadSliceSet` names it.
+  In `keys` mode it picks the slice's key.
+  */
+  name?: string
   /**
   The MIDI note the slice sounds at, where it's known.
   */
@@ -327,7 +333,8 @@ export class SampledInstrument {
   readonly firstNote: number
   readonly range: number
   readonly #zones: Array<{ sound: Float32Array; note: number }>
-  readonly #slices: readonly InstrumentSlice[]
+  readonly #keys: ReadonlyMap<number, Float32Array>
+  readonly #span: number
   readonly #maxSeconds: number
   readonly #cacheSize: number
   readonly #cache = new Map<number, Float32Array | undefined>()
@@ -349,7 +356,24 @@ export class SampledInstrument {
     this.sampleRate = sampleRate
     this.firstNote = firstNote
     this.range = range
-    this.#slices = slices
+    // Slices keep the key of their number, so a missing one leaves a gap
+    // and the rest stay put. Without numbers they go in order.
+    const places = slices.map((each) => Number(each.name))
+    const numbered =
+      places.every((place) => Number.isSafeInteger(place) && place >= 1) &&
+      new Set(places).size === places.length
+    this.#keys = new Map(
+      slices.map((each, index) => [
+        numbered ? places[index]! - 1 : index,
+        each.sound,
+      ])
+    )
+    let span = 0
+    for (const place of this.#keys.keys()) {
+      span = Math.max(span, place + 1)
+    }
+
+    this.#span = span
     this.#maxSeconds = maxSeconds
     this.#cacheSize = Math.max(1, cacheSize)
     if (slice === undefined) {
@@ -383,7 +407,7 @@ export class SampledInstrument {
 
   get highest(): number {
     return this.mode === 'keys'
-      ? this.firstNote + this.#slices.length - 1
+      ? this.firstNote + this.#span - 1
       : Math.min(127, (this.#zones.at(-1)?.note ?? -1) + this.range)
   }
 
@@ -418,7 +442,7 @@ export class SampledInstrument {
 
   #make(midi: number): Float32Array | undefined {
     if (this.mode === 'keys') {
-      return this.#slices[midi - this.firstNote]?.sound
+      return this.#keys.get(midi - this.firstNote)
     }
 
     let zone = this.#zones[0]
