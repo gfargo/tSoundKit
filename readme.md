@@ -16,6 +16,7 @@ Making sound in a terminal app means streaming raw audio to whatever player the 
 - **WAV in and out:** read and write WAV files, and resample sounds to the output rate without aliasing
 - **Your own samples:** record from the microphone through whatever recorder the machine has, trim the silence, and cut a take into slices by hand, evenly or at each hit, saved where every app can load them
 - **Sound design helpers:** filters, seeded noise, normalize, oversampled drive, bit crush, fades and silence trimming
+- **A synth to play:** band-limited oscillators, envelopes, a ladder filter, an LFO and voices that share them, with patches as plain JSON, an arpeggiator and chords from one key
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
 - **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
 
@@ -29,30 +30,34 @@ npm install @gfargo/tsoundkit
 
 Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
-| Import                          | What it does                                                                                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                      |
-| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing              |
-| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                              |
-| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                                      |
-| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't               |
-| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                            |
-| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                     |
-| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                    |
-| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                          |
-| `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs         |
-| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                         |
-| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps |
-| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                          |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                      |
-| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                 |
-| `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits          |
-| `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                              |
-| `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                      |
-| `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                   |
-| `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                 |
-| `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                       |
-| `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                      |
+| Import                          | What it does                                                                                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                         |
+| `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing                 |
+| `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                                 |
+| `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                                         |
+| `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't                  |
+| `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                               |
+| `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                        |
+| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                       |
+| `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
+| `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
+| `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
+| `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
+| `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                         |
+| `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
+| `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
+| `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
+| `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                         |
+| `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                      |
+| `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
+| `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
+| `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                         |
+| `@gfargo/tsoundkit/synth`       | A polyphonic subtractive synth: band-limited oscillators, envelopes, ladder and state-variable filters, an LFO, and voices played by note, poly, mono or legato |
+| `@gfargo/tsoundkit/patches`     | Synth sounds as plain JSON: every setting with its range, steps and how to write it, checks for a saved patch, and a set of ready-made sounds                   |
+| `@gfargo/tsoundkit/arp`         | An arpeggiator: up, down, both ways, in pressed order, at random or as chords, across octaves, with hold, stepped by the app's own clock                        |
+| `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
 
 ## Streaming sound to a player
 
@@ -681,6 +686,71 @@ voice.play(piano.soundFor(64)) // the slice pitched to E4, or undefined out of r
 
 In `pitched` mode every slice with a note is a zone, and each key plays the nearest one moved up or down to its pitch, within `range` semitones (36). A set with no notes plays its first slice from `root` (60, middle C), and `slice` picks one slice to play alone. In `keys` mode slice 1 is on `firstNote` (48), slice 2 on the key above and so on. Pitched sounds are cut to `maxSeconds` (12) and the last `cacheSize` (64) are kept, so a key plays at once the second time. `pitchSound`, `parseNoteName`, `noteFrequency` and `frequencyNote` are there to use alone too.
 
+## Playing a synth
+
+`PolySynth` from `@gfargo/tsoundkit/synth` is a whole synthesizer: two oscillators with a sub and noise, a filter with its own envelope, an amp envelope and an LFO, on as many voices as you give it. Play it by MIDI note and mix its sound into your renderer:
+
+```ts
+import { PATCHES } from '@gfargo/tsoundkit/patches'
+import { PolySynth } from '@gfargo/tsoundkit/synth'
+
+const synth = new PolySynth(44_100, PATCHES[1], { voices: 8 })
+synth.noteOn(60, 0.8)
+synth.noteOn(64, 0.8)
+
+// In your renderer: adds `count` frames into the two channels from `offset`.
+synth.render(left, right, offset, count)
+
+synth.noteOff(60)
+```
+
+Call `noteOn` and `noteOff` at the frame where the note falls and render the block in pieces around them, and notes land exactly in time. In `poly` mode each note takes a free voice, or else the quietest one ringing out, or else the oldest held. `mono` and `legato` play the newest key held and go back to the one before when it's let go, gliding between them if the patch says to; legato only starts its envelopes again from silence. `setSustain` is a sustain pedal, `releaseAll` lets every note ring out and `silence` stops them at once. `held` lists the keys down and `notes` everything still sounding.
+
+Set `synth.patch` to a new patch at any time. The continuous settings ease to their new values over about 12 ms, so sweeping a knob while a chord rings never clicks.
+
+The parts work on their own too, a sample at a time: `oscillator` (saw, square with pulse width, triangle and sine, the saw and square band-limited), `Envelope`, `LadderFilter` (four-pole, with resonance up to self-oscillation), `StateVariableFilter` (low-pass, high-pass, band-pass and notch), `Lfo` (including sample and hold) and `fastTanh` for saturation.
+
+### Patches
+
+A patch from `@gfargo/tsoundkit/patches` is plain JSON, so an app can save it as it is. `PATCH_PARAMS` describes every setting in panel order: its section, a short label, and for a number its range, its step and Shift step, and how to write it ("1.2 kHz", "40 ms", "+7"). With it, a panel never needs to know a patch's fields:
+
+```ts
+import { nudgePatch, paramText, PATCH_PARAMS } from '@gfargo/tsoundkit/patches'
+
+for (const param of PATCH_PARAMS) {
+  console.log(param.section, param.label, paramText(patch, param.key))
+}
+
+patch = nudgePatch(patch, 'cutoff', 1) // one step up
+patch = nudgePatch(patch, 'wave1', -1) // the previous wave, wrapping round
+```
+
+`parsePatch` reads a saved patch, fills anything missing from `DEFAULT_PATCH`, clamps numbers into range and lists what was wrong. `PATCHES` holds ready-made sounds: pads, strings, brass, leads, a pluck, a bell, an organ, basses and a wobble.
+
+### Arpeggios and chords
+
+An `Arpeggiator` from `@gfargo/tsoundkit/arp` decides which notes play on each step, and your clock decides when, so it stays on the app's beat grid or the shared sync grid. Call `press` and `release` as keys go down and up, and `next` on each step:
+
+```ts
+import { Arpeggiator, arpRateBeats } from '@gfargo/tsoundkit/arp'
+
+const arp = new Arpeggiator({
+  mode: 'up-down',
+  rate: '1/16',
+  octaves: 2,
+  gate: 0.5,
+  hold: true,
+})
+arp.press(60)
+arp.press(64)
+const stepBeats = arpRateBeats(arp.settings.rate)
+// On each step: play arp.next() for stepBeats × gate.
+```
+
+With hold on, the pattern keeps playing after the keys come up, and the next key pressed with none held starts a new one. A key added mid-run joins the pattern where it's playing rather than sending it back to the start.
+
+`chordNotes(root, shape)` from `@gfargo/tsoundkit/chords` builds a chord from one key, from the shapes in `CHORD_SHAPES`, and `chordName(notes)` names what a set of notes makes, such as "C major", "Am7", "G7/B" or "perfect 5th".
+
 ## Starting without a terminal
 
 ```ts
@@ -705,7 +775,7 @@ if (problem !== undefined) {
 
 ## What stays in each app
 
-All four apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, tBand renders synth tracks, and tBass plays one bass voice through a resonant filter, so their engines differ by design.
+All the apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, tBand renders synth tracks, tBass plays one bass voice through a resonant filter, and tSynth plays `PolySynth`, so their engines differ by design.
 
 ## Development
 
