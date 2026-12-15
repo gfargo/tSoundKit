@@ -900,3 +900,67 @@ export const syncStatus = (
   const choices = syncStatusChoices(link, { inTime })
   return choices.find((text) => text.length <= room) ?? choices.at(-1)!
 }
+
+/**
+Whole beats from `now` until play starts at `startsAt`, rounded up, at
+`tempo` beats per minute: 1 in the last beat before it, 0 once it has
+started. Both times on the same clock, in seconds.
+*/
+export const beatsUntil = (
+  startsAt: number,
+  now: number,
+  tempo: number
+): number => {
+  const beats = ((startsAt - now) * tempo) / 60
+  // A time a rounding error before the start is on it.
+  return Math.max(0, Math.ceil(beats - 1e-9))
+}
+
+export type BarWait = {
+  /**
+  When play starts, such as the bar `nextBarAt` gave, in seconds.
+  */
+  startsAt: number
+  /**
+  The time now, on the same clock as `startsAt`.
+  */
+  now: number
+  /**
+  Beats per minute, for the countdown.
+  */
+  tempo: number
+}
+
+/**
+What to show while play waits for the next bar, longest first, for a screen
+to pick what fits: "starts on the next bar, in 3 beats" down to "in 3".
+Nothing once play has started. Lowercase, to follow a glyph or a label.
+*/
+export const barWaitChoices = ({ startsAt, now, tempo }: BarWait): string[] => {
+  const beats = beatsUntil(startsAt, now, tempo)
+  if (beats === 0) {
+    return []
+  }
+
+  const count = `in ${beats} beat${beats === 1 ? '' : 's'}`
+  return [
+    `starts on the next bar, ${count}`,
+    'starts on the next bar',
+    `starts ${count}`,
+    count,
+    `in ${beats}`,
+  ]
+}
+
+/**
+What to show while play waits for the next bar, the same way in every app:
+the longest wording that fits in `room` characters, and never shorter than
+the shortest. Nothing once play has started, so the app shows "playing".
+*/
+export const barWait = ({
+  room = Infinity,
+  ...wait
+}: BarWait & { room?: number }): string | undefined => {
+  const choices = barWaitChoices(wait)
+  return choices.find((text) => text.length <= room) ?? choices.at(-1)
+}
