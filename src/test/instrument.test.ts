@@ -6,6 +6,7 @@ import {
   detectPitch,
   frequencyNote,
   instrumentFromSet,
+  loopSound,
   noteFrequency,
   noteName,
   parseNoteName,
@@ -267,4 +268,191 @@ test('an instrument with no slices plays nothing', (t) => {
   const instrument = new SampledInstrument([], { sampleRate: rate })
   t.is(instrument.soundFor(60), undefined)
   t.deepEqual(instrument.roots, [])
+})
+
+/**
+A steady note that never dies away, like a held organ or sung note.
+*/
+const steady = (midi: number, seconds: number, sampleRate = rate) => {
+  const frequency = noteFrequency(midi)
+  const data = new Float32Array(Math.round(seconds * sampleRate))
+  for (let index = 0; index < data.length; index++) {
+    data[index] =
+      0.5 *
+      Math.sin((2 * Math.PI * frequency * index) / sampleRate) *
+      Math.min(1, index / (0.005 * sampleRate))
+  }
+
+  return data
+}
+
+/**
+Play a looped sound for `frames` frames, going round as a player does.
+*/
+const playLooped = (
+  sound: Float32Array,
+  loopFrom: number,
+  frames: number
+): Float32Array => {
+  const out = new Float32Array(frames)
+  const loop = sound.length - loopFrom
+  for (let offset = 0; offset < frames; offset++) {
+    out[offset] =
+      offset < sound.length
+        ? sound[offset]!
+        : sound[loopFrom + ((offset - loopFrom) % loop)]!
+  }
+
+  return out
+}
+
+/**
+The biggest jump between two samples next to each other.
+*/
+const biggestStep = (data: Float32Array, from = 1): number => {
+  let biggest = 0
+  for (let index = Math.max(1, from); index < data.length; index++) {
+    biggest = Math.max(biggest, Math.abs(data[index]! - data[index - 1]!))
+  }
+
+  return biggest
+}
+
+test('a loop is cut at its end and blended so going round is smooth', (t) => {
+  const sound = steady(57, 1)
+  // A loop whose length isn't a whole number of cycles: a plain jump back
+  // from its end to its start lands mid-wave.
+  const loop = { start: 5000, end: 15_160 }
+  const plainJump = Math.abs(sound[loop.end - 1]! - sound[loop.start]!)
+  const looped = loopSound(sound, loop, rate)!
+  t.is(looped.sound.length, loop.end)
+  t.is(looped.loopFrom, loop.start)
+  // The attack is left as it was.
+  t.deepEqual(
+    looped.sound.subarray(0, loop.start),
+    sound.subarray(0, loop.start)
+  )
+  const seam = Math.abs(looped.sound[loop.end - 1]! - looped.sound[loop.start]!)
+  t.true(plainJump > 0.5)
+  // No bigger than a step anywhere in the wave itself.
+  t.true(seam <= biggestStep(sound) * 1.05)
+  const played = playLooped(looped.sound, looped.loopFrom, rate * 3)
+  t.true(biggestStep(played) <= biggestStep(sound) * 1.05)
+})
+
+test('a loop outside the sound or too short to repeat is refused', (t) => {
+  const sound = steady(60, 0.5)
+  t.is(loopSound(sound, { start: -1, end: 100 }, rate), undefined)
+  t.is(loopSound(sound, { start: 100, end: 101 }, rate), undefined)
+  t.is(loopSound(sound, { start: 200, end: 100 }, rate), undefined)
+  t.is(
+    loopSound(sound, { start: sound.length, end: sound.length + 500 }, rate),
+    undefined
+  )
+  // An end past the sound is pulled in to it.
+  t.is(
+    loopSound(sound, { start: 100, end: sound.length + 500 }, rate)!.sound
+      .length,
+    sound.length
+  )
+  // A loop from the very start has nothing before it to blend with, and
+  // still loops.
+  t.is(loopSound(sound, { start: 0, end: 4000 }, rate)!.loopFrom, 0)
+})
+
+test('a held note keeps ringing from its loop, and a played one does not', (t) => {
+  const sound = steady(60, 0.5)
+  const loop = { start: 3000, end: 9000 }
+  const instrument = new SampledInstrument([{ sound, note: 60, loop }], {
+    sampleRate: rate,
+  })
+  t.true(instrument.loops)
+  // The sound to play once is the whole slice, as before.
+  t.is(instrument.soundFor(60)!.length, sound.length)
+  const held = instrument.noteFor(60)!
+  t.is(held.sound.length, loop.end)
+  t.is(held.loopFrom, loop.start)
+  t.is(instrument.noteFor(60), held)
+
+  // An octave up the loop is half as long, and still smooth going round.
+  const up = instrument.noteFor(72)!
+  t.true(Math.abs(up.sound.length - loop.end / 2) <= 1)
+  t.true(Math.abs(up.loopFrom! - loop.start / 2) <= 1)
+  const played = playLooped(up.sound, up.loopFrom!, rate * 4)
+  t.true(biggestStep(played) <= biggestStep(instrument.soundFor(72)!) * 1.2)
+  // Seconds after the slice would have ended, it's as loud as at the start.
+  let late = 0
+  for (const value of played.subarray(rate * 3)) {
+    late = Math.max(late, Math.abs(value))
+  }
+
+  t.true(late > 0.45)
+})
+
+test('a slice with no loop plays once when held', (t) => {
+  const instrument = new SampledInstrument([{ sound: pluck(60), note: 60 }], {
+    sampleRate: rate,
+  })
+  t.false(instrument.loops)
+  const held = instrument.noteFor(64)!
+  t.is(held.sound, instrument.soundFor(64)!)
+  t.false('loopFrom' in held)
+  t.is(instrument.noteFor(200), undefined)
+})
+
+test('a loop pitched so low it would end past the longest length plays once', (t) => {
+  const sound = steady(60, 4)
+  const instrument = new SampledInstrument(
+    [{ sound, note: 60, loop: { start: 1000, end: sound.length - 10 } }],
+    { sampleRate: rate, maxSeconds: 12 }
+  )
+  // Two octaves down the loop would end at 16 seconds.
+  const low = instrument.noteFor(36)!
+  t.false('loopFrom' in low)
+  t.is(low.sound, instrument.soundFor(36)!)
+  // One octave down it ends at 8 and loops.
+  t.not(instrument.noteFor(48)!.loopFrom, undefined)
+})
+
+test('keys mode holds each slice on its own loop', (t) => {
+  const first = steady(60, 0.4)
+  const second = steady(67, 0.4)
+  const instrument = new SampledInstrument(
+    [
+      { sound: first, name: '1', loop: { start: 2000, end: 6000 } },
+      { sound: second, name: '2' },
+    ],
+    { sampleRate: rate, mode: 'keys', firstNote: 48 }
+  )
+  const held = instrument.noteFor(48)!
+  t.is(held.loopFrom, 2000)
+  t.is(held.sound.length, 6000)
+  t.false('loopFrom' in instrument.noteFor(49)!)
+  t.is(instrument.soundFor(48), first)
+})
+
+test('a loop saved with a set comes back when it is loaded', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-loop-'))
+  const data = steady(60, 1)
+  const saved = saveSliceSet(
+    'held',
+    {
+      data,
+      sampleRate: rate,
+      trim: { start: 0, end: data.length },
+      markers: [],
+    },
+    {
+      directory,
+      kind: 'instrument',
+      notes: [60],
+      loops: [{ start: 4000, end: 16_000 }],
+    }
+  )
+  const instrument = instrumentFromSet(loadSliceSet(saved.folder, rate), {
+    sampleRate: rate,
+  })
+  const held = instrument.noteFor(60)!
+  t.is(held.loopFrom, 4000)
+  t.is(held.sound.length, 16_000)
 })
