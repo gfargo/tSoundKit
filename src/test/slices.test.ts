@@ -374,6 +374,73 @@ test('a kind or note a set has that is not known is left out', (t) => {
   t.is(loadSliceSet(saved.folder, rate).kind, 'hits')
 })
 
+test('a slice keeps its loop, in frames of its own file', (t) => {
+  const directory = temporary()
+  const data = hits(1, [0.1, 0.5])
+  const trim = { start: 0, end: data.length }
+  const markers = [Math.round(rate * 0.4)]
+  const saved = saveSliceSet(
+    'held',
+    { data, sampleRate: rate, trim, markers },
+    {
+      directory,
+      kind: 'instrument',
+      // The second loop ends past its slice, so it is left out.
+      loops: [
+        { start: 100, end: 2000 },
+        { start: 10, end: data.length },
+      ],
+    }
+  )
+  const manifest = readSliceManifest(saved.folder)
+  t.like(manifest.slices[0], { loopStart: 100, loopEnd: 2000 })
+  t.false('loopStart' in manifest.slices[1]!)
+  t.false('loopEnd' in manifest.slices[1]!)
+  t.deepEqual(loadSliceSet(saved.folder, rate).slices[0]!.loop, {
+    start: 100,
+    end: 2000,
+  })
+  t.false('loop' in loadSliceSet(saved.folder, rate).slices[1]!)
+  // Loaded at twice the rate, the loop is at twice the frames.
+  t.deepEqual(loadSliceSet(saved.folder, rate * 2).slices[0]!.loop, {
+    start: 200,
+    end: 4000,
+  })
+})
+
+test('a loop that is broken or only half there is left out', (t) => {
+  const directory = temporary()
+  const data = hits(1, [0.1])
+  const saved = saveSliceSet(
+    'odd-loop',
+    {
+      data,
+      sampleRate: rate,
+      trim: { start: 0, end: data.length },
+      markers: [],
+    },
+    { directory }
+  )
+  const file = path.join(saved.folder, 'slices.json')
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+    slices: Array<Record<string, unknown>>
+  }
+  for (const loop of [
+    { loopStart: 100 },
+    { loopStart: 100, loopEnd: 50 },
+    { loopStart: 1.5, loopEnd: 400 },
+    { loopStart: '0', loopEnd: 400 },
+    { loopStart: 0, loopEnd: data.length + 1 },
+  ]) {
+    const { loopStart: _start, loopEnd: _end, ...rest } = manifest.slices[0]!
+    manifest.slices[0] = { ...rest, ...loop }
+    fs.writeFileSync(file, JSON.stringify(manifest))
+    const read = readSliceManifest(saved.folder)
+    t.false('loopStart' in read.slices[0]!)
+    t.false('loop' in loadSliceSet(saved.folder, rate).slices[0]!)
+  }
+})
+
 test('an empty take is not saved', (t) => {
   t.throws(
     () =>

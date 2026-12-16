@@ -752,6 +752,19 @@ voice.play(piano.soundFor(64)) // the slice pitched to E4, or undefined out of r
 
 In `pitched` mode every slice with a note is a zone, and each key plays the nearest one moved up or down to its pitch, within `range` semitones (36). A set with no notes plays its first slice from `root` (60, middle C), and `slice` picks one slice to play alone. In `keys` mode slice 1 is on `firstNote` (48), slice 2 on the key above and so on. Pitched sounds are cut to `maxSeconds` (12) and the last `cacheSize` (64) are kept, so a key plays at once the second time. `pitchSound`, `parseNoteName`, `noteFrequency` and `frequencyNote` are there to use alone too.
 
+### Held notes
+
+A slice can mark a loop, so a held key keeps it ringing instead of stopping when the slice runs out. In `slices.json` a slice's `loopStart` and `loopEnd` are frames from the start of its own file; `saveSliceSet` takes them as `loops`, one range per slice, and `loadSliceSet` gives each slice its `loop` at the rate it was loaded at. A loop that doesn't fit its slice is left out, and slices without one play as before.
+
+```ts
+const held = piano.noteFor(64) // {sound, loopFrom?}, or undefined out of range
+const voice = mixer.play(held.sound, { loopFrom: held.loopFrom })
+// ...the key comes up:
+voice.fadeOut(release)
+```
+
+`noteFor` gives the sound up to the loop's end, with the end blended into what comes just before the loop's start over `crossfade` seconds (0.03), and `loopFrom`, where the player goes round again until the key is let go. The player then fades the note with its own release. A slice with no loop, or one pitched so low its loop would end past `maxSeconds`, comes back as its whole sound with no `loopFrom`, so a player that can't repeat a sound can use `soundFor`, which is always the whole slice. `loopSound` makes one sound ready to repeat, for an editor that lets you hear a loop before saving it.
+
 ## Playing a synth
 
 `PolySynth` from `@gfargo/tsoundkit/synth` is a whole synthesizer: two oscillators with a sub and noise, a filter with its own envelope, an amp envelope and an LFO, on as many voices as you give it. Play it by MIDI note and mix its sound into your renderer:
