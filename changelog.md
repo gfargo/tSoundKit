@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/gfargo/tSoundKit/compare/v0.16.0...v0.17.0) (2026-12-16)
+
+
+### 🌟 New Features
+
+* a loop range for instrument sets, so held notes keep ringing ([59b6872](https://github.com/gfargo/tSoundKit/commit/59b6872e23056a958e724574ee3c788b6ca57fba))
+
 ## [0.16.0](https://github.com/gfargo/tSoundKit/compare/v0.15.0...v0.16.0) (2026-12-15)
 
 
