@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/gfargo/tSoundKit/compare/v0.17.0...v0.18.0) (2026-12-16)
+
+
+### 🌟 New Features
+
+* one shared sample-set picker for every app ([13acddb](https://github.com/gfargo/tSoundKit/commit/13acddb50012795039f4817f48f6adb52e17dc96))
+
+
+### ✅ Tests
+
+* save the picker's sets a second apart so their order holds ([48e6cee](https://github.com/gfargo/tSoundKit/commit/48e6ceeacf2cff15c758e549c04f2fc553cacdaa))
+
 ## [0.17.0](https://github.com/gfargo/tSoundKit/compare/v0.16.0...v0.17.0) (2026-12-16)
 
 
