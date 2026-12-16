@@ -22,6 +22,7 @@ export type SharedAction =
   | 'quantize'
   | 'snapLoop'
   | 'exportMidi'
+  | 'sampleSets'
   | 'help'
   | 'silence'
   | 'suspend'
@@ -91,6 +92,10 @@ export const SHARED_KEYS: KeyMap = {
   exportMidi: {
     keys: [{ char: '9', shift: false }],
     label: 'Save as a MIDI file',
+  },
+  sampleSets: {
+    keys: [{ char: '`', shift: false }],
+    label: 'Pick a sample set',
   },
   help: {
     keys: [
@@ -473,6 +478,10 @@ const DRUMS_LETTERS =
 const BAND_SLASH = 'Plain / picks the next scene; help is on ?'
 const SAMPLER_NO_TEMPO = 'tSampler has no tempo, click, grid or MIDI'
 const SAMPLER_ZOOM = 'tSampler has no tempo, so - and = zoom'
+const NO_SET_PICKER = 'tSynth plays its own patches, not sample sets'
+const BAND_SETS =
+  "Sets show in each track's sound list, and ` opens the piano roll"
+const SAMPLER_SETS = 'L opens a set to cut again; tSampler plays no set'
 const SAMPLER_SLICES =
   '1 to 9 and 0 play slices; tSampler has no tempo, click, grid or MIDI'
 
@@ -569,6 +578,19 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
   ],
   tband: [
     {
+      difference: { kind: 'missing', action: 'sampleSets' },
+      reason: BAND_SETS,
+    },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'roll',
+        key: '`',
+        action: 'sampleSets',
+      },
+      reason: BAND_SETS,
+    },
+    {
       difference: { kind: 'missing', action: 'exportMidi' },
       reason: '9 changes the scale; saving MIDI is on the Song screen',
     },
@@ -646,6 +668,7 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         ['quantize', SAMPLER_NO_TEMPO],
         ['snapLoop', SAMPLER_NO_TEMPO],
         ['exportMidi', 'tSampler saves slices on S, not MIDI'],
+        ['sampleSets', SAMPLER_SETS],
       ] as const
     ).map(([action, reason]): KnownKeyDifference => ({
       difference: { kind: 'missing', action },
@@ -675,16 +698,22 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         'tDrums keeps T and O beside the shared keys; here they cut and trim',
     })),
   ],
-  tsynth: (
-    [
-      ['notes', 'T', 'tapTempo'],
-      ['notes', 'U', 'takeBackNote'],
-      ['notes', 'O', 'exportMidi'],
-    ] as const
-  ).map(([own, key, action]): KnownKeyDifference => ({
-    difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-    reason: DRUMS_LETTERS,
-  })),
+  tsynth: [
+    {
+      difference: { kind: 'missing', action: 'sampleSets' },
+      reason: NO_SET_PICKER,
+    },
+    ...(
+      [
+        ['notes', 'T', 'tapTempo'],
+        ['notes', 'U', 'takeBackNote'],
+        ['notes', 'O', 'exportMidi'],
+      ] as const
+    ).map(([own, key, action]): KnownKeyDifference => ({
+      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
+      reason: DRUMS_LETTERS,
+    })),
+  ],
 }
 
 /**

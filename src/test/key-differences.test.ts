@@ -20,8 +20,10 @@ import {
 // list, with the slice keys 1 to 9 and 0 as `slices`) and tSynth's
 // src/keys.ts. tPiano, tDrums, tBass, tSampler and tSynth still pass ? and
 // / for the help, now the shared keys, and tBand passes ? alone, as it must
-// once it takes this version, so / still picks the next scene. Update them
-// when an app's keys change.
+// once it takes this version, so / still picks the next scene. ` opens the
+// sample sets in tPiano, tDrums and tBass, so tPiano's roll is on R alone and
+// tBass plays the song on 7; tBand, tSampler and tSynth pass sampleSets:
+// undefined. Update them when an app's keys change.
 
 const chars = (text: string, shift?: boolean): KeyBinding[] =>
   [...text].map((char) => ({ char, shift }))
@@ -59,6 +61,7 @@ const piano = {
 const band = {
   shared: keyMap({
     exportMidi: undefined,
+    sampleSets: undefined,
     help: { keys: [{ char: '/', shift: true }] },
   }),
   own: {
@@ -177,7 +180,6 @@ const bass = {
     knobs: { keys: chars('qwertyuiop'), label: 'turn a knob' },
     wave: { keys: chars('a', false), label: 'saw / square / sample' },
     starters: { keys: chars('a', true), label: 'next starter sound' },
-    samples: { keys: chars('k'), label: 'pick a sample set' },
     swing: { keys: chars('f'), label: 'swing' },
     length: { keys: chars('l'), label: 'pattern length' },
     step: { keys: chars('.', false), label: 'step on / off' },
@@ -186,7 +188,7 @@ const bass = {
     stepEntry: { keys: chars("'"), label: 'step entry on / off' },
     rotate: { keys: chars(',.', true), label: 'turn the pattern' },
     songAdd: { keys: chars('6'), label: 'add to the song' },
-    songPlay: { keys: chars('`'), label: 'play the song' },
+    songPlay: { keys: chars('7'), label: 'play the song' },
     move: { keys: arrows, label: 'move, pitch' },
   } satisfies Record<string, ActionKeys>,
 }
@@ -201,6 +203,7 @@ const sampler = {
     quantize: undefined,
     snapLoop: undefined,
     exportMidi: undefined,
+    sampleSets: undefined,
     help: slashHelp,
   }),
   own: {
@@ -238,7 +241,7 @@ const sampler = {
 }
 
 const synth = {
-  shared: keyMap({ help: slashHelp }),
+  shared: keyMap({ help: slashHelp, sampleSets: undefined }),
   own: {
     notes: {
       keys: chars("awsedftgyhujkolp;'"),
@@ -603,7 +606,7 @@ test('tBand must keep its help off /, or / stops picking the next scene', (t) =>
   t.deepEqual(
     unexpectedKeyDifferences(
       'tband',
-      keyMap({ exportMidi: undefined }),
+      keyMap({ exportMidi: undefined, sampleSets: undefined }),
       band.own
     ).map(
       ({ status, difference }) =>
@@ -620,7 +623,7 @@ test('tSynth brings back on Ctrl+Y and tSampler opens the help on /', (t) => {
   t.deepEqual(
     unexpectedKeyDifferences(
       'tsynth',
-      keyMap({ ...synth.shared, bringBack: undefined }),
+      keyMap({ ...synth.shared, bringBack: undefined, sampleSets: undefined }),
       synth.own
     ),
     [
