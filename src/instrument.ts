@@ -1,4 +1,4 @@
-import type { LoadedSliceSet } from './slices.js'
+import type { LoadedSliceSet, Range } from './slices.js'
 import { resample } from './wav.js'
 
 /**
@@ -265,6 +265,114 @@ export const pitchSound = (
 }
 
 /**
+A sound that can repeat while a key is held: it plays from its start, and
+once it reaches its end goes round again from `loopFrom`, until the key is
+let go.
+*/
+export type LoopedSound = {
+  sound: Float32Array
+  loopFrom: number
+}
+
+export type LoopSoundOptions = {
+  /**
+  Seconds over which the end of the loop blends into the sound just before
+  its start, so going round doesn't click (default 0.03). Shorter when the
+  loop, or what comes before it, is shorter.
+  */
+  crossfade?: number
+}
+
+/**
+The shortest loop that repeats, in seconds. Anything shorter buzzes.
+*/
+const MIN_LOOP_SECONDS = 0.005
+
+/**
+A sound made ready to repeat `loop` (frames of `sound`) while a key is held:
+the sound up to the loop's end, with that end blended into what comes just
+before the loop's start, so the jump back is smooth. Undefined for a loop
+outside the sound or too short to repeat.
+*/
+export const loopSound = (
+  sound: Float32Array,
+  loop: Range,
+  sampleRate: number,
+  { crossfade = 0.03 }: LoopSoundOptions = {}
+): LoopedSound | undefined => {
+  const start = Math.round(loop.start)
+  const end = Math.min(sound.length, Math.round(loop.end))
+  const length = end - start
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    length < Math.max(2, Math.round(MIN_LOOP_SECONDS * sampleRate))
+  ) {
+    return undefined
+  }
+
+  const fade = Math.max(
+    0,
+    Math.min(Math.round(crossfade * sampleRate), start, Math.floor(length / 2))
+  )
+  const looped = sound.slice(0, end)
+  for (let index = 0; index < fade; index++) {
+    // Equal power, so the level holds through the blend whether or not the
+    // two sides line up.
+    const angle = (((index + 0.5) / fade) * Math.PI) / 2
+    const at = end - fade + index
+    looped[at] =
+      sound[at]! * Math.cos(angle) +
+      sound[start - fade + index]! * Math.sin(angle)
+  }
+
+  return { sound: looped, loopFrom: start }
+}
+
+/**
+Pitch a looped sound like `pitchSound`, keeping its loop. The loop's end is
+pitched with the loop's start after it, as it is heard, so the resampling
+doesn't soften the seam. Undefined when the pitched loop would end past
+`maxSeconds`.
+*/
+const pitchLooped = (
+  { sound, loopFrom }: LoopedSound,
+  from: number,
+  to: number,
+  sampleRate: number,
+  maxSeconds: number
+): LoopedSound | undefined => {
+  const ratio = 2 ** ((to - from) / 12)
+  const end = Math.round(sound.length / ratio)
+  if (end > Math.round(maxSeconds * sampleRate)) {
+    return undefined
+  }
+
+  if (from === to) {
+    return { sound, loopFrom }
+  }
+
+  // Enough of the loop again after its end for the resampler's filter.
+  const loop = sound.subarray(loopFrom)
+  const tail = Math.ceil(128 * Math.max(1, ratio))
+  const extended = new Float32Array(sound.length + tail)
+  extended.set(sound)
+  for (let index = 0; index < tail; index++) {
+    extended[sound.length + index] = loop[index % loop.length]!
+  }
+
+  const pitched = resample(extended, sampleRate * ratio, sampleRate).slice(
+    0,
+    end
+  )
+  const start = Math.round(loopFrom / ratio)
+  return start < pitched.length - 1
+    ? { sound: pitched, loopFrom: start }
+    : undefined
+}
+
+/**
 How an instrument plays a set: `pitched` plays a slice at every key, higher
 or lower from its own note; `keys` puts each slice on a key of its own, in
 order, at its own pitch. Slices named "1", "2", ... keep their own keys,
@@ -283,7 +391,27 @@ export type InstrumentSlice = {
   The MIDI note the slice sounds at, where it's known.
   */
   note?: number
+  /**
+  The part of the slice that repeats while a key is held, in frames of
+  `sound`, where one is marked.
+  */
+  loop?: Range
 }
+
+/**
+A note from `SampledInstrument.noteFor`: its sound, and where that repeats
+from while the key is held, for a slice with a loop.
+*/
+export type SampledNote = {
+  sound: Float32Array
+  /**
+  Once the sound reaches its end, it goes round again from here until the
+  key is let go. Without it the sound plays once.
+  */
+  loopFrom?: number
+}
+
+type Zone = { sound: Float32Array; note: number; loop?: Range }
 
 export type SampledInstrumentOptions = {
   /**
@@ -320,24 +448,54 @@ export type SampledInstrumentOptions = {
   How many pitched sounds are kept for reuse (default 64).
   */
   cacheSize?: number
+  /**
+  Seconds over which a loop's end blends into its start (default 0.03).
+  */
+  crossfade?: number
+}
+
+/**
+Keep `key` as the most recently used, and drop the oldest past `size`.
+*/
+const remember = <Value>(
+  cache: Map<number, Value>,
+  key: number,
+  value: Value,
+  size: number
+): Value => {
+  cache.delete(key)
+  cache.set(key, value)
+  while (cache.size > size) {
+    cache.delete(cache.keys().next().value!)
+  }
+
+  return value
 }
 
 /**
 A playable instrument made from slices: a sound for each MIDI note, made on
 first use and kept for the next. For a keyboard app (tPiano), a bass line
 (tBass) or a pitched track (tBand).
+
+`soundFor` gives a note's whole slice, played once. `noteFor` gives the same
+note ready to hold: for a slice with a loop, the sound up to the loop's end
+and where it repeats from, so a held key keeps it ringing. The player repeats
+it until the key is let go, then fades it with its own release.
 */
 export class SampledInstrument {
   readonly mode: InstrumentMode
   readonly sampleRate: number
   readonly firstNote: number
   readonly range: number
-  readonly #zones: Array<{ sound: Float32Array; note: number }>
-  readonly #keys: ReadonlyMap<number, Float32Array>
+  readonly #zones: Zone[]
+  readonly #keys: ReadonlyMap<number, Zone>
   readonly #span: number
   readonly #maxSeconds: number
   readonly #cacheSize: number
+  readonly #crossfade: number
   readonly #cache = new Map<number, Float32Array | undefined>()
+  readonly #held = new Map<number, SampledNote>()
+  readonly #looped = new Map<Zone, LoopedSound | undefined>()
 
   constructor(
     slices: readonly InstrumentSlice[],
@@ -350,6 +508,7 @@ export class SampledInstrument {
       range = 36,
       maxSeconds = 12,
       cacheSize = 64,
+      crossfade = 0.03,
     }: SampledInstrumentOptions
   ) {
     this.mode = mode
@@ -362,10 +521,14 @@ export class SampledInstrument {
     const numbered =
       places.every((place) => Number.isSafeInteger(place) && place >= 1) &&
       new Set(places).size === places.length
+    const zoneOf = (each: InstrumentSlice, note: number): Zone =>
+      each.loop === undefined
+        ? { sound: each.sound, note }
+        : { sound: each.sound, note, loop: each.loop }
     this.#keys = new Map(
       slices.map((each, index) => [
         numbered ? places[index]! - 1 : index,
-        each.sound,
+        zoneOf(each, each.note ?? root),
       ])
     )
     let span = 0
@@ -376,23 +539,19 @@ export class SampledInstrument {
     this.#span = span
     this.#maxSeconds = maxSeconds
     this.#cacheSize = Math.max(1, cacheSize)
+    this.#crossfade = crossfade
     if (slice === undefined) {
-      const noted = slices.filter(
-        (each): each is { sound: Float32Array; note: number } =>
-          each.note !== undefined
-      )
+      const noted = slices.filter((each) => each.note !== undefined)
       this.#zones =
         noted.length > 0
-          ? noted.toSorted((a, b) => a.note - b.note)
-          : slices
-              .slice(0, 1)
-              .map((each) => ({ sound: each.sound, note: root }))
+          ? noted
+              .map((each) => zoneOf(each, each.note!))
+              .toSorted((a, b) => a.note - b.note)
+          : slices.slice(0, 1).map((each) => zoneOf(each, root))
     } else {
       const chosen = slices[slice]
       this.#zones =
-        chosen === undefined
-          ? []
-          : [{ sound: chosen.sound, note: chosen.note ?? root }]
+        chosen === undefined ? [] : [zoneOf(chosen, chosen.note ?? root)]
     }
   }
 
@@ -419,28 +578,85 @@ export class SampledInstrument {
   }
 
   /**
-  The sound for a MIDI note, mono at `sampleRate`, or undefined for a note
-  that plays nothing.
+  Whether any slice repeats while a key is held.
   */
-  soundFor(midi: number): Float32Array | undefined {
-    if (this.#cache.has(midi)) {
-      const sound = this.#cache.get(midi)
-      // Move it to the back, as the most recently used.
-      this.#cache.delete(midi)
-      this.#cache.set(midi, sound)
-      return sound
-    }
-
-    const sound = this.#make(midi)
-    this.#cache.set(midi, sound)
-    while (this.#cache.size > this.#cacheSize) {
-      this.#cache.delete(this.#cache.keys().next().value!)
-    }
-
-    return sound
+  get loops(): boolean {
+    return [...this.#zones, ...this.#keys.values()].some(
+      (zone) => this.#loopOf(zone) !== undefined
+    )
   }
 
-  #make(midi: number): Float32Array | undefined {
+  /**
+  The sound for a MIDI note, mono at `sampleRate`, or undefined for a note
+  that plays nothing. It is the whole slice, played once, even for a slice
+  with a loop: `noteFor` gives the note ready to hold.
+  */
+  soundFor(midi: number): Float32Array | undefined {
+    const sound = this.#cache.has(midi)
+      ? this.#cache.get(midi)
+      : this.#make(midi)
+    return remember(this.#cache, midi, sound, this.#cacheSize)
+  }
+
+  /**
+  A MIDI note ready to hold, mono at `sampleRate`, or undefined for a note
+  that plays nothing. For a slice with a loop the sound ends at the loop's
+  end and `loopFrom` says where it goes round again from; a player repeats
+  it while the key is held. A slice without one is its whole sound, as
+  `soundFor` gives it, played once. So is a note pitched so low that its loop
+  would end past `maxSeconds`.
+  */
+  noteFor(midi: number): SampledNote | undefined {
+    const zone = this.#zoneFor(midi)
+    const looped = zone === undefined ? undefined : this.#loopOf(zone)
+    if (looped === undefined) {
+      const sound = this.soundFor(midi)
+      return sound === undefined ? undefined : { sound }
+    }
+
+    let note = this.#held.get(midi)
+    if (note === undefined) {
+      const pitched =
+        this.mode === 'keys'
+          ? looped
+          : pitchLooped(
+              looped,
+              zone!.note,
+              midi,
+              this.sampleRate,
+              this.#maxSeconds
+            )
+      note = pitched ?? { sound: this.soundFor(midi)! }
+    }
+
+    return remember(this.#held, midi, note, this.#cacheSize)
+  }
+
+  /**
+  A zone's sound made ready to loop, worked out once.
+  */
+  #loopOf(zone: Zone): LoopedSound | undefined {
+    if (zone.loop === undefined) {
+      return undefined
+    }
+
+    if (!this.#looped.has(zone)) {
+      this.#looped.set(
+        zone,
+        loopSound(zone.sound, zone.loop, this.sampleRate, {
+          crossfade: this.#crossfade,
+        })
+      )
+    }
+
+    return this.#looped.get(zone)
+  }
+
+  /**
+  The slice a MIDI note plays from, or undefined for a note that plays
+  nothing.
+  */
+  #zoneFor(midi: number): Zone | undefined {
     if (this.mode === 'keys') {
       return this.#keys.get(midi - this.firstNote)
     }
@@ -452,8 +668,15 @@ export class SampledInstrument {
       }
     }
 
-    if (zone === undefined || Math.abs(zone.note - midi) > this.range) {
-      return undefined
+    return zone === undefined || Math.abs(zone.note - midi) > this.range
+      ? undefined
+      : zone
+  }
+
+  #make(midi: number): Float32Array | undefined {
+    const zone = this.#zoneFor(midi)
+    if (zone === undefined || this.mode === 'keys') {
+      return zone?.sound
     }
 
     return pitchSound(zone.sound, zone.note, midi, this.sampleRate, {

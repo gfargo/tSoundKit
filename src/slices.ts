@@ -471,10 +471,21 @@ export type SliceKind = 'hits' | 'instrument'
 export const SLICE_KINDS: readonly SliceKind[] = ['hits', 'instrument']
 
 /**
-One slice in `slices.json`: its file, where it was cut from in the take, and
-the MIDI note it sounds at, where that is known.
+One slice in `slices.json`: its file, where it was cut from in the take, the
+MIDI note it sounds at, where that is known, and the part of it that repeats
+while a key is held, where one is marked.
 */
-export type SliceEntry = { file: string; note?: number } & Range
+export type SliceEntry = {
+  file: string
+  note?: number
+  /**
+  Where the slice's loop starts and ends, in frames from the start of the
+  slice's own file (not the take): `loopStart` up to, not including,
+  `loopEnd`. Both or neither.
+  */
+  loopStart?: number
+  loopEnd?: number
+} & Range
 
 /**
 What `slices.json` holds.
@@ -548,6 +559,11 @@ export type SaveSliceSetOptions = {
   left out.
   */
   notes?: ReadonlyArray<number | undefined>
+  /**
+  The loop of each slice, in order, in frames from the slice's own start,
+  where one is marked. A loop that doesn't fit inside its slice is left out.
+  */
+  loops?: ReadonlyArray<Range | undefined>
 } & Pick<CutOptions, 'fadeIn' | 'fadeOut'>
 
 export type SavedSliceSet = {
@@ -587,6 +603,7 @@ export const saveSliceSet = (
     fadeOut,
     kind,
     notes = [],
+    loops = [],
   }: SaveSliceSetOptions = {}
 ): SavedSliceSet => {
   const base = safeName(name)
@@ -644,9 +661,17 @@ export const saveSliceSet = (
       )
     )
     const note = notes[index]
-    listed.push(
-      isMidiNote(note) ? { file, ...slice, note } : { file, ...slice }
-    )
+    const loop = loops[index]
+    listed.push({
+      file,
+      ...slice,
+      ...(isMidiNote(note) && { note }),
+      ...(loop !== undefined &&
+        isLoopIn(loop.start, loop.end, slice.end - slice.start) && {
+          loopStart: loop.start,
+          loopEnd: loop.end,
+        }),
+    })
   }
 
   const manifest: SliceManifest = {
@@ -674,6 +699,21 @@ const isRange = (value: unknown): value is Range =>
   (value as Range).start >= 0 &&
   (value as Range).end >= (value as Range).start
 
+/**
+The fewest frames a loop can hold.
+*/
+const MIN_LOOP_FRAMES = 2
+
+/**
+Whether `start` to `end` is a loop that fits in a slice `length` frames long.
+*/
+const isLoopIn = (start: unknown, end: unknown, length: number): boolean =>
+  Number.isSafeInteger(start) &&
+  Number.isSafeInteger(end) &&
+  (start as number) >= 0 &&
+  (end as number) - (start as number) >= MIN_LOOP_FRAMES &&
+  (end as number) <= length
+
 const isPlainFile = (name: unknown): name is string =>
   typeof name === 'string' &&
   name !== '' &&
@@ -685,8 +725,9 @@ const isPlainFile = (name: unknown): name is string =>
 /**
 Read a set's `slices.json`. Throws with a short reason: `not a slice set`,
 `slices.json is broken`, or what is wrong in it. File names in it must be
-plain names in the set's own folder. A `kind` or `note` it doesn't know is
-left out, so a set made by a newer app still opens.
+plain names in the set's own folder. A `kind` or `note` it doesn't know, or a
+loop that doesn't fit inside its slice, is left out, so a set made by a newer
+app still opens.
 */
 export const readSliceManifest = (folder: string): SliceManifest => {
   let text: string
@@ -741,8 +782,17 @@ export const readSliceManifest = (folder: string): SliceManifest => {
     sampleRate: manifest.sampleRate,
     take: manifest.take,
     trim: manifest.trim,
-    slices: manifest.slices.map(({ file, start, end, note }) =>
-      isMidiNote(note) ? { file, start, end, note } : { file, start, end }
+    slices: manifest.slices.map(
+      ({ file, start, end, note, loopStart, loopEnd }) => ({
+        file,
+        start,
+        end,
+        ...(isMidiNote(note) && { note }),
+        ...(isLoopIn(loopStart, loopEnd, end - start) && {
+          loopStart: loopStart!,
+          loopEnd: loopEnd!,
+        }),
+      })
     ),
     ...(kind !== undefined && { kind }),
   }
@@ -762,6 +812,11 @@ export type LoadedSlice = {
   The MIDI note it sounds at, where that is known.
   */
   note?: number
+  /**
+  The part that repeats while a key is held, in frames of `sound` (at the
+  rate asked for), where the set marks one.
+  */
+  loop?: Range
 }
 
 export type LoadedSliceSet = {
@@ -777,6 +832,22 @@ export type LoadedSliceSet = {
   Slices that couldn't be read, with why. The rest still load.
   */
   problems: string[]
+}
+
+/**
+A loop moved to a sound resampled by `scale`, kept inside its `length`
+frames. Undefined when too little of it is left.
+*/
+const loopAtRate = (
+  { start, end }: Range,
+  scale: number,
+  length: number
+): Range | undefined => {
+  const moved = {
+    start: Math.round(start * scale),
+    end: Math.min(length, Math.round(end * scale)),
+  }
+  return moved.end - moved.start >= MIN_LOOP_FRAMES ? moved : undefined
 }
 
 /**
@@ -800,11 +871,21 @@ export const loadSliceSet = (
         fadeIn: 0,
         fadeOut: 0,
       })
-      slices.push(
-        slice.note === undefined
-          ? { name: String(index + 1), file, sound }
-          : { name: String(index + 1), file, sound, note: slice.note }
-      )
+      const loop =
+        slice.loopStart === undefined || slice.loopEnd === undefined
+          ? undefined
+          : loopAtRate(
+              { start: slice.loopStart, end: slice.loopEnd },
+              sampleRate / manifest.sampleRate,
+              sound.length
+            )
+      slices.push({
+        name: String(index + 1),
+        file,
+        sound,
+        ...(slice.note !== undefined && { note: slice.note }),
+        ...(loop !== undefined && { loop }),
+      })
     } catch (error) {
       problems.push(`${slice.file}: ${(error as Error).message}`)
     }
