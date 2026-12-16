@@ -54,6 +54,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
 | `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                         |
+| `@gfargo/tsoundkit/sample-sets` | The saved sets listed for picking, a short preview of each as loud as the loaded set, and the keys for a picker                                                 |
+| `@gfargo/tsoundkit/set-picker`  | The sample-set picker every app shows: the list, why a set can't play, and what to do when there are none                                                       |
 | `@gfargo/tsoundkit/synth`       | A polyphonic subtractive synth: band-limited oscillators, envelopes, ladder and state-variable filters, an LFO, and voices played by note, poly, mono or legato |
 | `@gfargo/tsoundkit/patches`     | Synth sounds as plain JSON: every setting with its range, steps and how to write it, checks for a saved patch, and a set of ready-made sounds                   |
 | `@gfargo/tsoundkit/arp`         | An arpeggiator: up, down, both ways, in pressed order, at random or as chords, across octaves, with hold, stepped by the app's own clock                        |
@@ -82,6 +84,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
 | `@gfargo/tsoundkit/instrument`  | Find the note a sound plays, and play a slice set as an instrument: one slice pitched across the keys, or a different slice on each key                         |
+| `@gfargo/tsoundkit/sample-sets` | The saved sets listed for picking, a short preview of each as loud as the loaded set, and the keys for a picker                                                 |
+| `@gfargo/tsoundkit/set-picker`  | The sample-set picker every app shows: the list, why a set can't play, and what to do when there are none                                                       |
 | `@gfargo/tsoundkit/looper`      | The loop recorder the keyboard apps share: count in, record, close on whole bars, overdub, take back and bring back notes and layers, and stay on the beat grid |
 | `@gfargo/tsoundkit/loop-file`   | Keep the loop between sessions: its file format, saving as you go, and a lock so two copies of an app never write over each other                               |
 
@@ -764,6 +768,33 @@ voice.fadeOut(release)
 ```
 
 `noteFor` gives the sound up to the loop's end, with the end blended into what comes just before the loop's start over `crossfade` seconds (0.03), and `loopFrom`, where the player goes round again until the key is let go. The player then fades the note with its own release. A slice with no loop, or one pitched so low its loop would end past `maxSeconds`, comes back as its whole sound with no `loopFrom`, so a player that can't repeat a sound can use `soundFor`, which is always the whole slice. `loopSound` makes one sound ready to repeat, for an editor that lets you hear a loop before saving it.
+
+### Picking a set
+
+Every app that plays sample sets opens the same picker on `` ` ``. `SetPicker` keeps its state, plays a short preview of each set you move to, and marks a set it can't play with why:
+
+```ts
+import { SetPicker } from '@gfargo/tsoundkit/sample-sets'
+import { SetPicker as SetPickerView } from '@gfargo/tsoundkit/set-picker'
+
+const picker = new SetPicker({
+  sampleRate: 22_050,
+  level: 0.5, // as loud as the app plays a loaded set
+  modes: ['pitched', 'keys'],
+  list: { first: 'instrument' },
+  onChange: (state) => setState(state),
+  preview: (sound) => voice.preview(sound), // undefined stops it
+})
+picker.open({ current: 'hum' })
+const step = picker.key(press) // move, close, choose or none
+if (step.kind === 'choose') load(step.set, step.mode)
+```
+
+```tsx
+<SetPickerView state={state} title="Play a sample set" width={80} height={12} />
+```
+
+A preview is the first slice, cut to 2 seconds with a fade, and turned up by the gain the whole set gets when it is loaded, so it sounds as loud as the set will. Give no `level` for an app that plays sets as they were recorded. The last 8 previews are kept, and one is read again when its set is cut again. `loadSetPreview` and `loadedSetPreview` give a preview on their own, and `setText` the line that says what a set is, such as "instrument, 3 slices, C3–C5".
 
 ## Playing a synth
 

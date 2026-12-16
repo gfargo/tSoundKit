@@ -27,6 +27,8 @@
     "./players": "./dist/players.js",
     "./quantize": "./dist/quantize.js",
     "./record": "./dist/record.js",
+    "./sample-sets": "./dist/sample-sets.js",
+    "./set-picker": "./dist/set-picker.js",
     "./settings": "./dist/settings.js",
     "./slices": "./dist/slices.js",
     "./stream": "./dist/stream.js",
