@@ -332,10 +332,16 @@ const until = async (done: () => boolean) => {
 
 test('the picker plays each set moved to, and marks one it cannot', async (t) => {
   const directory = temporary()
-  save(directory, { name: 'first', parts: [[0.1, 0.5]] })
-  const broken = save(directory, { name: 'broken', parts: [[0.1, 0.5]] })
-  save(directory, { name: 'third', parts: [[0.1, 0.5]] })
-  fs.rmSync(path.join(broken.folder, '01.wav'))
+  const saved = ['first', 'broken', 'third'].map((name) =>
+    save(directory, { name, parts: [[0.1, 0.5]] })
+  )
+  // Saved a second apart, so the newest is listed first on any machine.
+  for (const [at, set] of saved.entries()) {
+    const stamp = new Date(Date.UTC(2026, 0, 1, 0, 0, at))
+    fs.utimesSync(path.join(set.folder, 'slices.json'), stamp, stamp)
+  }
+
+  fs.rmSync(path.join(saved[1]!.folder, '01.wav'))
   const played: Array<Float32Array | undefined> = []
   const states: Array<SetPickerState | undefined> = []
   const picker = new SetPicker({
