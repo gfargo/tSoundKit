@@ -8,6 +8,7 @@ import {
   latencyProblem,
   latencyReason,
   loadSettings,
+  oneOfCheck,
   MAX_LATENCY,
   mergeOptions,
   rangeCheck,
@@ -280,6 +281,23 @@ test('a range check for numbers and whole numbers', (t) => {
   t.is(octaves(4), undefined)
   t.is(octaves(2.5), 'must be a whole number from 1 to 4')
   t.is(octaves(0), 'must be a whole number from 1 to 4')
+})
+
+test('one of a list of choices', (t) => {
+  const layout = oneOfCheck(['qwerty', 'azerty', 'qwertz'])
+  t.is(layout('azerty'), undefined)
+  t.is(layout('AZERTY'), 'must be one of: qwerty, azerty, qwertz')
+  t.is(layout(''), 'must be one of: qwerty, azerty, qwertz')
+  t.is(oneOfCheck(['on', 'off'])('maybe'), 'must be one of: on, off')
+
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ layout: 'dvorak' }))
+  t.deepEqual(
+    loadSettings(file, { layout: 'string' }, { checks: { layout } }).problems,
+    [
+      `"layout" in ${file} must be one of: qwerty, azerty, qwertz, so it was skipped`,
+    ]
+  )
 })
 
 test('checks turn down values and give the bare reason', (t) => {

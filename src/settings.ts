@@ -178,6 +178,18 @@ export const rangeCheck =
       ? undefined
       : `must be ${wholeNumber ? 'a whole number' : 'a number'} from ${min} to ${max}`
 
+/**
+A check for a string setting that must be one of `choices`, exactly as
+written there, such as `must be one of: qwerty, azerty`. List the choices in
+the order the app shows them.
+*/
+export const oneOfCheck =
+  (choices: readonly string[]): SettingCheck<string> =>
+  (value) =>
+    choices.includes(value)
+      ? undefined
+      : `must be one of: ${choices.join(', ')}`
+
 const commandCheck: SettingCheck<string> = (value) => {
   if (value.trim() === '') {
     return 'is empty'
