@@ -14,6 +14,7 @@
     "./chords": "./dist/chords.js",
     "./click": "./dist/click.js",
     "./dsp": "./dist/dsp.js",
+    "./fx": "./dist/fx.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",
     "./key-tracker": "./dist/key-tracker.js",
