@@ -140,8 +140,9 @@ test('reads the settings it knows and names wrong ones', (t) => {
   )
   const loaded = loadSettings(file, { ...SHARED_SETTINGS, tempo: 'number' })
   t.deepEqual(loaded.values, { output: 'pacat', tempo: 100 })
-  t.is(loaded.problems.length, 1)
-  t.regex(loaded.problems[0]!, /"latency" .* should be a number/v)
+  t.deepEqual(loaded.problems, [
+    `"latency" in ${file} must be a number, so it was skipped`,
+  ])
   t.is(loaded.raw['latency'], 'soon')
 })
 
@@ -152,7 +153,28 @@ test('a broken file is skipped and named', (t) => {
   t.deepEqual(loaded.values, {})
   t.regex(loaded.problems[0]!, /isn't valid JSON/v)
   fs.writeFileSync(file, '[1]')
-  t.regex(loadSettings(file, SHARED_SETTINGS).problems[0]!, /one JSON object/v)
+  t.deepEqual(loadSettings(file, SHARED_SETTINGS).problems, [
+    `${file} must be one JSON object, so it was skipped`,
+  ])
+})
+
+test('a value of the wrong kind is named with the kind it must be', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ tempo: '120', output: 7, click: 'yes' })
+  )
+  const loaded = loadSettings(file, {
+    tempo: 'number',
+    output: 'string',
+    click: 'boolean',
+  })
+  t.deepEqual(loaded.values, {})
+  t.deepEqual(loaded.problems, [
+    `"tempo" in ${file} must be a number, so it was skipped`,
+    `"output" in ${file} must be a string, so it was skipped`,
+    `"click" in ${file} must be true or false, so it was skipped`,
+  ])
 })
 
 test('saves, and updates without losing other settings', (t) => {
@@ -325,8 +347,9 @@ test('a check only sees values of the right kind', (t) => {
   })
   t.deepEqual(seen, [])
   t.deepEqual(loaded.values, { valueOf: 1 })
-  t.is(loaded.problems.length, 1)
-  t.regex(loaded.problems[0]!, /"latency" .* should be a number/v)
+  t.deepEqual(loaded.problems, [
+    `"latency" in ${file} must be a number, so it was skipped`,
+  ])
 })
 
 test('the shared checks let good values through', (t) => {

@@ -214,6 +214,15 @@ export type LoadedSettings<S extends SettingsSchema> = {
   problems: string[]
 }
 
+/**
+Why a value of the wrong JSON kind can't be used, worded to follow its name.
+*/
+const kindReason: Record<SettingType, string> = {
+  number: 'must be a number',
+  string: 'must be a string',
+  boolean: 'must be true or false',
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -258,7 +267,7 @@ export const loadSettings = <S extends SettingsSchema>(
     return {
       values: {},
       raw: {},
-      problems: [`${file} should hold one JSON object, so it was skipped`],
+      problems: [`${file} must be one JSON object, so it was skipped`],
     }
   }
 
@@ -276,7 +285,7 @@ export const loadSettings = <S extends SettingsSchema>(
       (type === 'number' && !Number.isFinite(value))
     ) {
       problems.push(
-        `"${name}" in ${file} should be a ${type}, so it was skipped`
+        `"${name}" in ${file} ${kindReason[type]}, so it was skipped`
       )
       continue
     }
