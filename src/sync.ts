@@ -934,7 +934,9 @@ export type BarWait = {
 /**
 What to show while play waits for the next bar, longest first, for a screen
 to pick what fits: "starts on the next bar, in 3 beats" down to "in 3".
-Nothing once play has started. Lowercase, to follow a glyph or a label.
+Every wording keeps the beat count, since the count is what changes and
+tells the player when to come in. Nothing once play has started.
+Lowercase, to follow a glyph or a label.
 */
 export const barWaitChoices = ({ startsAt, now, tempo }: BarWait): string[] => {
   const beats = beatsUntil(startsAt, now, tempo)
@@ -945,7 +947,6 @@ export const barWaitChoices = ({ startsAt, now, tempo }: BarWait): string[] => {
   const count = `in ${beats} beat${beats === 1 ? '' : 's'}`
   return [
     `starts on the next bar, ${count}`,
-    'starts on the next bar',
     `starts ${count}`,
     count,
     `in ${beats}`,

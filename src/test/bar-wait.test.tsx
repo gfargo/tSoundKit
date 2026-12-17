@@ -43,13 +43,12 @@ test('the longest wording that fits is picked', (t) => {
   const wait = { startsAt: 4, now: 1, tempo: 60 }
   t.deepEqual(barWaitChoices(wait), [
     'starts on the next bar, in 3 beats',
-    'starts on the next bar',
     'starts in 3 beats',
     'in 3 beats',
     'in 3',
   ])
   t.is(barWait({ ...wait, room: 34 }), 'starts on the next bar, in 3 beats')
-  t.is(barWait({ ...wait, room: 33 }), 'starts on the next bar')
+  t.is(barWait({ ...wait, room: 33 }), 'starts in 3 beats')
   t.is(barWait({ ...wait, room: 21 }), 'starts in 3 beats')
   t.is(barWait({ ...wait, room: 12 }), 'in 3 beats')
   t.is(barWait({ ...wait, room: 9 }), 'in 3')
