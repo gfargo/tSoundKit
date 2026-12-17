@@ -17,6 +17,7 @@ Making sound in a terminal app means streaming raw audio to whatever player the 
 - **Your own samples:** record from the microphone through whatever recorder the machine has, trim the silence, and cut a take into slices by hand, evenly or at each hit, saved where every app can load them
 - **Sound design helpers:** filters, seeded noise, normalize, oversampled drive, bit crush, fades and silence trimming
 - **A synth to play:** band-limited oscillators, envelopes, a ladder filter, an LFO and voices that share them, with patches as plain JSON, an arpeggiator and chords from one key
+- **Effects to play through:** reverb, delay, filter, drive, compressor, duck, EQ and bit crush that ease between settings without clicks, follow the tempo, and save as chains of plain JSON
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
 - **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
 
@@ -60,6 +61,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/patches`     | Synth sounds as plain JSON: every setting with its range, steps and how to write it, checks for a saved patch, and a set of ready-made sounds                   |
 | `@gfargo/tsoundkit/arp`         | An arpeggiator: up, down, both ways, in pressed order, at random or as chords, across octaves, with hold, stepped by the app's own clock                        |
 | `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
+| `@gfargo/tsoundkit/fx`          | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------  |
 | `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                         |
@@ -860,6 +862,51 @@ const stepBeats = arpRateBeats(arp.settings.rate)
 With hold on, the pattern keeps playing after the keys come up, and the next key pressed with none held starts a new one. A key added mid-run joins the pattern where it's playing rather than sending it back to the start.
 
 `chordNotes(root, shape)` from `@gfargo/tsoundkit/chords` builds a chord from one key, from the shapes in `CHORD_SHAPES`, and `chordName(notes)` names what a set of notes makes, such as "C major", "Am7", "G7/B" or "perfect 5th".
+
+## Adding effects
+
+`@gfargo/tsoundkit/fx` has eight effects with one shape: `reverb`, `delay`, `filter`, `drive`, `compressor`, `duck`, `eq` and `crush`. Each one processes interleaved stereo in place, so it fits straight into a renderer, and describes its own settings, so a panel can show and step any of them without knowing its insides:
+
+```ts
+import { createEffect, EFFECT_PARAMS, stepParam } from '@gfargo/tsoundkit/fx'
+
+const delay = createEffect('delay', { sampleRate: 44_100, tempo: 120 })
+delay.set('sync', '1/8.')
+delay.set('feedback', 0.5)
+
+// In your renderer, after the instrument has filled the block:
+delay.process(block)
+
+// A panel lists every setting and moves one a step at a time.
+for (const param of delay.params) {
+  console.log(param.label, delay.get(param.key))
+}
+
+const mix = EFFECT_PARAMS.delay.find((param) => param.key === 'mix')!
+delay.set('mix', stepParam(mix, delay.get('mix'), 1))
+```
+
+Settings changed while the sound plays ease to their new values over about 10 ms, so turning a knob never crackles. Synced settings (a delay's note length, a filter's LFO, a duck's pump) follow `setTempo`, and `setBeat` lines their movement up with the bar. `tail()` says how long an effect will still ring once its input goes quiet, so a renderer can stop processing a silent reverb, and `reset()` silences everything an effect holds, for a stop or the panic key.
+
+A compressor or duck can listen to a sidechain instead of its own input: pass the kick's block as the third argument to `process`. A duck can also be started by hand with `trigger()`, for an app that knows when its kick plays.
+
+### Chains and looks
+
+A `Chain` runs effects in order, with any of them bypassed, and saves as plain JSON with only the settings that differ from the defaults. `parseChain` reads one back, leaves out unknown effects and settings, clamps numbers into range and lists what was wrong:
+
+```ts
+import { Chain, LOOKS, parseChain } from '@gfargo/tsoundkit/fx'
+
+const chain = new Chain({ sampleRate: 44_100 })
+chain.add('filter').effect.set('cutoff', 800)
+chain.add('reverb')
+const saved = JSON.stringify(chain)
+
+const { chain: spec, problems } = parseChain(JSON.parse(saved))
+const loaded = new Chain({ sampleRate: 44_100 }, spec)
+```
+
+`applyChain(audio, chain, { sampleRate })` runs a whole recording through a chain for an export, with the reverb or echo tail added at the end. `LOOKS` holds ready-made sounds for a jam (Dry, Room, Dub, Lo-fi, Wash, Radio and Stadium), each a reverb bus, an echo bus, a master chain and how much each part sends to the buses.
 
 ## Starting without a terminal
 
