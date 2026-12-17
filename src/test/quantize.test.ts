@@ -72,7 +72,7 @@ test('names what is wrong with a flag or a setting', (t) => {
   t.is(quantizeSettingProblem('1/8', 'settings.json'), undefined)
   t.is(
     quantizeSettingProblem('1/5', 'settings.json'),
-    '"quantize" in settings.json should be off, 1/4, 1/8, 1/16 or 1/32, so it was skipped'
+    '"quantize" in settings.json must be off, 1/4, 1/8, 1/16 or 1/32, so it was skipped'
   )
 })
 

@@ -84,10 +84,12 @@ export const quantizeSettingProblem = (
   value: unknown,
   file: string,
   name = 'quantize'
-): string | undefined =>
-  quantizeReason(value) === undefined
+): string | undefined => {
+  const reason = quantizeReason(value)
+  return reason === undefined
     ? undefined
-    : `"${name}" in ${file} should be ${choices}, so it was skipped`
+    : `"${name}" in ${file} ${reason}, so it was skipped`
+}
 
 /**
 A grid as typed, such as `16th`, in its exact form. Anything else is off.

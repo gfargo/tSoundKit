@@ -178,6 +178,18 @@ export const rangeCheck =
       ? undefined
       : `must be ${wholeNumber ? 'a whole number' : 'a number'} from ${min} to ${max}`
 
+/**
+A check for a string setting that must be one of `choices`, exactly as
+written there, such as `must be one of: qwerty, azerty`. List the choices in
+the order the app shows them.
+*/
+export const oneOfCheck =
+  (choices: readonly string[]): SettingCheck<string> =>
+  (value) =>
+    choices.includes(value)
+      ? undefined
+      : `must be one of: ${choices.join(', ')}`
+
 const commandCheck: SettingCheck<string> = (value) => {
   if (value.trim() === '') {
     return 'is empty'
@@ -212,6 +224,15 @@ export type LoadedSettings<S extends SettingsSchema> = {
   What was wrong with the file, one line each. A broken file reads as empty.
   */
   problems: string[]
+}
+
+/**
+Why a value of the wrong JSON kind can't be used, worded to follow its name.
+*/
+const kindReason: Record<SettingType, string> = {
+  number: 'must be a number',
+  string: 'must be a string',
+  boolean: 'must be true or false',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -258,7 +279,7 @@ export const loadSettings = <S extends SettingsSchema>(
     return {
       values: {},
       raw: {},
-      problems: [`${file} should hold one JSON object, so it was skipped`],
+      problems: [`${file} must be one JSON object, so it was skipped`],
     }
   }
 
@@ -276,7 +297,7 @@ export const loadSettings = <S extends SettingsSchema>(
       (type === 'number' && !Number.isFinite(value))
     ) {
       problems.push(
-        `"${name}" in ${file} should be a ${type}, so it was skipped`
+        `"${name}" in ${file} ${kindReason[type]}, so it was skipped`
       )
       continue
     }
