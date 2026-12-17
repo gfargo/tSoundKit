@@ -10,7 +10,6 @@
 
 ### 🐞 Bug Fixes
 
-* word settings errors as "must be", like the rest of the messages ([460056a](https://github.com/gfargo/tSoundKit/commit/460056ae8ca6872177f69b283529ac6df2d56f6a))
 * word settings errors as "must be", like the rest of the messages ([c84b348](https://github.com/gfargo/tSoundKit/commit/c84b348f6963dd1cea1de6e8c5a23ec63bfd3864))
 
 ## [0.18.1](https://github.com/gfargo/tSoundKit/compare/v0.18.0...v0.18.1) (2026-12-17)
