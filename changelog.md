@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/gfargo/tSoundKit/compare/v0.19.0...v0.20.0) (2026-12-17)
+
+
+### 🌟 New Features
+
+* add effects, chains and looks in ./fx ([c357087](https://github.com/gfargo/tSoundKit/commit/c3570874d5a856d74a3066535e82ba055838649b))
+* add effects, chains and looks in ./fx ([834b013](https://github.com/gfargo/tSoundKit/commit/834b013c50678d94284a181f29216ba61bb30b8c))
+
 ## [0.19.0](https://github.com/gfargo/tSoundKit/compare/v0.18.1...v0.19.0) (2026-12-17)
 
 
