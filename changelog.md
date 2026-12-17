@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.1](https://github.com/gfargo/tSoundKit/compare/v0.18.0...v0.18.1) (2026-12-17)
+
+
+### 🐞 Bug Fixes
+
+* keep the beat count when the next-bar countdown shortens ([f83ee0e](https://github.com/gfargo/tSoundKit/commit/f83ee0eca88930b54c06e3afa0a347f591265e99))
+* keep the beat count when the next-bar countdown shortens ([04f11e1](https://github.com/gfargo/tSoundKit/commit/04f11e18f1b461426ed20db4487d4f7ca8bd62ce))
+
 ## [0.18.0](https://github.com/gfargo/tSoundKit/compare/v0.17.0...v0.18.0) (2026-12-16)
 
 
