@@ -973,7 +973,7 @@ if (step.kind === 'choose') load(step.set, step.mode)
 <SetPickerView state={state} title="Play a sample set" width={80} height={12} />
 ```
 
-Every app's footer under the picker is the same: `setPickerFooter(modes)` gives "↑↓ hear a set Tab pitched/keys Enter load Esc close" (`SET_PICKER_FOOTER`) for the modes `['pitched', 'keys']`, leaves out Tab with fewer than two modes, and gives "Esc close" with `{ empty: true }`, when there are no sets. With none, the picker says where it looked, with the home folder as `~` (`noSetsText(directory, { width })`, which also cuts a long folder in the middle).
+Every app's footer under the picker is the same: `setPickerFooter(modes)` gives "↑↓ hear a set Tab pitched/keys Enter load Esc close" (`SET_PICKER_FOOTER`) for the modes `['pitched', 'keys']`, leaves out Tab with fewer than two modes, and gives "Esc close" with `{ empty: true }`, when there are no sets. With none, the picker says where it looked, with the home folder as `~` (`noSetsText(directory)`; give it a `width` as well to cut a long folder in the middle, for a line that can't wrap).
 
 A preview is the first slice, cut to 2 seconds with a fade, and turned up by the gain the whole set gets when it is loaded, so it sounds as loud as the set will. Give no `level` for an app that plays sets as they were recorded. The last 8 previews are kept, and one is read again when its set is cut again. `loadSetPreview` and `loadedSetPreview` give a preview on their own, and `setText` the line that says what a set is, such as "instrument, 3 slices, C3–C5".
 
