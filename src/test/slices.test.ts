@@ -18,6 +18,7 @@ import {
   removeNearestMarker,
   safeName,
   saveSliceSet,
+  sliceSetName,
   sliceFileName,
   sliceIndexAt,
   slicesDirectory,
@@ -193,9 +194,52 @@ test('waveform peaks give a min and max for each column', (t) => {
 test('names are made safe for a folder', (t) => {
   t.is(safeName('My Vocal Chop!'), 'my-vocal-chop')
   t.is(safeName('../../etc'), 'etc')
-  t.is(safeName('café  loop__2'), 'cafe-loop-2')
+  t.is(safeName('café  loop__2'), 'café-loop-2')
   t.is(safeName('///'), 'sample')
   t.is(safeName('x'.repeat(80)).length, 40)
+  t.is(safeName('///', 'song'), 'song')
+})
+
+test('names keep letters and digits in any script', (t) => {
+  t.is(safeName('東京の夜 2'), '東京の夜-2')
+  t.is(safeName('ドラム ガ'), 'ドラム-ガ')
+  t.is(safeName('Ночной Бас'), 'ночной-бас')
+  t.is(safeName('한국어 노래'), '한국어-노래')
+  t.is(safeName('नमस्ते दुनिया'), 'नमस्ते-दुनिया')
+  // Full-width letters and spaces become their plain forms.
+  t.is(safeName('ＦＵＬＬ　ｗｉｄｔｈ'), 'full-width')
+  // Forty characters as seen, never half of one.
+  t.is(safeName('東'.repeat(50)), '東'.repeat(40))
+  t.is(safeName('é'.repeat(50)), 'é'.repeat(40))
+})
+
+test('names lose emoji and characters unsafe in a file name', (t) => {
+  t.is(safeName('🎹 piano 🎵'), 'piano')
+  t.is(safeName('🎹🎵'), 'sample')
+  t.is(safeName('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij')
+  t.is(safeName('\u0007bell\u0000\n'), 'bell')
+  t.is(safeName('  ..hidden.. '), 'hidden')
+  t.is(safeName('take.wav'), 'takewav')
+  // Names Windows keeps for devices.
+  t.is(safeName('CON'), 'con_')
+  t.is(safeName('com1'), 'com1_')
+  t.is(safeName('console'), 'console')
+})
+
+test('the name a set will be saved under can be shown first', (t) => {
+  const directory = temporary()
+  t.is(sliceSetName('東京 Loop', { directory }), '東京-loop')
+  fs.mkdirSync(path.join(directory, '東京-loop'))
+  fs.mkdirSync(path.join(directory, '東京-loop-2'))
+  t.is(sliceSetName('東京 Loop', { directory }), '東京-loop-3')
+  t.is(sliceSetName('東京 Loop', { directory, replace: true }), '東京-loop')
+  const data = hits(1, [0.1])
+  const saved = saveSliceSet(
+    '東京 Loop',
+    { data, sampleRate: rate, trim: { start: 0, end: data.length }, markers: [] },
+    { directory }
+  )
+  t.is(saved.name, '東京-loop-3')
   t.is(sliceFileName(0), '01.wav')
   t.is(sliceFileName(11), '12.wav')
 })

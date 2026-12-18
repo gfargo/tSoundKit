@@ -518,20 +518,44 @@ export const isMidiNote = (value: unknown): value is number =>
   value <= 127
 
 /**
-A name made safe for a folder: letters, numbers, `-` and `_`, no more than
-40 characters. "sample" when nothing is left.
+Names Windows keeps for devices, which no file or folder can have there.
 */
-export const safeName = (name: string): string => {
+const RESERVED_NAMES = /^(?:con|prn|aux|nul|com\d|lpt\d)$/v
+
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' })
+
+/**
+Longest a safe name gets, in characters as they are seen.
+*/
+export const SAFE_NAME_LENGTH = 40
+
+/**
+A name made safe for a file or folder on macOS, Linux and Windows: letters
+and digits in any script (with their accents and marks), `-` and `_`, lower
+case, spaces turned to `-`, no more than 40 characters. Everything else goes:
+punctuation such as `/ \ : * ? " < > |` and `.`, control characters, and
+emoji and other symbols. A name Windows keeps for a device, such as `con`,
+gets a `_` after it. `fallback` ("sample") when nothing is left.
+*/
+export const safeName = (name: string, fallback = 'sample'): string => {
   const cleaned = name
-    .normalize('NFKD')
-    .replaceAll(/[^\s\w\-]/gv, '')
+    .normalize('NFKC')
+    .replaceAll(/[^\p{L}\p{M}\p{N}\s\-_]/gv, '')
     .trim()
     .replaceAll(/[\s_]+/gv, '-')
     .replaceAll(/-+/gv, '-')
-    .replaceAll(/^-|-$/gv, '')
-    .slice(0, 40)
+    .replaceAll(/^[\p{M}\-]+|-$/gv, '')
     .toLowerCase()
-  return cleaned === '' ? 'sample' : cleaned
+  const short = [...graphemes.segment(cleaned)]
+    .slice(0, SAFE_NAME_LENGTH)
+    .map(({ segment }) => segment)
+    .join('')
+    .replace(/-$/v, '')
+  if (short === '') {
+    return fallback
+  }
+
+  return RESERVED_NAMES.test(short) ? `${short}_` : short
 }
 
 /**
@@ -579,6 +603,32 @@ const exists = (file: string) => {
   } catch {
     return false
   }
+}
+
+/**
+The folder name `saveSliceSet` will give a set called `name`, without saving
+anything, so an app can show it before the set is saved: `name` made safe,
+then `-2`, `-3` and so on past folders already there, unless `replace` is
+set.
+*/
+export const sliceSetName = (
+  name: string,
+  {
+    directory = slicesDirectory(),
+    replace = false,
+  }: Pick<SaveSliceSetOptions, 'directory' | 'replace'> = {}
+): string => {
+  const base = safeName(name)
+  if (replace) {
+    return base
+  }
+
+  let candidate = base
+  for (let count = 2; exists(path.join(directory, candidate)); count++) {
+    candidate = `${base}-${count}`
+  }
+
+  return candidate
 }
 
 /**
