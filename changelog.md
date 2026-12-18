@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.22.0](https://github.com/gfargo/tSoundKit/compare/v0.21.0...v0.22.0) (2026-12-18)
+
+
+### 🌟 New Features
+
+* add tFx to the shared key check, and match the app key changes ([#133](https://github.com/gfargo/tSoundKit/issues/133)) ([ee5b251](https://github.com/gfargo/tSoundKit/commit/ee5b251b3016264d0ae7d7852fe308467ad670e0))
+
+
+### 📝 Documentation
+
+* the hello's name is FxSend's name, not an app flag ([#126](https://github.com/gfargo/tSoundKit/issues/126)) ([cb6fb1f](https://github.com/gfargo/tSoundKit/commit/cb6fb1f0db312f8824fb35546683deb73ec61b7e))
+
 ## [0.21.0](https://github.com/gfargo/tSoundKit/compare/v0.20.0...v0.21.0) (2026-12-18)
 
 
