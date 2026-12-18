@@ -198,6 +198,8 @@ const NAMES: Record<KeyName | 'delete', string> = {
   tab: 'Tab',
   backspace: 'Backspace',
   space: 'Space',
+  pageUp: 'PgUp',
+  pageDown: 'PgDn',
   delete: 'Delete',
 }
 

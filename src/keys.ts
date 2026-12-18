@@ -11,6 +11,8 @@ export type KeyName =
   | 'tab'
   | 'backspace'
   | 'space'
+  | 'pageUp'
+  | 'pageDown'
 
 /**
 One key event, the same whether the terminal speaks the kitty keyboard
@@ -171,6 +173,10 @@ export function normalizeKey(
     name = 'left'
   } else if (key.rightArrow) {
     name = 'right'
+  } else if (key.pageUp) {
+    name = 'pageUp'
+  } else if (key.pageDown) {
+    name = 'pageDown'
   } else if (key.return) {
     name = 'return'
   } else if (key.escape) {

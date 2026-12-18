@@ -17,6 +17,7 @@ import React, {
 import type { HubState } from './fx-protocol.js'
 import { fitHeader, HEADER_GAP, type HeaderPart } from './header.js'
 import type { InputMode } from './key-tracker.js'
+import type { KeyPress } from './keys.js'
 import {
   messageText,
   type MessageBoard,
@@ -119,9 +120,16 @@ export type HelpLayout = {
   */
   readonly pages: ReadonlyArray<ReadonlyArray<readonly HelpLine[]>>
   /**
-  The notes, wrapped to the width. They show on the last page only.
+  The notes, wrapped to the width, every line of them. They show under the
+  keys on the last page, or, where they don't fit there, on pages of their
+  own after the keys: `pageNotes` says which go on which page.
   */
   readonly notes: readonly string[]
+  /**
+  The note lines on each page, one list per page, empty on pages with
+  none. A note is never cut: one that doesn't fit moves to the next page.
+  */
+  readonly pageNotes?: ReadonlyArray<readonly string[]>
 }
 
 export type HelpLayoutOptions = {
@@ -453,19 +461,18 @@ const layoutKeys = (
   const widest = (texts: string[]) =>
     Math.max(0, ...texts.map((text) => length(text)))
   // Keys are drawn as wide as the longest, or, where that costs a page, as
-  // wide as nine in ten, or as the longest single key such as
-  // "Shift+Backspace,", with the longest few wrapping in their column or
-  // spanning it.
+  // wide as nine in ten, with the longest few wrapping in their column or
+  // spanning it. Never narrower than the longest single key, such as
+  // "Shift+Backspace,": keys wrap only at their spaces, never mid-word.
   const keyLengths = rows
     .map(({ keys }) => length(keys))
     .toSorted((a, b) => a - b)
   const ninth =
     keyLengths[Math.max(0, Math.ceil(keyLengths.length * 0.9) - 1)] ?? 0
-  const words = rows.flatMap(({ keys }) => keys.split(' '))
+  const longestWord = widest(rows.flatMap(({ keys }) => keys.split(' ')))
   const keyWidths = new Set([
     keyLengths.at(-1) ?? 0,
-    ninth,
-    Math.max(ninth, widest(words)),
+    Math.max(ninth, longestWord),
   ])
   const labelsWidth = widest(rows.map(({ label }) => label))
 
@@ -475,9 +482,15 @@ const layoutKeys = (
   for (let columns = 1; columns <= MAX_COLUMNS; columns++) {
     const columnWidth = Math.floor((width - (columns - 1) * gutter) / columns)
     for (const keysWidth of keyWidths) {
+      // At most two fifths of the column, but never less than the longest
+      // word, unless the column itself is narrower than that.
+      const wanted = Math.min(keysWidth, Math.floor(columnWidth * 0.4))
       const keyWidth = Math.max(
         1,
-        Math.min(keysWidth, Math.floor(columnWidth * 0.4))
+        Math.min(
+          Math.max(longestWord, wanted),
+          columnWidth - KEY_GAP.length - 1
+        )
       )
       const labelWidth = columnWidth - keyWidth - KEY_GAP.length
       if (columns > 1 && labelWidth < Math.min(labelsWidth, MIN_LABEL)) {
@@ -540,7 +553,8 @@ that takes no more pages. Keys too long for their column wrap within it.
 
 The notes go on the last page, wrapped. Where they don't fit under its keys,
 the pages get shorter if that takes no more of them, and otherwise the notes
-get a page of their own. Exported for tests and for apps that page the help
+get pages of their own. A note is never cut: one that doesn't fit on a page
+moves to the next. Exported for tests and for apps that page the help
 themselves.
 */
 export const layoutHelp = (
@@ -555,52 +569,113 @@ export const layoutHelp = (
     return { ...plain, notes: [] }
   }
 
-  // Notes wrap, leaving a row for the page line and one more; past that a
-  // note is cut to a line.
-  const noteRoom = Math.max(notes.length, height - 2)
-  const noteLines: string[] = []
-  for (const [index, note] of notes.entries()) {
-    const wrapped = wrapText(note, width)
-    const left = noteRoom - noteLines.length - (notes.length - index - 1)
-    noteLines.push(...(wrapped.length <= left ? wrapped : [note]))
-  }
+  // Notes wrap to the width, and are never cut.
+  const wrapped = notes.map((note) => wrapText(note, width))
+  const noteLines = wrapped.flat()
+  const onLastPage = (layout: KeysLayout): HelpLayout => ({
+    ...layout,
+    notes: noteLines,
+    pageNotes: layout.pages.map((_, index) =>
+      index === layout.pages.length - 1 ? noteLines : []
+    ),
+  })
 
   const pageLine = (layout: KeysLayout) => (layout.pages.length > 1 ? 1 : 0)
   const fits = (layout: KeysLayout) =>
     tallest(layout.pages.at(-1)!) + noteLines.length + pageLine(layout) <=
     height
   if (fits(plain)) {
-    return { ...plain, notes: noteLines }
+    return onLastPage(plain)
   }
 
   const shorter = keys(height - noteLines.length)
   if (shorter.pages.length === plain.pages.length && fits(shorter)) {
-    return { ...shorter, notes: noteLines }
+    return onLastPage(shorter)
   }
 
-  // A page of their own, after the keys.
+  // Pages of their own, after the keys, each under its page line. A note
+  // that doesn't fit on one moves to the next, whole; only one taller than
+  // a page goes on over it.
   const paged = keys(height, true)
-  return { ...paged, pages: [...paged.pages, [[]]], notes: noteLines }
+  const room = Math.max(1, height - 1)
+  const notePages: string[][] = [[]]
+  for (const lines of wrapped) {
+    if (
+      notePages.at(-1)!.length > 0 &&
+      notePages.at(-1)!.length + lines.length > room
+    ) {
+      notePages.push([])
+    }
+
+    for (const line of lines) {
+      if (notePages.at(-1)!.length === room) {
+        notePages.push([])
+      }
+
+      notePages.at(-1)!.push(line)
+    }
+  }
+
+  return {
+    ...paged,
+    pages: [...paged.pages, ...notePages.map(() => [[]])],
+    notes: noteLines,
+    pageNotes: [...paged.pages.map(() => []), ...notePages],
+  }
+}
+
+/**
+A key press as `useInput` gives it, or as `normalizeKey` makes it.
+*/
+type HelpKey = Key | KeyPress<string>
+
+const isPress = (key: HelpKey): key is KeyPress<string> =>
+  'char' in key && 'name' in key
+
+/**
+Which way a key press turns the help's pages, back or on, read from Ink's
+`Key` or from a `KeyPress`.
+*/
+const pageWay = (key: HelpKey): 'back' | 'on' | undefined => {
+  if (isPress(key)) {
+    if (key.type === 'release' || key.ctrl || key.meta) {
+      return undefined
+    }
+
+    return key.name === 'up' || key.name === 'pageUp'
+      ? 'back'
+      : key.name === 'down' || key.name === 'pageDown'
+        ? 'on'
+        : undefined
+  }
+
+  if (key.eventType === 'release' || key.ctrl || key.meta) {
+    return undefined
+  }
+
+  return key.upArrow || key.pageUp
+    ? 'back'
+    : key.downArrow || key.pageDown
+      ? 'on'
+      : undefined
 }
 
 /**
 Which way a key press turns the help's pages: -1 back, 1 on, 0 neither. ↑
 and Page Up go back, ↓ and Page Down go on; a key's release does nothing.
+Takes Ink's `Key`, or a `KeyPress` from `normalizeKey`.
 */
-export const helpPageStep = (key: Key): -1 | 0 | 1 =>
-  key.eventType === 'release' || key.ctrl || key.meta
-    ? 0
-    : key.upArrow || key.pageUp
-      ? -1
-      : key.downArrow || key.pageDown
-        ? 1
-        : 0
+export const helpPageStep = (key: HelpKey): -1 | 0 | 1 => {
+  const way = pageWay(key)
+  return way === 'back' ? -1 : way === 'on' ? 1 : 0
+}
 
 /**
 Whether a key belongs to the help while it is open with `pages` pages: ↑ ↓
 Page Up and Page Down turn its pages when there is more than one, so the
 app should pass them to the help and not act on them behind it. Their
-releases belong to it too.
+releases belong to it too. Takes Ink's `Key`, or a `KeyPress` from
+`normalizeKey`.
 
 ```ts
 if (helpOpen) {
@@ -611,11 +686,15 @@ if (helpOpen) {
 }
 ```
 */
-export const helpOwnsKey = (key: Key, pages: number): boolean =>
-  pages > 1 &&
-  !key.ctrl &&
-  !key.meta &&
-  (key.upArrow || key.downArrow || key.pageUp || key.pageDown)
+export const helpOwnsKey = (key: HelpKey, pages: number): boolean => {
+  if (pages <= 1 || key.ctrl || key.meta) {
+    return false
+  }
+
+  return isPress(key)
+    ? ['up', 'down', 'pageUp', 'pageDown'].includes(key.name ?? '')
+    : key.upArrow || key.downArrow || key.pageUp || key.pageDown
+}
 
 /**
 The page after turning `step` from `page`, kept on the help's `pages`. The
@@ -645,7 +724,13 @@ export const HELP_PAGE_KEYS: HelpPageKeys = ['↑', '↓']
 The footer every app shows while its help is open, when it has more than
 one page.
 */
-export const HELP_FOOTER = 'PgUp PgDn turn pages  ? or Esc closes help'
+export const HELP_FOOTER = '↑↓ PgUp PgDn turn pages  ? or Esc closes help'
+
+/**
+The footer for a help of more than one page in a window too narrow for
+`HELP_FOOTER`.
+*/
+export const HELP_FOOTER_NARROW = '↑↓ turn pages  ? or Esc closes help'
 
 /**
 The footer while a help of one page is open.
@@ -654,10 +739,15 @@ export const HELP_FOOTER_ONE_PAGE = '? or Esc closes help'
 
 /**
 The footer for a help of `pages` pages: the page keys only when there is
-more than one.
+more than one. Given the footer's `width`, it names only ↑↓ when PgUp and
+PgDn don't fit too.
 */
-export const helpFooterText = (pages: number): string =>
-  pages > 1 ? HELP_FOOTER : HELP_FOOTER_ONE_PAGE
+export const helpFooterText = (pages: number, width = Infinity): string =>
+  pages <= 1
+    ? HELP_FOOTER_ONE_PAGE
+    : cellWidth(HELP_FOOTER) <= width
+      ? HELP_FOOTER
+      : HELP_FOOTER_NARROW
 
 /**
 The page line, "2/3", or an empty string on a single page. The footer names
@@ -789,14 +879,15 @@ export function HelpScreen({
           </InkBox>
         ))}
       </InkBox>
-      {shown === count - 1
-        ? layout.notes.map((note, index) => (
-            // eslint-disable-next-line @eslint-react/no-array-index-key
-            <InkText key={index} dimColor wrap="truncate-end">
-              {note}
-            </InkText>
-          ))
-        : null}
+      {(
+        layout.pageNotes?.[shown] ??
+        (shown === count - 1 ? layout.notes : NO_NOTES)
+      ).map((note, index) => (
+        // eslint-disable-next-line @eslint-react/no-array-index-key
+        <InkText key={index} dimColor wrap="truncate-end">
+          {note}
+        </InkText>
+      ))}
       {pageText === '' ? null : (
         <InkText dimColor wrap="truncate-end">
           {pageText}
