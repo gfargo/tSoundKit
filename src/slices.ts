@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { writeFileAtomic } from './autosave.js'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { writeFileAtomic, writeFileAtomicAsync } from './autosave.js'
 import { configDirectory, type ConfigPlaceOptions } from './settings.js'
 import { decodeWav, encodeWav, loadOneShot, readWavInfo } from './wav.js'
 
@@ -632,31 +633,19 @@ export const sliceSetName = (
 }
 
 /**
-Save a take and its slices in a folder of their own: the whole take as
-`take.wav`, each slice as `01.wav`, `02.wav`, ..., and `slices.json` listing
-them. A folder of the same name is left alone, and the set goes in
-`name-2`, `name-3` and so on, unless `replace` is set. Each file is written
-in one step, so a crash never leaves half a file.
+The take a set is saved from.
 */
-export const saveSliceSet = (
-  name: string,
-  take: {
-    data: Float32Array
-    sampleRate: number
-    trim: Range
-    markers: readonly number[]
-  },
-  {
-    directory = slicesDirectory(),
-    replace = false,
-    fadeIn,
-    fadeOut,
-    kind,
-    notes = [],
-    loops = [],
-  }: SaveSliceSetOptions = {}
-): SavedSliceSet => {
-  const base = safeName(name)
+export type SliceSetTake = {
+  data: Float32Array
+  sampleRate: number
+  trim: Range
+  markers: readonly number[]
+}
+
+/**
+The take's trim, kept inside the take. Throws when nothing is left.
+*/
+const trimOf = (take: SliceSetTake): Range => {
   const trim = {
     start: clamp(Math.round(take.trim.start), 0, take.data.length),
     end: clamp(Math.round(take.trim.end), 0, take.data.length),
@@ -665,13 +654,73 @@ export const saveSliceSet = (
     throw new Error('nothing to save: the take is empty')
   }
 
+  return trim
+}
+
+/**
+One slice's file and its entry in `slices.json`.
+*/
+const sliceFile = (
+  take: SliceSetTake,
+  slice: Range,
+  index: number,
+  { fadeIn, fadeOut, notes = [], loops = [] }: SaveSliceSetOptions
+): { file: string; wav: Uint8Array; entry: SliceEntry } => {
+  const file = sliceFileName(index)
+  const wav = encodeWav(
+    cutSlice(take.data, slice, {
+      sampleRate: take.sampleRate,
+      fadeIn,
+      fadeOut,
+    }),
+    take.sampleRate
+  )
+  const note = notes[index]
+  const loop = loops[index]
+  return {
+    file,
+    wav,
+    entry: {
+      file,
+      ...slice,
+      ...(isMidiNote(note) && { note }),
+      ...(loop !== undefined &&
+        isLoopIn(loop.start, loop.end, slice.end - slice.start) && {
+          loopStart: loop.start,
+          loopEnd: loop.end,
+        }),
+    },
+  }
+}
+
+const manifestText = (manifest: SliceManifest): string =>
+  JSON.stringify(manifest, undefined, 2) + '\n'
+
+const SLICE_WAV = /^\d+\.wav$/v
+
+/**
+Save a take and its slices in a folder of their own: the whole take as
+`take.wav`, each slice as `01.wav`, `02.wav`, ..., and `slices.json` listing
+them. A folder of the same name is left alone, and the set goes in
+`name-2`, `name-3` and so on, unless `replace` is set. Each file is written
+in one step, so a crash never leaves half a file. `saveSliceSetAsync` does
+the same without holding up the sound.
+*/
+export const saveSliceSet = (
+  name: string,
+  take: SliceSetTake,
+  options: SaveSliceSetOptions = {}
+): SavedSliceSet => {
+  const { directory = slicesDirectory(), replace = false, kind } = options
+  const base = safeName(name)
+  const trim = trimOf(take)
   fs.mkdirSync(directory, { recursive: true })
   let folderName = base
   let folder = path.join(directory, folderName)
   if (replace) {
     fs.mkdirSync(folder, { recursive: true })
     for (const file of fs.readdirSync(folder)) {
-      if (/^\d+\.wav$/v.test(file)) {
+      if (SLICE_WAV.test(file)) {
         fs.rmSync(path.join(folder, file))
       }
     }
@@ -698,30 +747,9 @@ export const saveSliceSet = (
   )
   const listed: SliceManifest['slices'] = []
   for (const [index, slice] of slices.entries()) {
-    const file = sliceFileName(index)
-    writeFileAtomic(
-      path.join(folder, file),
-      encodeWav(
-        cutSlice(take.data, slice, {
-          sampleRate: take.sampleRate,
-          fadeIn,
-          fadeOut,
-        }),
-        take.sampleRate
-      )
-    )
-    const note = notes[index]
-    const loop = loops[index]
-    listed.push({
-      file,
-      ...slice,
-      ...(isMidiNote(note) && { note }),
-      ...(loop !== undefined &&
-        isLoopIn(loop.start, loop.end, slice.end - slice.start) && {
-          loopStart: loop.start,
-          loopEnd: loop.end,
-        }),
-    })
+    const { file, wav, entry } = sliceFile(take, slice, index, options)
+    writeFileAtomic(path.join(folder, file), wav)
+    listed.push(entry)
   }
 
   const manifest: SliceManifest = {
@@ -734,9 +762,89 @@ export const saveSliceSet = (
     slices: listed,
     ...(kind !== undefined && { kind }),
   }
-  writeFileAtomic(
+  writeFileAtomic(path.join(folder, SLICES_FILE), manifestText(manifest))
+  return { name: folderName, folder, manifest }
+}
+
+/**
+`saveSliceSet` without holding up the main thread, for a save started with
+a key while the sound plays on: the files are written in the background,
+and the work of cutting each slice waits its turn between them, so the
+sound and the keys keep going. The folder, its name and `slices.json` come
+out the same. Don't start two saves of one name at once.
+
+```ts
+messages.notice('Saving…', { lasting: true })
+const saved = await saveSliceSetAsync('drum-loop', take, { kind: 'hits' })
+messages.notice(`Saved ${saved.name}`)
+```
+*/
+export const saveSliceSetAsync = async (
+  name: string,
+  take: SliceSetTake,
+  options: SaveSliceSetOptions = {}
+): Promise<SavedSliceSet> => {
+  const { directory = slicesDirectory(), replace = false, kind } = options
+  const base = safeName(name)
+  const trim = trimOf(take)
+  await fs.promises.mkdir(directory, { recursive: true })
+  let folderName = base
+  let folder = path.join(directory, folderName)
+  if (replace) {
+    await fs.promises.mkdir(folder, { recursive: true })
+    const files = await fs.promises.readdir(folder)
+    await Promise.all(
+      files
+        .filter((file) => SLICE_WAV.test(file))
+        .map(async (file) => fs.promises.rm(path.join(folder, file)))
+    )
+  } else {
+    for (let count = 2; ; count++) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- one name at a time
+        await fs.promises.mkdir(folder)
+        break
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+          throw error
+        }
+      }
+
+      folderName = `${base}-${count}`
+      folder = path.join(directory, folderName)
+    }
+  }
+
+  const slices = slicesOf(trim, take.markers)
+  await nextTurn()
+  await writeFileAtomicAsync(
+    path.join(folder, TAKE_FILE),
+    encodeWav(take.data, take.sampleRate)
+  )
+  const listed: SliceManifest['slices'] = []
+  for (const [index, slice] of slices.entries()) {
+    // Let the sound and the keys have a turn before each slice is cut.
+    // eslint-disable-next-line no-await-in-loop -- one slice at a time
+    await nextTurn()
+    const { file, wav, entry } = sliceFile(take, slice, index, options)
+    // eslint-disable-next-line no-await-in-loop -- as above
+    await writeFileAtomicAsync(path.join(folder, file), wav)
+    listed.push(entry)
+  }
+
+  const manifest: SliceManifest = {
+    format: 'tsoundkit-slices',
+    version: 1,
+    name: folderName,
+    sampleRate: take.sampleRate,
+    take: TAKE_FILE,
+    trim,
+    slices: listed,
+    ...(kind !== undefined && { kind }),
+  }
+  await writeFileAtomicAsync(
     path.join(folder, SLICES_FILE),
-    JSON.stringify(manifest, undefined, 2) + '\n'
+    manifestText(manifest)
   )
   return { name: folderName, folder, manifest }
 }

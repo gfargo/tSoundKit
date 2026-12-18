@@ -9,6 +9,8 @@ import {
   loadedSetPreview,
   loadSetPreview,
   noSetsText,
+  SET_PICKER_FOOTER,
+  setPickerFooter,
   peakOf,
   previewClip,
   PREVIEW_SECONDS,
@@ -138,6 +140,29 @@ test('setText says the kind, the slices and the notes', (t) => {
     'No sample sets saved in /x yet.',
     'Record and cut one with tSampler (npx @gfargo/tsampler), then come back.',
   ])
+})
+
+test('the folder with no sets is written short, with ~ for home', (t) => {
+  const home = path.join(path.sep, 'Users', 'ana')
+  const folder = path.join(home, 'Library', 'Application Support', 'tsampler')
+  t.is(
+    noSetsText(folder, { home })[0],
+    `No sample sets saved in ${path.join('~', 'Library', 'Application Support', 'tsampler')} yet.`
+  )
+  const [line] = noSetsText(folder, { home, width: 20 })
+  t.true(line.includes('…'))
+  t.true(line.endsWith('tsampler yet.'))
+})
+
+test('one footer for the set picker in every app', (t) => {
+  t.is(
+    SET_PICKER_FOOTER,
+    '↑↓ hear a set  Tab pitched/keys  Enter load  Esc close'
+  )
+  t.is(setPickerFooter(['pitched', 'keys']), SET_PICKER_FOOTER)
+  t.is(setPickerFooter(), '↑↓ hear a set  Enter load  Esc close')
+  t.is(setPickerFooter(['pads']), '↑↓ hear a set  Enter load  Esc close')
+  t.is(setPickerFooter(['pitched', 'keys'], { empty: true }), 'Esc close')
 })
 
 test('a set is levelled from its loudest slice', (t) => {

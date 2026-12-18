@@ -4,7 +4,12 @@ import type { Key } from 'ink'
 import { render } from 'ink-testing-library'
 import React from 'react'
 import { splitKeys } from '../keys.js'
-import { isTooSmall, TooSmallScreen, tooSmallAllows } from '../too-small.js'
+import {
+  isTooSmall,
+  TOO_SMALL_KEYS,
+  TooSmallScreen,
+  tooSmallAllows,
+} from '../too-small.js'
 
 const plain: Key = {
   upArrow: false,
@@ -50,12 +55,12 @@ test('the screen says what the app needs and how to quit', (t) => {
     />
   )
   t.is(
-    stripVTControlCharacters(lastFrame() ?? ''),
+    stripVTControlCharacters(lastFrame() ?? '').replaceAll('\n', ' '),
     [
       'tDrums needs a bigger window',
       "It's 44×12; make it at least 60×20.",
-      'The beat keeps playing. Ctrl+C quits.',
-    ].join('\n')
+      'The beat keeps playing. Esc silences, Ctrl+Z suspends, Ctrl+C quits.',
+    ].join(' ')
   )
 })
 
@@ -63,9 +68,9 @@ test('the screen says nothing keeps going unless told', (t) => {
   const { lastFrame } = render(
     <TooSmallScreen app="tBass" columns={30} rows={10} minimum={MINIMUM} />
   )
-  const lines = stripVTControlCharacters(lastFrame() ?? '').split('\n')
-  t.is(lines.at(-1), 'Ctrl+C quits.')
-  t.false(lines.join(' ').includes('keeps'))
+  const text = stripVTControlCharacters(lastFrame() ?? '').replaceAll('\n', ' ')
+  t.true(text.endsWith(`make it at least 60×20. ${TOO_SMALL_KEYS}`))
+  t.false(text.includes('keeps'))
 })
 
 test('only Ctrl+C, Ctrl+Z, Esc and releases act behind the screen', (t) => {

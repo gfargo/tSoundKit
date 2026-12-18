@@ -18,6 +18,7 @@ import {
   type HelpSection,
 } from '../ink.js'
 import { helpRows, keyMap } from '../keymap.js'
+import { normalizeKey } from '../keys.js'
 
 // Groups like tBand's, which lost keys at 60x20 before.
 const SECTIONS: HelpSection[] = [
@@ -169,9 +170,9 @@ for (const [columns, rows] of SIZES) {
 }
 
 test('the columns keep a gutter between them', (t) => {
-  const layout = layoutHelp(SECTIONS, { width: 80, height: 24 })
+  const layout = layoutHelp(SECTIONS, { width: 100, height: 24 })
   t.true(layout.columns > 1)
-  t.true(layout.columns * layout.columnWidth + (layout.columns - 1) * 2 <= 80)
+  t.true(layout.columns * layout.columnWidth + (layout.columns - 1) * 2 <= 100)
   for (const column of layout.pages.flat()) {
     for (const line of column) {
       const text =
@@ -319,8 +320,39 @@ test('helpPageStep, helpOwnsKey, turnHelpPage and helpPageText', (t) => {
 
 test('one help footer, naming the page keys only with more than one page', (t) => {
   t.is(helpFooterText(1), '? or Esc closes help')
-  t.is(helpFooterText(3), 'PgUp PgDn turn pages  ? or Esc closes help')
+  t.is(helpFooterText(3), '↑↓ PgUp PgDn turn pages  ? or Esc closes help')
   t.is(helpFooterText(2), HELP_FOOTER)
+  t.is(helpFooterText(2, 45), HELP_FOOTER)
+  t.is(helpFooterText(2, 44), '↑↓ turn pages  ? or Esc closes help')
+  t.is(helpFooterText(1, 20), '? or Esc closes help')
+  // Apps' tests that look for the old wording inside the footer still
+  // find it.
+  t.true(HELP_FOOTER.includes('PgUp PgDn turn pages  ? or Esc closes help'))
+})
+
+test('helpPageStep and helpOwnsKey take a normalized press too', (t) => {
+  const press = (input: string, changes: Partial<Key> = {}) =>
+    normalizeKey(input, key(changes), { pageKeys: true })
+  t.is(
+    normalizeKey('', key({ pageUp: true })).name,
+    undefined,
+    'without pageKeys, as before'
+  )
+  t.is(press('', { pageUp: true }).name, 'pageUp')
+  t.is(press('', { pageDown: true }).name, 'pageDown')
+  t.is(helpPageStep(press('', { pageDown: true })), 1)
+  t.is(helpPageStep(press('', { pageUp: true })), -1)
+  t.is(helpPageStep(press('', { downArrow: true })), 1)
+  t.is(helpPageStep(press('', { upArrow: true })), -1)
+  t.is(helpPageStep(press('', { leftArrow: true })), 0)
+  t.is(helpPageStep(press('j')), 0)
+  t.is(helpPageStep(press('', { downArrow: true, eventType: 'release' })), 0)
+  t.is(helpPageStep(press('', { pageDown: true, ctrl: true })), 0)
+  t.true(helpOwnsKey(press('', { pageDown: true }), 2))
+  t.true(helpOwnsKey(press('', { upArrow: true, eventType: 'release' }), 2))
+  t.false(helpOwnsKey(press('', { pageDown: true }), 1))
+  t.false(helpOwnsKey(press('', { rightArrow: true }), 2))
+  t.false(helpOwnsKey(press('j'), 2))
 })
 
 test('no page holds only the last key or two of a group', (t) => {
@@ -361,17 +393,23 @@ test('no page holds only the last key or two of a group', (t) => {
 })
 
 test('a help with no nearly empty page is laid out as before', (t) => {
-  // From 0.7.0, at 44x12: each group on a page of its own.
-  const { pages } = layoutHelp(SECTIONS, { width: 44, height: 12 })
-  t.deepEqual(
-    pages.map((page) =>
+  // From 0.7.0, at 44x12: each group on a page of its own. Now that the
+  // key column is never narrower than "Shift+Backspace,", Loop takes a line
+  // more there, and its last key goes on over the page.
+  const titles = (columns: number, rows: number) =>
+    layoutHelp(SECTIONS, { width: columns, height: rows }).pages.map((page) =>
       page
         .flat()
         .filter((line) => line.kind === 'title')
         .map((line) => line.text)
-    ),
-    [['Play'], ['Loop'], ['Screens'], ['Drum pads']]
-  )
+    )
+  t.deepEqual(titles(44, 12), [
+    ['Play'],
+    ['Loop'],
+    ['Loop (cont.)', 'Screens'],
+    ['Drum pads'],
+  ])
+  t.deepEqual(titles(44, 13), [['Play'], ['Loop'], ['Screens', 'Drum pads']])
 })
 
 test('one key-release line for every app', (t) => {
@@ -389,7 +427,7 @@ test('one key-release line for every app', (t) => {
   }
 })
 
-test('notes wrap, and are cut to a line each only when the page is too short', (t) => {
+test('notes wrap, and are never cut, even when the page is short', (t) => {
   const note =
     'Synced: play starts on the next bar, and tempo changes reach every app.'
   const wrapped = [
@@ -404,10 +442,11 @@ test('notes wrap, and are cut to a line each only when the page is too short', (
     layoutHelp(SECTIONS, { width: 44, height: 5, notes: [note] }).notes,
     wrapped
   )
-  t.deepEqual(
-    layoutHelp(SECTIONS, { width: 44, height: 3, notes: [note] }).notes,
-    [note]
-  )
+  // Too short for the note under the keys: it gets a page, still whole.
+  const short = layoutHelp(SECTIONS, { width: 44, height: 3, notes: [note] })
+  t.deepEqual(short.notes, wrapped)
+  t.deepEqual(short.pageNotes?.at(-1), wrapped)
+  t.deepEqual(short.pages.at(-1), [[]])
   t.deepEqual(
     layoutHelp(SECTIONS, {
       width: 44,
@@ -463,6 +502,63 @@ test('notes that need a page of their own get one', (t) => {
   t.is(layout.pages.length, 2)
   t.deepEqual(layout.pages[1], [[]])
   t.deepEqual(layout.notes, ['one', 'two', 'three'])
+})
+
+test('a note that does not fit moves to another page instead of being cut', async (t) => {
+  const rows: Array<[string, string]> = Array.from(
+    { length: 4 },
+    (_, index) => [String(index + 1), `key ${index + 1}`]
+  )
+  const notes = [
+    'Synced: play starts on the next bar.',
+    '! No sound player: install SoX, or pick one with --output.',
+    KEY_RELEASE_TEXT.estimated,
+  ]
+  const sections: HelpSection[] = [['Keys', rows]]
+  const layout = layoutHelp(sections, { width: 30, height: 5, notes })
+  const pageNotes = layout.pageNotes!
+  t.is(pageNotes.length, layout.pages.length)
+  t.deepEqual(pageNotes.flat(), layout.notes)
+  t.deepEqual(
+    layout.notes,
+    notes.flatMap((note) => wrapText(note, 30)),
+    'every note whole'
+  )
+  for (const [index, lines] of pageNotes.entries()) {
+    const keyRows = Math.max(
+      0,
+      ...layout.pages[index]!.map((column) => column.length)
+    )
+    t.true(keyRows + lines.length + 1 <= 5, `page ${index + 1} fits`)
+  }
+
+  // Each note sits on one page, whole: none starts on one page and ends on
+  // the next, as none is taller than a page.
+  for (const note of notes) {
+    const lines = wrapText(note, 30)
+    t.true(
+      pageNotes.some((page) => lines.every((line) => page.includes(line))),
+      note
+    )
+  }
+
+  const app = render(
+    <HelpScreen sections={sections} width={30} height={5} notes={notes} />
+  )
+  const frames = [plain(app.lastFrame() ?? '')]
+  for (let page = 1; page < layout.pages.length; page++) {
+    app.stdin.write(DOWN)
+    // eslint-disable-next-line no-await-in-loop
+    await delay(20)
+    frames.push(plain(app.lastFrame() ?? ''))
+  }
+
+  app.unmount()
+  const all = frames.join('\n')
+  t.false(all.includes('…'), 'nothing cut')
+  for (const line of layout.notes) {
+    t.true(all.includes(line), line)
+  }
 })
 
 test('long keys wrap in their column, or span it, and every label lines up', (t) => {

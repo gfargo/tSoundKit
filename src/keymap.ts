@@ -1,5 +1,10 @@
 import type { Key } from 'ink'
-import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
+import {
+  normalizeKey,
+  type KeyName,
+  type KeyPress,
+  type PageKeyName,
+} from './keys.js'
 
 /**
 One key map for the actions tPiano, tDrums, tBand, tBass, tSampler, tSynth and
@@ -35,7 +40,7 @@ tempo keys take Shift for bigger steps); `ctrl` and `meta` must match, so
 */
 export type KeyBinding = {
   char?: string
-  name?: KeyName | 'delete'
+  name?: KeyName | 'delete' | PageKeyName
   shift?: boolean
   ctrl?: boolean
   meta?: boolean
@@ -104,7 +109,10 @@ export const SHARED_KEYS: KeyMap = {
     ],
     label: 'Show or hide the help',
   },
-  silence: { keys: [{ name: 'escape' }], label: 'Silence everything, or back' },
+  silence: {
+    keys: [{ name: 'escape' }],
+    label: 'Silence everything, or close help',
+  },
   suspend: {
     keys: [{ char: 'z', ctrl: true }],
     label: 'Suspend (fg brings it back)',
@@ -134,7 +142,7 @@ export const keyMap = (
 
 type Pressed = {
   char: string
-  name: KeyName | 'delete' | undefined
+  name: KeyName | 'delete' | PageKeyName | undefined
   shift: boolean
   ctrl: boolean
   meta: boolean
@@ -160,7 +168,7 @@ Delete reads as Backspace. Key releases and repeats are the app's to filter.
 */
 export function actionFor(
   map: Partial<KeyMap>,
-  press: KeyPress<KeyName | 'delete'>
+  press: KeyPress<KeyName | 'delete' | PageKeyName>
 ): SharedAction | undefined
 export function actionFor(
   map: Partial<KeyMap>,
@@ -169,7 +177,7 @@ export function actionFor(
 ): SharedAction | undefined
 export function actionFor(
   map: Partial<KeyMap>,
-  inputOrPress: string | KeyPress<KeyName | 'delete'>,
+  inputOrPress: string | KeyPress<KeyName | 'delete' | PageKeyName>,
   key?: Key
 ): SharedAction | undefined {
   const press: Pressed =
@@ -188,7 +196,7 @@ export function actionFor(
   return undefined
 }
 
-const NAMES: Record<KeyName | 'delete', string> = {
+const NAMES: Record<KeyName | 'delete' | PageKeyName, string> = {
   up: '↑',
   down: '↓',
   left: '←',
@@ -198,6 +206,8 @@ const NAMES: Record<KeyName | 'delete', string> = {
   tab: 'Tab',
   backspace: 'Backspace',
   space: 'Space',
+  pageUp: 'PgUp',
+  pageDown: 'PgDn',
   delete: 'Delete',
 }
 
@@ -476,12 +486,9 @@ export type KnownKeyDifference = {
 
 const DRUMS_CLICK =
   'tDrums keeps the click on B beside the shared keys; letters play notes in the other apps'
-const BAND_SLASH = 'Plain / picks the next scene; help is on ?'
 const SAMPLER_NO_TEMPO = 'tSampler has no tempo, click, grid or MIDI'
 const SAMPLER_ZOOM = 'tSampler has no tempo, so - and = zoom'
 const NO_SET_PICKER = 'tSynth plays its own patches, not sample sets'
-const BAND_SETS =
-  "Sets show in each track's sound list, and ` opens the piano roll"
 const SAMPLER_SLICES =
   '1 to 9 and 0 play slices; tSampler has no tempo, click, grid or MIDI'
 const FX_LOOKS = '1 to 7 pick looks, and tFx has no click'
@@ -539,50 +546,10 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       reason: '1 to 8 pick patterns; tDrums has no snap to a grid',
     },
   ],
+  // TBand has every shared key where the others have it. Its own keys that
+  // were on some of them are on the same key with Shift: ( changes the
+  // scale, ~ places the piano roll and " picks the next scene.
   tband: [
-    {
-      difference: { kind: 'missing', action: 'sampleSets' },
-      reason: BAND_SETS,
-    },
-    {
-      difference: {
-        kind: 'ownKey',
-        own: 'roll',
-        key: '`',
-        action: 'sampleSets',
-      },
-      reason: BAND_SETS,
-    },
-    {
-      difference: { kind: 'missing', action: 'exportMidi' },
-      reason: '9 changes the scale; saving MIDI is on the Song screen',
-    },
-    {
-      difference: {
-        kind: 'ownKey',
-        own: 'scale',
-        key: '9',
-        action: 'exportMidi',
-      },
-      reason: '9 changes the scale; saving MIDI is on the Song screen',
-    },
-    {
-      difference: {
-        kind: 'keys',
-        action: 'help',
-        keys: [{ char: '/', shift: true }],
-      },
-      reason: BAND_SLASH,
-    },
-    {
-      difference: {
-        kind: 'ownKey',
-        own: 'nextScene',
-        key: '/',
-        action: 'help',
-      },
-      reason: BAND_SLASH,
-    },
     {
       difference: {
         kind: 'otherApp',
@@ -670,7 +637,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
           'tFx records nothing, so there is nothing to take back',
         ],
         ['takeBackLayer', 'tFx has no layers to take back'],
-        ['bringBack', 'tFx records nothing, so there is nothing to bring back'],
         ['clear', 'tFx has nothing to clear; R puts a look back'],
         ['click', 'tFx has no click; the other apps keep the beat'],
         ['quantize', 'tFx has no notes to snap to a grid'],

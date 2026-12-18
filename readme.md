@@ -261,9 +261,26 @@ const handle = (press: KeyPress) => {
 
 `ask` returns `asked`, `confirmed`, `waiting` (no event types, so it waits 150 ms for a repeat) or `ignored`. An action that waited runs from a timer, so the app redraws from its own change events. `windowMs` and `repeatGapMs` set the two times, `pending` says what's being asked, and `cancel()` and `dispose()` drop the question, with and without telling `onCancel`.
 
+That 150 ms wait catches tests out. A test that presses the clear key twice through a legacy terminal (keys with no event type, as `ink-testing-library`'s `stdin.write('\\')` sends them) sees the second press taken as auto-repeat when it comes within 150 ms of the first, and otherwise the clear happen only 150 ms later, from the timer, after the test has looked. Either send the presses as kitty events, with `type: 'press'` on the `KeyPress` (or `eventType: 'press'` on Ink's `Key`, as `ask`'s `type`), which are acted on at once:
+
+```ts
+const press = {
+  char: '\\',
+  name: undefined,
+  shift: false,
+  ctrl: false,
+  meta: false,
+  type: 'press',
+} as const
+handle(press)
+handle(press) // cleared, now
+```
+
+or wait past the gap: `await delay(200)` after each `stdin.write`, the second one included, before looking. In a test of the app's own logic, `new ConfirmTwice({ repeatGapMs: 0 })` never takes a press for a repeat, though the action still runs from a timer, on the next turn.
+
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `` ` `` picks a sample set, `?` or plain `/` shows the help, `Esc` silences everything (or closes the help), `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
@@ -319,15 +336,17 @@ The kept differences, in short:
 
 - tPiano plays and stops on Space like the others, and its sustain pedal is on N.
 - tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Everything else is on the shared keys: Backspace takes back the last hit, 0 taps the tempo and 9 exports.
-- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene, so its help is on `?` alone.
+- tBand has every shared key: 9 exports the scene as MIDI and WAV, `` ` `` picks a sample set for the selected track and `/` shows the help. Its own keys that were on them are on the same key with Shift: `(` changes the scale, `~` places the piano roll and `"` picks the next scene.
 - tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step.
 - tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices. `` ` `` opens a set, as L does.
-- tFx has no recording, loop, layers, bring back, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
-- Letters play notes or do the app's own things in tPiano, tBand, tBass and tSynth, so tDrums's B does something else there.
+- tFx has no recording, loop, layers, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, bring back (Ctrl+Y brings back a look a key replaced), help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
+- Letters play notes or do the app's own things in tPiano, tBand, tBass and tSynth, so tDrums's B does something else there; tBand and tBass list it.
+
+The shared labels are short and fit every app. An app says more in its own label where it does more: tSynth's Backspace also takes back a clear and its Ctrl+Y a patch change, and tFx's Esc names the echo and reverb tails, with `keyMap({ takeBackNote: { label: '…' } })`.
 
 ## Help screens
 
-`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves. Keys too long for their column wrap within it, or, where that takes fewer lines, span the column with the label on the line under them, so every label starts in the same place. A group that won't fit goes on under its title with "(cont.)", and a dim "2/3" under the keys says which page this is. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines. Notes go on the last page only, wrapped; the pages get a little shorter to make room, or the notes get a page of their own when that is the only way. The layout is worked out again only when `sections`, `notes`, the size, the gutter or `keyRelease` change, so keep `sections` and `notes` the same arrays from one render to the next (made once, or with `useMemo`) rather than new ones each time.
+`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves. Keys too long for their column wrap within it, at their spaces (so after the comma in "Delete, Shift+Backspace"), or, where that takes fewer lines, span the column with the label on the line under them, so every label starts in the same place. A key is never split mid-word: the key column is never narrower than the longest single word of any key, such as "Backspace" or "Shift+1–4". A group that won't fit goes on under its title with "(cont.)", and a dim "2/3" under the keys says which page this is. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines. Notes go on the last page, wrapped; the pages get a little shorter to make room, or the notes get pages of their own when that is the only way. A note is never cut: one that doesn't fit on a page moves, whole, to the next (`layoutHelp`'s `pageNotes` says which go where). The layout is worked out again only when `sections`, `notes`, the size, the gutter or `keyRelease` change, so keep `sections` and `notes` the same arrays from one render to the next (made once, or with `useMemo`) rather than new ones each time.
 
 ```tsx
 import { HelpScreen, helpFooterText } from '@gfargo/tsoundkit/ink'
@@ -357,7 +376,7 @@ const footer = helpFooterText(pages) // the footer while the help is open
 
 A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in.
 
-Every app shows the same footer while its help is open: `helpFooterText(pages)` gives "PgUp PgDn turn pages ? or Esc closes help" when there is more than one page, and "? or Esc closes help" when there is one. ↑ ↓ turn the pages too, as Page Up and Page Down do, whenever there is more than one: Macs have no Page keys. Left to itself, `HelpScreen` reads those keys. An app whose arrows do something else should stop them acting behind the help: pass `page`, and in the app's own input handler give the help the keys `helpOwnsKey(key, pages)` says are its own. `layoutHelp` gives the page count for the same sizes.
+Every app shows the same footer while its help is open: `helpFooterText(pages)` gives "↑↓ PgUp PgDn turn pages ? or Esc closes help" when there is more than one page, and "? or Esc closes help" when there is one. Pass the footer's width as well, `helpFooterText(pages, width)`, and a window too narrow for that (under 45 columns) gets "↑↓ turn pages ? or Esc closes help". ↑ ↓ turn the pages too, as Page Up and Page Down do, whenever there is more than one: Macs have no Page keys. Left to itself, `HelpScreen` reads those keys. An app whose arrows do something else should stop them acting behind the help: pass `page`, and in the app's own input handler give the help the keys `helpOwnsKey(key, pages)` says are its own. `helpOwnsKey` and `helpPageStep` take Ink's `Key`, or the `KeyPress` from `normalizeKey(input, key, { pageKeys: true })`, whose `name` is then `pageUp` or `pageDown` for the Page keys (without `pageKeys` they have no name, as before, so a `switch` over every `KeyName` still compiles). `layoutHelp` gives the page count for the same sizes.
 
 ```ts
 if (helpOpen) {
@@ -396,9 +415,11 @@ const parts = headerParts([
   unlessDefault(swing, 50, (value) => ({ text: `swing ${value}%`, drop: 2 })),
   metronome && { text: 'click', color: 'wait', drop: 3 },
   soundPart({
-    player: output.name,
-    off: output.off,
+    player: output.name, // undefined while it starts: that's fine
+    off: output.off, // --output none
+    muted,
     noPlayer: output.missing,
+    failed: output.gaveUp,
     looseTiming: output.loose,
   }),
   fxPart(fx),
@@ -406,13 +427,13 @@ const parts = headerParts([
 return <HeaderLine parts={parts} width={columns} />
 ```
 
-`soundPart` gives nothing while the player works, and a problem part otherwise: "sound: off" (short "no sound"), "sound: no player" ("no player") or "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
+`soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") for a player that stopped working, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
 
-`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged.
+`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/header` or `/ink`.
 
 ### Messages
 
-An app has two kinds of message. A notice says what just happened, fades after about four seconds, and isn't wiped by playing notes. A problem says something is wrong and stays until Esc hides it or the condition clears; it is drawn as "! " and its text, bold in the error colour, so it reads the same under `NO_COLOR`.
+An app has two kinds of message. A notice says what just happened, fades after about four seconds, and isn't wiped by playing notes. A lasting notice, `{ lasting: true }`, says what is under way ("Exporting…") and stays until another notice replaces it or `clearNotice()` takes it down. A problem says something is wrong and stays until Esc hides it or the condition clears; it is drawn as "! " and its text, bold in the error colour, so it reads the same under `NO_COLOR`.
 
 ```tsx
 import { MessageLine, useMessages } from '@gfargo/tsoundkit/ink'
@@ -428,6 +449,8 @@ messages.problem('No sound player: install SoX', {
   short: 'No sound player',
 })
 messages.resolve('player') // once one is found
+messages.notice('Exporting…', { lasting: true }) // until replaced
+messages.notice('Exported song.mid') // replaces it, and fades
 if (key.escape && messages.dismiss()) return // Esc hid a message
 
 function Messages({ width }: { width: number }) {
@@ -435,7 +458,7 @@ function Messages({ width }: { width: number }) {
 }
 ```
 
-The line shows the newest problem not dismissed, else the notice. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
+The line shows whichever is newer: the notice, while it lasts, or the newest problem not dismissed. So a notice given while a problem stands ("Press \\ again to clear") shows for its few seconds, and then the problem comes back. Esc (`dismiss()`) hides the problems and leaves the notice showing; with no problem to hide, it hides the notice, unless that is a lasting one. It returns whether it hid anything. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
 
 ### Text that fits
 
@@ -868,6 +891,14 @@ pads.forEach((pad, index) => pad.load(slices[index]?.sound))
 
 A saved set is a folder with the whole take as `take.wav`, so it can be cut again, each slice as `01.wav`, `02.wav` and so on, and `slices.json` listing them. Sets live in one folder all the apps share, `slicesDirectory()`: `$TSOUNDKIT_SLICES_DIR` where that is set to an absolute path, else `slices` in tSoundKit's config folder (`~/.config/tsoundkit/slices` on Linux). `listSliceSets()` lists them newest first. A second set of the same name goes in `name-2` unless `replace` is set, every file is written in one step, and `loadSliceSet` skips a missing or broken slice and names it in `problems`.
 
+`saveSliceSetAsync` takes the same arguments and saves the same folder without holding up the sound: the files are written in the background and each slice is cut in a turn of its own, so the keys and the audio keep going during a long save. Show a lasting notice while it works:
+
+```ts
+messages.notice('Saving…', { lasting: true })
+const saved = await saveSliceSetAsync('drum-loop', take, { kind: 'hits' })
+messages.notice(`Saved ${saved.name}`)
+```
+
 A set's folder name is `safeName(name)`: letters and digits in any script, with their accents (`東京の夜`, `ночной-бас`, `café-loop`), lower case, spaces turned to `-`, at most 40 characters. It drops everything unsafe in a file name on macOS, Linux or Windows (`/ \ : * ? " < > |`, dots, control characters) and emoji, adds `_` to names Windows keeps for devices (`con_`), and gives `sample`, or the fallback passed as its second argument, when nothing is left. `sliceSetName(name, { directory, replace })` is the folder name `saveSliceSet` will use, `-2` and all, without saving, so the save prompt can show it.
 
 ### Hits and instruments
@@ -941,6 +972,8 @@ if (step.kind === 'choose') load(step.set, step.mode)
 ```tsx
 <SetPickerView state={state} title="Play a sample set" width={80} height={12} />
 ```
+
+Every app's footer under the picker is the same: `setPickerFooter(modes)` gives "↑↓ hear a set Tab pitched/keys Enter load Esc close" (`SET_PICKER_FOOTER`) for the modes `['pitched', 'keys']`, leaves out Tab with fewer than two modes, and gives "Esc close" with `{ empty: true }`, when there are no sets. With none, the picker says where it looked, with the home folder as `~` (`noSetsText(directory)`; give it a `width` as well to cut a long folder in the middle, for a line that can't wrap).
 
 A preview is the first slice, cut to 2 seconds with a fade, and turned up by the gain the whole set gets when it is loaded, so it sounds as loud as the set will. Give no `level` for an app that plays sets as they were recorded. The last 8 previews are kept, and one is read again when its set is cut again. `loadSetPreview` and `loadedSetPreview` give a preview on their own, and `setText` the line that says what a set is, such as "instrument, 3 slices, C3–C5".
 
@@ -1107,7 +1140,7 @@ if (problem !== undefined) {
 
 ## A window too small
 
-When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and how to quit, and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
+When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
 
 ```tsx
 import {
@@ -1145,7 +1178,7 @@ It draws:
 ```
 tDrums needs a bigger window
 It's 44×12; make it at least 60×20.
-The beat keeps playing. Ctrl+C quits.
+The beat keeps playing. Esc silences, Ctrl+Z suspends, Ctrl+C quits.
 ```
 
 Leave out `keepsGoing` when nothing is playing. A size of 0, which Ink gives when it doesn't know the size, counts as big enough.

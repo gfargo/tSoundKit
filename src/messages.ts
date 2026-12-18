@@ -2,7 +2,9 @@
 The two kinds of message an app shows on its message line.
 
 - A notice says what just happened ("Saved kick-2.wav"). It fades after a
-  few seconds, and playing notes doesn't wipe it.
+  few seconds, and playing notes doesn't wipe it. A lasting notice says
+  what is under way ("Exporting…") and stays until it is replaced or
+  cleared.
 - A problem says something is wrong and stays until the player dismisses
   it with Esc or the condition clears ("No sound player: install SoX").
   It is drawn with "!" in the error colour, so it reads the same without
@@ -59,6 +61,12 @@ export type NoticeOptions = {
   `'releases'` for "Key releases are estimated in this terminal".
   */
   readonly once?: string
+  /**
+  Keep it on the line until another notice replaces it or `clearNotice`
+  takes it down, for work under way such as "Exporting…". Esc doesn't hide
+  it.
+  */
+  readonly lasting?: boolean
 }
 
 export type ProblemOptions = {
@@ -70,12 +78,20 @@ export type ProblemOptions = {
   readonly id?: string
 }
 
-type Notice = ShownMessage & { readonly until: number }
+type Notice = ShownMessage & {
+  readonly until: number
+  /**
+  When it was given, against the problems' `given`, so the newer shows.
+  */
+  readonly given: number
+}
 
 /**
 An app's messages: at most one notice at a time, which fades, and any
-number of problems, which stay. The line shows the newest problem not yet
-dismissed, else the notice. Note keys need not touch it.
+number of problems, which stay. The line shows the newer of the notice, while
+it lasts, and the newest problem not yet dismissed: a notice given over a
+standing problem shows for its few seconds, then the problem comes back.
+Note keys need not touch it.
 
 ```ts
 const messages = new MessageBoard()
@@ -88,6 +104,11 @@ messages.dismiss() // on Esc
 export class MessageBoard {
   private notes: Notice | undefined
   private readonly problemList: Problem[] = []
+  /**
+  When each problem was given, in the order of `problemList`.
+  */
+  private readonly problemGiven: number[] = []
+  private given = 0
   private readonly onceKeys = new Set<string>()
   private readonly listeners = new Set<() => void>()
   private readonly noticeMs: number
@@ -105,7 +126,10 @@ export class MessageBoard {
   Show a notice for a few seconds, in place of any notice before it.
   Returns whether it was shown: a `once` notice already given isn't.
   */
-  notice(text: string, { short, once }: NoticeOptions = {}): boolean {
+  notice(
+    text: string,
+    { short, once, lasting = false }: NoticeOptions = {}
+  ): boolean {
     if (once !== undefined) {
       if (this.onceKeys.has(once)) {
         return false
@@ -118,7 +142,8 @@ export class MessageBoard {
       kind: 'notice',
       text,
       ...(short !== undefined && { short }),
-      until: this.now() + this.noticeMs,
+      until: lasting ? Infinity : this.now() + this.noticeMs,
+      given: ++this.given,
     }
     this.changed()
     return true
@@ -138,8 +163,10 @@ export class MessageBoard {
 
     if (index !== -1) {
       this.problemList.splice(index, 1)
+      this.problemGiven.splice(index, 1)
     }
 
+    this.problemGiven.push(++this.given)
     this.problemList.push({
       kind: 'problem',
       id,
@@ -161,13 +188,16 @@ export class MessageBoard {
     }
 
     this.problemList.splice(index, 1)
+    this.problemGiven.splice(index, 1)
     this.changed()
   }
 
   /**
-  Esc: hides the problems and the notice showing. Returns whether there was
-  anything to hide, so the app knows whether Esc did its job here or
-  should do its usual one.
+  Esc: hides the problems showing, and leaves a notice alone, so a notice
+  just given still shows. With no problem to hide, it hides the notice
+  instead, unless that is a lasting one. Returns whether there was anything
+  to hide, so the app knows whether Esc did its job here or should do its
+  usual one.
   */
   dismiss(): boolean {
     let hid = false
@@ -180,11 +210,17 @@ export class MessageBoard {
       hid = true
     }
 
-    if (this.notes !== undefined && this.notes.until > this.now()) {
+    const { notes } = this
+    if (
+      !hid &&
+      notes !== undefined &&
+      notes.until !== Infinity &&
+      notes.until > this.now()
+    ) {
+      this.notes = undefined
       hid = true
     }
 
-    this.notes = undefined
     if (hid) {
       this.changed()
     }
@@ -205,17 +241,19 @@ export class MessageBoard {
   }
 
   /**
-  What the message line shows now: the newest problem not dismissed, else
-  the notice while it lasts, else nothing.
+  What the message line shows now: the notice while it lasts, when it is
+  newer than every problem not dismissed, else the newest of those
+  problems, else the notice while it lasts, else nothing.
   */
   current(): ShownMessage | undefined {
-    const problem = this.problemList.findLast((each) => !each.dismissed)
-    if (problem) {
-      return problem
+    const shown = this.problemList.findLastIndex((each) => !each.dismissed)
+    const { notes } = this
+    const live = notes !== undefined && notes.until > this.now()
+    if (shown !== -1 && (!live || notes.given < this.problemGiven[shown]!)) {
+      return this.problemList[shown]
     }
 
-    const { notes } = this
-    if (notes === undefined || notes.until <= this.now()) {
+    if (!live) {
       return undefined
     }
 
@@ -244,13 +282,17 @@ export class MessageBoard {
 
   /**
   Milliseconds until the line changes on its own, as the notice fades, or
-  `undefined` when nothing is due.
+  `undefined` when nothing is due: no notice, a lasting one, or one that
+  has faded already.
   */
   nextChange(): number | undefined {
     const { notes } = this
-    return notes === undefined
-      ? undefined
-      : Math.max(0, notes.until - this.now())
+    if (notes === undefined || notes.until === Infinity) {
+      return undefined
+    }
+
+    const left = notes.until - this.now()
+    return left > 0 ? left : undefined
   }
 
   /**

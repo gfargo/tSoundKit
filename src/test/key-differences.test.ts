@@ -13,20 +13,22 @@ import {
   type KeyBinding,
 } from '../keymap.js'
 
-// These mirror the apps' key maps on the branches that make their keys
-// consistent: tPiano's src/keys.ts, tBand's src/ui/keys.ts (with PLAY_ROWS
-// from src/band/layout.ts), tDrums's src/ui/keys.ts, tBass's src/ui/keys.ts
-// (with the knobs from src/sound.ts), tSampler's src/ui/keys.ts (its OWN
-// list, with the slice keys 1 to 9 and 0 as `slices`), tSynth's src/keys.ts
-// and tFx's src/ui/rack.ts. tPiano, tDrums, tBass, tSampler, tSynth and tFx
-// pass ? and / for the help, now the shared keys, and tBand passes ? alone,
-// as it must once it takes this version, so / still picks the next scene.
-// ` opens the sample sets in tPiano, tDrums, tBass and tSampler (where it
-// does what L does), so tPiano's roll is on R alone and tBass plays the song
-// on 7; tBand, tSynth and tFx pass sampleSets: undefined. tDrums keeps only
-// the click on B beside the shared keys. tFx is only the keys it shares:
-// tempo, tap, help, Esc, Ctrl+Z and Ctrl+C, with its own keys for the rack
-// and the looks. Update them when an app's keys change.
+// These mirror the apps' key maps: tPiano's src/keys.ts, tBand's
+// src/ui/keys.ts (with PLAY_ROWS from src/band/layout.ts), tDrums's
+// src/ui/keys.ts, tBass's src/ui/keys.ts (with the knobs from src/sound.ts),
+// tSampler's src/ui/keys.ts (its OWN list, with the slice keys 1 to 9 and 0
+// as `slices`), tSynth's src/keys.ts and tFx's src/keys.ts. Every app passes
+// ? and / for the help, the shared keys. ` opens the sample sets in tPiano,
+// tDrums, tBass, tBand (for the selected track) and tSampler (where it does
+// what L does), so tPiano's roll is on R alone and tBass plays the song on
+// 7; tSynth and tFx pass sampleSets: undefined. tBand has every shared key,
+// 9 exporting the scene as MIDI and WAV; its own keys that were on 9, ` and
+// / are on the same key with Shift: ( changes the scale, ~ places the piano
+// roll and " (Shift and the Scenes screen's ') picks the next scene. tDrums
+// keeps only the click on B beside the shared keys. tFx is only the keys it
+// shares: tempo, tap, bring back (a look a key replaced), help, Esc, Ctrl+Z
+// and Ctrl+C, with its own keys for the rack and the looks. Update them when
+// an app's keys change.
 
 const chars = (text: string, shift?: boolean): KeyBinding[] =>
   [...text].map((char) => ({ char, shift }))
@@ -66,25 +68,24 @@ const piano = {
 
 const band = {
   shared: keyMap({
-    exportMidi: undefined,
-    sampleSets: undefined,
-    help: { keys: [{ char: '/', shift: true }] },
+    exportMidi: { label: 'Export the scene as MIDI and WAV' },
+    sampleSets: { label: 'Pick a sample set for the selected track' },
   }),
   own: {
     play: { keys: chars('zxcvbnmasdfghjqwertyu'), label: 'Play' },
     track: { keys: chars('1234'), label: 'Pick a track' },
     nextScreen: { keys: [{ name: 'tab' }], label: 'Next screen (Shift: back)' },
     muteSolo: { keys: chars('67', false), label: 'Mute / solo' },
-    scale: { keys: chars('9', false), label: 'Change the scale' },
+    scale: { keys: chars('9', true), label: 'Change the scale' },
     clearAll: { keys: chars('\\', true), label: 'Clear every track' },
     octave: { keys: chars('[]', false), label: 'Octave down / up' },
     section: { keys: chars('[]', true), label: 'Section (Sound)' },
     kit: { keys: chars(',.'), label: 'Change the kit' },
     screens: { keys: chars('oki'), label: 'Sound, Song, Convert' },
     layers: { keys: chars(';'), label: 'The Layers screen' },
-    scenes: { keys: chars("'"), label: 'The Scenes screen' },
-    nextScene: { keys: chars('/', false), label: 'Next scene' },
-    roll: { keys: chars('`', false), label: 'Piano roll' },
+    scenes: { keys: chars("'", false), label: 'The Scenes screen' },
+    nextScene: { keys: chars("'", true), label: 'Next scene' },
+    roll: { keys: chars('`', true), label: 'Piano roll' },
     pad: { keys: chars('p'), label: 'Hear the pad (Sound)' },
     reset: { keys: chars('l'), label: 'Reset (Sound)' },
     arrows: {
@@ -263,7 +264,6 @@ const fx = {
     playStop: undefined,
     takeBackNote: undefined,
     takeBackLayer: undefined,
-    bringBack: undefined,
     clear: undefined,
     click: undefined,
     quantize: undefined,
@@ -581,46 +581,72 @@ test('every app has a known list, and no entry twice', (t) => {
   }
 })
 
-test('tBand picks a scene on the / that opens the help in the others', (t) => {
+test('every app opens the help on ? and /, tBand too', (t) => {
   const helpOnSlash = APPS.filter((app) =>
     knownKeyMap(app).help?.keys.some(
       (binding) => binding.char === '/' && binding.shift === false
     )
   )
-  t.deepEqual(helpOnSlash, [
-    'tpiano',
-    'tdrums',
-    'tbass',
-    'tsampler',
-    'tsynth',
-    'tfx',
-  ])
-  t.deepEqual(
-    KNOWN_KEY_DIFFERENCES.tband
-      .map(({ difference }) => difference)
-      .filter(
-        (difference) =>
-          (difference.kind === 'keys' ||
-            difference.kind === 'ownKey' ||
-            difference.kind === 'otherApp') &&
-          difference.action === 'help'
-      )
-      .map((difference) => describeKeyDifference(difference)),
-    [
-      'help is on ? (shared: ?, /)',
-      'nextScene is on /, the shared key for help',
-    ]
-  )
-  // The other apps' own keys don't need an entry for tBand's help.
+  t.deepEqual(helpOnSlash, [...APPS])
   for (const app of APPS) {
     t.false(
       KNOWN_KEY_DIFFERENCES[app].some(
         ({ difference }) =>
-          difference.kind === 'otherApp' && difference.action === 'help'
+          difference.kind !== 'clash' && difference.action === 'help'
       ),
       app
     )
   }
+})
+
+test("tBand's own keys sit on the shared keys with Shift", (t) => {
+  // ( changes the scale, ~ places the piano roll and " picks the next
+  // scene, beside 9 export, ` sample sets and / help.
+  t.deepEqual(band.own.scale.keys, [{ char: '9', shift: true }])
+  t.deepEqual(band.own.roll.keys, [{ char: '`', shift: true }])
+  t.deepEqual(band.own.nextScene.keys, [{ char: "'", shift: true }])
+  t.deepEqual(
+    KNOWN_KEY_DIFFERENCES.tband.map(({ difference }) => difference),
+    [
+      {
+        kind: 'otherApp',
+        own: 'play',
+        key: 'B',
+        app: 'tdrums',
+        action: 'click',
+      },
+    ]
+  )
+})
+
+test("tBand's keys from before 0.23 now show up", (t) => {
+  t.deepEqual(
+    unexpectedKeyDifferences(
+      'tband',
+      keyMap({
+        exportMidi: undefined,
+        sampleSets: undefined,
+        help: { keys: [{ char: '/', shift: true }] },
+      }),
+      {
+        ...band.own,
+        scale: { keys: chars('9', false), label: 'Change the scale' },
+        nextScene: { keys: chars('/', false), label: 'Next scene' },
+        roll: { keys: chars('`', false), label: 'Piano roll' },
+      }
+    ).map(
+      ({ status, difference }) =>
+        `${status}: ${describeKeyDifference(difference)}`
+    ),
+    [
+      "unexpected: exportMidi isn't here (shared: 9)",
+      "unexpected: sampleSets isn't here (shared: `)",
+      'unexpected: help is on ? (shared: ?, /)',
+      'unexpected: scale is on 9, the shared key for exportMidi',
+      'unexpected: nextScene is on /, the shared key for help',
+      'unexpected: roll is on `, the shared key for sampleSets',
+    ]
+  )
 })
 
 test('the apps need no / of their own for the help', (t) => {
@@ -645,21 +671,16 @@ test('the apps need no / of their own for the help', (t) => {
   }
 })
 
-test('tBand must keep its help off /, or / stops picking the next scene', (t) => {
-  t.deepEqual(
-    unexpectedKeyDifferences(
-      'tband',
-      keyMap({ exportMidi: undefined, sampleSets: undefined }),
-      band.own
-    ).map(
-      ({ status, difference }) =>
-        `${status}: ${describeKeyDifference(difference)}`
-    ),
-    [
-      'unexpected: help and nextScene share /',
-      'gone: help is on ? (shared: ?, /)',
-    ]
-  )
+test('tFx brings back on Ctrl+Y now', (t) => {
+  t.deepEqual(fx.shared.bringBack?.keys, SHARED_KEYS.bringBack.keys)
+  const { bringBack, ...without } = fx.shared
+  t.truthy(bringBack)
+  t.deepEqual(unexpectedKeyDifferences('tfx', without, fx.own), [
+    {
+      status: 'unexpected',
+      difference: { kind: 'missing', action: 'bringBack' },
+    },
+  ])
 })
 
 test('tSynth brings back on Ctrl+Y and tSampler opens the help on /', (t) => {

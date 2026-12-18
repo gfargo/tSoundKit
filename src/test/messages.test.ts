@@ -33,13 +33,13 @@ test('a once notice shows only the first time', (t) => {
   t.is(messages.current(), undefined)
 })
 
-test('a problem stays until Esc or until it clears, ahead of notices', (t) => {
+test('a problem stays until Esc or until it clears, ahead of older notices', (t) => {
   const { messages, wait } = board()
+  messages.notice('Saved')
   messages.problem('No sound player: install SoX', {
     id: 'player',
     short: 'No sound player',
   })
-  messages.notice('Saved')
   t.like(messages.current(), { kind: 'problem', id: 'player' })
   wait(60_000)
   t.like(messages.current(), { kind: 'problem' }, 'problems never fade')
@@ -49,6 +49,67 @@ test('a problem stays until Esc or until it clears, ahead of notices', (t) => {
   t.deepEqual(messages.recall(), ['! No sound player: install SoX'])
   messages.resolve('player')
   t.deepEqual(messages.recall(), [])
+})
+
+test('a newer notice shows over a standing problem, then the problem comes back', (t) => {
+  const { messages, wait } = board()
+  messages.problem('No sound player: install SoX', { id: 'player' })
+  messages.notice('Press \\ again to clear')
+  t.like(messages.current(), {
+    kind: 'notice',
+    text: 'Press \\ again to clear',
+  })
+  t.is(messages.nextChange(), NOTICE_MS)
+  wait(NOTICE_MS)
+  t.like(messages.current(), { kind: 'problem', id: 'player' })
+  t.is(messages.nextChange(), undefined, 'nothing more is due')
+  // The problem given again after the notice shows over it.
+  messages.notice('Saved')
+  messages.problem('Disk full', { id: 'save' })
+  t.like(messages.current(), { kind: 'problem', id: 'save' })
+})
+
+test('Esc hides the problems but not a notice just given', (t) => {
+  const { messages } = board()
+  messages.problem('No sound player: install SoX', { id: 'player' })
+  messages.notice('Press \\ again to clear')
+  t.true(messages.dismiss(), 'it hid the problem')
+  t.like(messages.current(), { kind: 'notice' }, 'the notice is still there')
+  t.true(messages.dismiss(), 'a second Esc hides the notice')
+  t.is(messages.current(), undefined)
+  t.false(messages.dismiss())
+})
+
+test('a lasting notice stays until it is replaced or cleared', (t) => {
+  const { messages, wait } = board()
+  messages.notice('Exporting…', { lasting: true })
+  t.is(messages.nextChange(), undefined)
+  wait(60_000)
+  t.like(messages.current(), { kind: 'notice', text: 'Exporting…' })
+  t.false(messages.dismiss(), 'Esc leaves work under way on the line')
+  t.like(messages.current(), { text: 'Exporting…' })
+
+  // A problem while it works shows over it; once hidden, the work shows.
+  messages.problem('Disk is slow', { id: 'disk' })
+  t.like(messages.current(), { kind: 'problem' })
+  t.true(messages.dismiss())
+  t.like(messages.current(), { text: 'Exporting…' })
+
+  messages.notice('Exported song.mid')
+  t.like(messages.current(), { text: 'Exported song.mid' })
+  wait(NOTICE_MS)
+  t.is(messages.current(), undefined, 'the notice that replaced it fades')
+
+  messages.notice('Exporting…', { lasting: true })
+  messages.clearNotice()
+  t.is(messages.current(), undefined)
+})
+
+test('a faded notice is due no change', (t) => {
+  const { messages, wait } = board()
+  messages.notice('Saved')
+  wait(NOTICE_MS + 10)
+  t.is(messages.nextChange(), undefined)
 })
 
 test('Esc also hides a notice, and says so', (t) => {
