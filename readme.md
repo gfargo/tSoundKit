@@ -158,7 +158,7 @@ useInput((input, key) => {
 })
 ```
 
-Turn the protocol on in Ink's `render` options with `kittyKeyboard: KITTY_KEYBOARD` from `@gfargo/tsoundkit/keys`: `{ mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes'] }`. Letters report releases only when every key is sent as an escape code.
+Turn the protocol on in Ink's `render` options with `kittyKeyboard: KITTY_KEYBOARD` from `@gfargo/tsoundkit/keys`: `{ mode: 'auto', flags: ['disambiguateEscapeCodes', 'reportEventTypes', 'reportAllKeysAsEscapeCodes', 'reportAssociatedText'] }`. Letters report releases only when every key is sent as an escape code, and the last flag sends the text each key types, which `normalizeKey` uses to read other keyboard layouts (see below).
 
 Without the protocol, keys pressed in the same instant can reach the app in one read, such as `a\r` for a key and Enter, which Ink hands over as one string that matches no key. `splitKeys` turns such a read back into one key each, with Shift for capitals and the flags for Enter, Tab, Backspace and Ctrl keys:
 
@@ -190,6 +190,14 @@ tracker.noteReleaseReporting()
 
 Ink's `mode: 'auto'` doesn't tell the app whether the terminal confirmed the flags, so leave both out unless the app knows it another way. Keys that come with no event type are still estimated.
 
+### Other keyboard layouts and Caps Lock
+
+`normalizeKey` reads every key as the key on a US keyboard: `?` is `/` with Shift, `!` is `1` with Shift. In a kitty terminal the protocol sends the key the user pressed, which is the unshifted key of their own layout, plus the text it typed. `normalizeKey` reads the text where there is one, so on a German keyboard Shift+ß (`?`) opens the help and Shift+7 types a plain `/`, and on a French one Shift+, is `?` and the digit row types digits. Where the terminal sends no text, Shift and the key are read as on a US keyboard, as before.
+
+The text isn't marked as such in Ink's key, so `normalizeKey` learns whether the terminal sends it from the first letter typed with Shift: a capital means it does. Until then, Shift on a symbol key is kept, so a US Shift+7 is never misread. `reportsKeyText()` says what it has learned, and `setReportsKeyText(true | false | undefined)` sets it, or forgets it for a test. Key releases carry no text, so the release of Shift+7 on a German keyboard reads as `7` with Shift; match releases by the key that was pressed, as `KeyTracker` does with letters, not by symbol.
+
+In a kitty terminal Shift is reported on its own, so Caps Lock no longer reads as Shift: with Caps Lock on, `a` is `a`, and Shift+A is `a` with Shift. Other terminals send only the capital letter, which can't be told apart from Shift, so there a capital still reads as Shift. Apps should keep Shift+letter for actions that are fine to trigger by accident, or say in the help that Caps Lock should be off.
+
 ## Taking back what was recorded
 
 `UndoHistory` keeps the newest recorded things, like loop notes or drum hits, so a key can take them back one at a time, newest first. Its budget caps how far back that goes (50 by default, 0 to 1000, and 0 turns it off). `undoBudgetProblem` checks the matching `--undo` flag:
@@ -220,6 +228,34 @@ const again = history.bringBack({
 Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does. Both reach what was taken back too.
 
 Every clear can be taken back. `clearedMessage('the loop')` says so the same way in every app ("Cleared the loop · Backspace brings it back"), and `unclearedMessage('the loop')` after it is taken back ("Brought back the loop · Ctrl+Y clears it again"); pass `{ takeBack: 'U' }` or `{ bringBack: … }` for an app whose keys differ.
+
+## Asking before a clear
+
+`ConfirmTwice` from `@gfargo/tsoundkit/confirm` is "press again to clear": the first press of a key asks, a second press of the same key within 3 seconds does it. Any other key cancels the question, and so does the time running out, so a question left on screen can't clear the loop minutes later. Holding the key never confirms: in kitty terminals repeats are ignored, and elsewhere a press that another press of the same key follows within 150 ms is taken as auto-repeat.
+
+```ts
+import { ConfirmTwice } from '@gfargo/tsoundkit/confirm'
+
+const confirm = new ConfirmTwice({
+  // Take down "Press \ again…" when the question lapses.
+  onCancel: ({ message }) => machine.unsay(message),
+})
+
+const handle = (press: KeyPress) => {
+  // Every key, before anything else, note keys and arrows included.
+  confirm.key(sharedAction(press) === 'clear' ? 'clear' : undefined, press.type)
+  if (sharedAction(press) === 'clear') {
+    confirm.ask(
+      'clear',
+      'Press \\ again to clear the loop',
+      () => machine.clear(),
+      press.type
+    )
+  }
+}
+```
+
+`ask` returns `asked`, `confirmed`, `waiting` (no event types, so it waits 150 ms for a repeat) or `ignored`. An action that waited runs from a timer, so the app redraws from its own change events. `windowMs` and `repeatGapMs` set the two times, `pending` says what's being asked, and `cancel()` and `dispose()` drop the question, with and without telling `onCancel`.
 
 ## Keys the apps share
 
@@ -968,6 +1004,85 @@ if (problem !== undefined) {
 ```
 
 `launchProblem` finds the command the way meow does, so `tdrums --song export z.wav` runs in a script. Give it the app's meow `flags` and it works out which flags are yes/no ones (short flags, aliases and `--count-in` for `countIn` included); `booleanFlagsOf(flags)` returns that list. `--no-` forms, `--flag=value` and words after `--` never hide the command. `booleanFlags` still takes a list by hand.
+
+## A window too small
+
+When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and how to quit, and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
+
+```tsx
+import {
+  isTooSmall,
+  TooSmallScreen,
+  tooSmallAllows,
+} from '@gfargo/tsoundkit/too-small'
+
+const MINIMUM = { columns: 60, rows: 20 }
+const tooSmall = isTooSmall({ columns, rows }, MINIMUM)
+
+useInput((input, key) => {
+  for (const [each, eachKey] of splitKeys(input, key)) {
+    if (!tooSmall || tooSmallAllows(each, eachKey)) {
+      handle(normalizeKey(each, eachKey))
+    }
+  }
+})
+
+if (tooSmall) {
+  return (
+    <TooSmallScreen
+      app="tDrums"
+      columns={columns}
+      rows={rows}
+      minimum={MINIMUM}
+      keepsGoing={playing ? 'The beat keeps playing.' : undefined}
+    />
+  )
+}
+```
+
+It draws:
+
+```
+tDrums needs a bigger window
+It's 44×12; make it at least 60×20.
+The beat keeps playing. Ctrl+C quits.
+```
+
+Leave out `keepsGoing` when nothing is playing. A size of 0, which Ink gives when it doesn't know the size, counts as big enough.
+
+## Quitting cleanly
+
+`runUntilExit` from `@gfargo/tsoundkit/terminal` waits for the Ink app to end, however it ends, runs the app's `shutDown` once and exits with the status a shell expects:
+
+```tsx
+import { render } from 'ink'
+import { runUntilExit } from '@gfargo/tsoundkit/terminal'
+
+const app = render(<App />, {
+  exitOnCtrlC: false,
+  kittyKeyboard: KITTY_KEYBOARD,
+})
+
+await runUntilExit(app, async ({ signal, error }) => {
+  band?.kill('SIGTERM')
+  output.close()
+  saver.close()
+  if (signal !== 'SIGHUP') {
+    printClosingWords() // the terminal is gone after a hang-up
+  }
+
+  return saver.problem === undefined // false exits 1
+})
+```
+
+| How it ends                          | What happens                                                | Status             |
+| ------------------------------------ | ----------------------------------------------------------- | ------------------ |
+| The app exits                        | `shutDown({})`                                              | 0                  |
+| SIGINT, SIGTERM, SIGHUP, SIGQUIT     | unmount (Ink restores the terminal), `shutDown({ signal })` | 130, 143, 129, 131 |
+| The tree throws                      | `shutDown({ error })`, then the error is printed            | 1                  |
+| `shutDown` returns `false` or throws |                                                             | 1                  |
+
+A second signal while an async `shutDown` runs exits at once, for a save that hangs. `signals` picks which signals to handle, `onError` replaces printing the error, and `EXIT_SIGNALS` maps each signal to its status. Ink's `useInput` can keep a process alive after a signal that nothing handles, with the terminal left raw on the alternate screen, so every app should end this way.
 
 ## What stays in each app
 

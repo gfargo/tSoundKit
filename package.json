@@ -13,6 +13,7 @@
     "./calibrate": "./dist/calibrate.js",
     "./chords": "./dist/chords.js",
     "./click": "./dist/click.js",
+    "./confirm": "./dist/confirm.js",
     "./dsp": "./dist/dsp.js",
     "./fx": "./dist/fx.js",
     "./fx-link": "./dist/fx-link.js",
@@ -38,6 +39,7 @@
     "./synth": "./dist/synth.js",
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
+    "./too-small": "./dist/too-small.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
     "./package.json": "./package.json"
