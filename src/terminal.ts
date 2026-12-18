@@ -95,3 +95,164 @@ export const suspendToShell = async (
     throw new CannotSuspendError()
   }
 }
+
+/**
+The signals that end an app, and the exit status each one gives: 128 plus
+the signal's number, as a shell reports a process killed by it.
+*/
+export const EXIT_SIGNALS = {
+  /* eslint-disable @typescript-eslint/naming-convention -- signal names */
+  SIGHUP: 129,
+  SIGINT: 130,
+  SIGQUIT: 131,
+  SIGTERM: 143,
+  /* eslint-enable @typescript-eslint/naming-convention */
+} as const satisfies Record<string, number>
+
+export type ExitSignal = keyof typeof EXIT_SIGNALS
+
+/**
+Why the app is shutting down: a signal, an error the app's tree threw (Ink
+has already put the terminal back), or neither for a normal exit.
+*/
+export type ShutDownReason = {
+  signal?: ExitSignal
+  error?: unknown
+}
+
+/**
+The app's own last work: stop the sound, save, close what it opened. Return
+`false` when something couldn't be saved, and the process exits with 1.
+*/
+export type ShutDown = (
+  reason: ShutDownReason
+) => boolean | void | Promise<boolean | void>
+
+/**
+The parts of Ink's render handle `runUntilExit` uses.
+*/
+export type ExitingApp = {
+  unmount: () => void
+  waitUntilExit: () => Promise<unknown>
+}
+
+type SignalSource = {
+  on: (signal: ExitSignal, listener: () => void) => unknown
+  off: (signal: ExitSignal, listener: () => void) => unknown
+}
+
+export type RunUntilExitOptions = {
+  /**
+  The signals to handle. Default: all of `EXIT_SIGNALS`.
+  */
+  signals?: readonly ExitSignal[]
+  /**
+  Report an error the app's tree threw, after `shutDown`. Default: print it
+  to stderr.
+  */
+  onError?: (error: unknown) => void
+  /**
+  For tests: where the signals come from and how the process exits.
+  */
+  signalSource?: SignalSource
+  exit?: (code: number) => void
+}
+
+const reportError = (error: unknown) => {
+  try {
+    console.error(error)
+  } catch {
+    // The terminal may already be gone.
+  }
+}
+
+/**
+Wait for the Ink app to end, however it ends, then run `shutDown` once and
+exit the process with the right status.
+
+- The app exits on its own: status 0.
+- SIGINT, SIGTERM, SIGHUP or SIGQUIT arrives (a kill, a closed terminal
+  window): the app is unmounted, so Ink puts the terminal back, and the
+  status is 128 plus the signal's number (130, 143, 129, 131).
+- The app's tree throws, so `waitUntilExit` rejects: `shutDown` still runs,
+  the error is reported, and the status is 1.
+- `shutDown` returns `false` or throws: the status is 1.
+
+A second signal while an async `shutDown` is still running exits at once with
+that signal's status, for a shutdown that hangs. The signal handlers are
+removed before the process exits.
+
+```ts
+const app = render(<App />, { exitOnCtrlC: false })
+await runUntilExit(app, ({ signal }) => {
+  output.close()
+  saver.close()
+  return saver.problem === undefined
+})
+```
+*/
+export const runUntilExit = async (
+  app: ExitingApp,
+  shutDown: ShutDown,
+  {
+    signals = Object.keys(EXIT_SIGNALS) as ExitSignal[],
+    onError = reportError,
+    signalSource = process,
+    // eslint-disable-next-line unicorn/no-process-exit -- ending the app is the point
+    exit = (code) => process.exit(code),
+  }: RunUntilExitOptions = {}
+): Promise<void> => {
+  let caught: ExitSignal | undefined
+  let shuttingDown = false
+  const listeners = signals.map((signal) => {
+    const listener = () => {
+      if (shuttingDown) {
+        exit(EXIT_SIGNALS[signal])
+        return
+      }
+
+      caught ??= signal
+      app.unmount()
+    }
+
+    signalSource.on(signal, listener)
+    return [signal, listener] as const
+  })
+  const removeListeners = () => {
+    for (const [signal, listener] of listeners) {
+      signalSource.off(signal, listener)
+    }
+  }
+
+  let error: unknown
+  let failed = false
+  try {
+    await app.waitUntilExit()
+  } catch (error_) {
+    error = error_
+    failed = true
+  }
+
+  shuttingDown = true
+  let saved: boolean | void
+  try {
+    saved = await shutDown({
+      ...(caught !== undefined && { signal: caught }),
+      ...(failed && { error }),
+    })
+  } catch (error_) {
+    saved = false
+    onError(error_)
+  }
+
+  if (failed) {
+    onError(error)
+  }
+
+  removeListeners()
+  if (saved === false || failed) {
+    exit(1)
+  } else {
+    exit(caught === undefined ? 0 : EXIT_SIGNALS[caught])
+  }
+}

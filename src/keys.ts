@@ -19,8 +19,10 @@ protocol or not. `normalizeKey` with `keepDelete` gives a
 */
 export type KeyPress<Name extends string = KeyName> = {
   /**
-  The unshifted character on the key, lowercased: `z` for both `z` and `Z`,
-  `1` for `!`. Empty for named keys.
+  The key as it sits on a US keyboard, unshifted and lowercased: `z` for
+  both `z` and `Z`, `1` for `!`, `/` for `?`. Where the terminal reports the
+  text a key types (kitty terminals, see `KITTY_KEYBOARD`), that text decides,
+  so `?` is `/` with Shift on any layout. Empty for named keys.
   */
   char: string
   name: Name | undefined
@@ -56,6 +58,80 @@ const UNSHIFTED: Record<string, string> = {
   '>': '.',
   '?': '/',
   '~': '`',
+}
+
+/**
+Whether the terminal sends the text each key types along with the key (the
+kitty protocol's "report associated text"). `undefined` until a key shows it
+one way or the other: a capital letter in a kitty event means yes, a
+lowercase letter with Shift (and no Caps Lock) means no.
+*/
+let keyText: boolean | undefined
+
+/**
+Whether the terminal has been seen to send the text each key types: `true`,
+`false`, or `undefined` before a key has shown it.
+*/
+export const reportsKeyText = (): boolean | undefined => keyText
+
+/**
+Say whether the terminal sends the text each key types, for an app that
+knows, or `undefined` to learn it again from the keys (as tests do).
+*/
+export const setReportsKeyText = (reports: boolean | undefined): void => {
+  keyText = reports
+}
+
+const hasCase = (character: string) =>
+  character.toLowerCase() !== character.toUpperCase()
+
+/**
+A key without the kitty protocol: the character it typed. A capital letter
+means Shift, as Caps Lock can't be told apart here, and a US shifted symbol
+is its key with Shift.
+*/
+const fromLegacyText = (
+  character: string,
+  shift: boolean
+): [char: string, shift: boolean] => {
+  const base = UNSHIFTED[character]
+  if (base !== undefined) {
+    return [base, true]
+  }
+
+  const lower = character.toLowerCase()
+  return lower === character ? [character, shift] : [lower, true]
+}
+
+/**
+A kitty protocol key. The terminal says when Shift is down, so a letter's
+case (Caps Lock) never means Shift. Where the terminal sends the text the
+key typed, a symbol is read from that text, so `/` typed with Shift+7 on a
+German keyboard is `/`, not Shift+7. Where it sends only the key, which is
+the unshifted key of the user's layout, Shift and that key are read as on a
+US keyboard. Releases carry no text.
+*/
+const fromKittyText = (
+  character: string,
+  key: Key
+): [char: string, shift: boolean] => {
+  const typed = key.eventType !== 'release' && !key.ctrl && !key.meta
+  if (hasCase(character)) {
+    const lower = character.toLowerCase()
+    if (typed && lower !== character) {
+      keyText = true
+    } else if (typed && key.shift && !key.capsLock) {
+      keyText = false
+    }
+
+    return [lower, key.shift]
+  }
+
+  const base = UNSHIFTED[character]
+  // With the text, Shift was spent typing this character.
+  return base === undefined
+    ? [character, key.shift && !(typed && keyText === true)]
+    : [base, true]
 }
 
 export type NormalizeKeyOptions = {
@@ -114,14 +190,10 @@ export function normalizeKey(
   let char = name === undefined ? input : ''
   let { shift } = key
   if (char.length === 1) {
-    const base = UNSHIFTED[char]
-    if (base !== undefined) {
-      char = base
-      shift = true
-    } else if (char !== char.toLowerCase()) {
-      char = char.toLowerCase()
-      shift = true
-    }
+    ;[char, shift] =
+      key.eventType === undefined
+        ? fromLegacyText(char, shift)
+        : fromKittyText(char, key)
   } else if (char.length > 1) {
     // A paste or an unknown sequence: not a key we act on.
     char = ''
@@ -139,8 +211,10 @@ export function normalizeKey(
 
 /**
 The kitty keyboard options for Ink's `render`, as every app uses them:
-on where the terminal supports it, with key releases. Letters report releases
-only when every key is sent as an escape code.
+on where the terminal supports it, with key releases and the text each key
+types. Letters report releases only when every key is sent as an escape
+code. The text lets `normalizeKey` read `?`, `/` and other symbols right on
+any keyboard layout, not only on a US one.
 */
 export const KITTY_KEYBOARD: KittyKeyboardOptions = {
   mode: 'auto',
@@ -148,6 +222,7 @@ export const KITTY_KEYBOARD: KittyKeyboardOptions = {
     'disambiguateEscapeCodes',
     'reportEventTypes',
     'reportAllKeysAsEscapeCodes',
+    'reportAssociatedText',
   ],
 }
 
