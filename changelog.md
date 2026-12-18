@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.23.0](https://github.com/gfargo/tSoundKit/compare/v0.22.0...v0.23.0) (2026-12-18)
+
+
+### 🌟 New Features
+
+* shared screen pieces: help footer and paging, header parts, messages, text widths, theme ([#137](https://github.com/gfargo/tSoundKit/issues/137)) ([19dba6f](https://github.com/gfargo/tSoundKit/commit/19dba6f8663b8fd38efe31633bf79ee0f28ba666))
+* shared signal handling, kitty layout keys, ConfirmTwice and too-small screen ([#135](https://github.com/gfargo/tSoundKit/issues/135)) ([aad8c66](https://github.com/gfargo/tSoundKit/commit/aad8c662655c9e9797af8dc24e2ba5a427ba50f2))
+
+
+### 🐞 Bug Fixes
+
+* voice-mode stuck notes, clears taken back, names in any script, background saves ([#134](https://github.com/gfargo/tSoundKit/issues/134)) ([5d8c8dc](https://github.com/gfargo/tSoundKit/commit/5d8c8dc3268e93082f8e4222049b8d5e64e99b87))
+
 ## [0.22.0](https://github.com/gfargo/tSoundKit/compare/v0.21.0...v0.22.0) (2026-12-18)
 
 
