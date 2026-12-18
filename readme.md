@@ -40,7 +40,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't                  |
 | `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                               |
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                        |
-| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, and a help screen that fits any window in columns and pages                                       |
+| `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, a help screen that fits any window in columns and pages, and the header and message lines         |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
@@ -63,6 +63,10 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
 | `@gfargo/tsoundkit/fx`          | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | `@gfargo/tsoundkit/fx-link`     | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
+| `@gfargo/tsoundkit/header`      | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
+| `@gfargo/tsoundkit/messages`    | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
+| `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
+| `@gfargo/tsoundkit/theme`       | One dark and one light palette of colours by meaning, and the terminal's background read at start-up (OSC 11, then `COLORFGBG`)                                 |
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------  |
 | `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                         |
@@ -323,10 +327,10 @@ The kept differences, in short:
 
 ## Help screens
 
-`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves, a group that won't fit goes on under its title with "(cont.)", and a dim line says when there is more: "↓ more below (page 1 of 3)", or "↑ ↓ · 2/3" where the window is too narrow for that. ↑ ↓ and Page Up / Page Down turn the pages. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines under the keys. The layout is worked out again only when `sections`, `notes`, the size, the gutter or `keyRelease` change, so keep `sections` and `notes` the same arrays from one render to the next (made once, or with `useMemo`) rather than new ones each time.
+`HelpScreen` lays an app's keys out in as many columns as fit the window, with a gutter between them, and on as many pages as the height needs, so no key is lost in a small terminal. Long labels wrap under themselves. Keys too long for their column wrap within it, or, where that takes fewer lines, span the column with the label on the line under them, so every label starts in the same place. A group that won't fit goes on under its title with "(cont.)", and a dim "2/3" under the keys says which page this is. `keyRelease` adds the one line every app uses for how key releases are read, and `notes` adds the app's own lines. Notes go on the last page only, wrapped; the pages get a little shorter to make room, or the notes get a page of their own when that is the only way. The layout is worked out again only when `sections`, `notes`, the size, the gutter or `keyRelease` change, so keep `sections` and `notes` the same arrays from one render to the next (made once, or with `useMemo`) rather than new ones each time.
 
 ```tsx
-import { HelpScreen } from '@gfargo/tsoundkit/ink'
+import { HelpScreen, helpFooterText } from '@gfargo/tsoundkit/ink'
 import { helpRows } from '@gfargo/tsoundkit/keymap'
 
 const help = (
@@ -335,7 +339,7 @@ const help = (
     height={rows - 2}
     keyColor="cyan"
     keyRelease={tracker.mode}
-    notes={synced ? ['Synced: tempo changes reach every app.'] : []}
+    notes={[...(synced ? [SYNC_NOTE] : []), ...messages.recall()]}
     sections={[
       [
         'Play',
@@ -348,11 +352,107 @@ const help = (
     ]}
   />
 )
+const footer = helpFooterText(pages) // the footer while the help is open
 ```
 
-A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in. Where ↑ ↓ do something else while the help is open, pass `page` and turn it with `helpPageStep(key)`; `layoutHelp` gives the page count for the same sizes. Pass `pageKeys` with the keys that do turn the pages, back then on, and the dim line names them: `pageKeys={['PgUp', 'PgDn']}` reads "PgDn more below (page 1 of 3)".
+A section is `[title, rows]` or `{ title, rows }`, and a row is `[keys, label]` or `{ keys, label }`, so `helpRows` fits straight in.
+
+Every app shows the same footer while its help is open: `helpFooterText(pages)` gives "PgUp PgDn turn pages ? or Esc closes help" when there is more than one page, and "? or Esc closes help" when there is one. ↑ ↓ turn the pages too, as Page Up and Page Down do, whenever there is more than one: Macs have no Page keys. Left to itself, `HelpScreen` reads those keys. An app whose arrows do something else should stop them acting behind the help: pass `page`, and in the app's own input handler give the help the keys `helpOwnsKey(key, pages)` says are its own. `layoutHelp` gives the page count for the same sizes.
+
+```ts
+if (helpOpen) {
+  if (helpOwnsKey(key, pages)) {
+    setPage((page) => turnHelpPage(page, helpPageStep(key), pages))
+  }
+
+  return // nothing else acts behind the help
+}
+```
 
 In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
+
+## Headers, messages and themes
+
+### The header
+
+A header says only what is unusual: settings at their usual values, a working sound player and "releases estimated" stay out of it. `@gfargo/tsoundkit/header` builds the parts and `HeaderLine` draws as many as fit. A part with a `drop` goes, whole, when the window is too narrow, highest first; one without stays. A `short` text with a `shorten` step is taken at that step, and parts that always stay take their short text only once nothing is left to drop. Widths are counted in terminal cells.
+
+```tsx
+import {
+  fxPart,
+  headerParts,
+  soundPart,
+  unlessDefault,
+} from '@gfargo/tsoundkit/header'
+import { HeaderLine, useFxState } from '@gfargo/tsoundkit/ink'
+
+const fx = useFxState(send) // the app's FxSend
+const parts = headerParts([
+  { text: 'tDrums', bold: true, color: 'redBright' },
+  playing
+    ? { text: '▶ playing', short: '▶', color: 'playing' }
+    : { text: '■ stopped', short: '■' },
+  { text: `${tempo} BPM`, strong: String(tempo) },
+  unlessDefault(swing, 50, (value) => ({ text: `swing ${value}%`, drop: 2 })),
+  metronome && { text: 'click', color: 'wait', drop: 3 },
+  soundPart({
+    player: output.name,
+    off: output.off,
+    noPlayer: output.missing,
+    looseTiming: output.loose,
+  }),
+  fxPart(fx),
+])
+return <HeaderLine parts={parts} width={columns} />
+```
+
+`soundPart` gives nothing while the player works, and a problem part otherwise: "sound: off" (short "no sound"), "sound: no player" ("no player") or "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
+
+`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged.
+
+### Messages
+
+An app has two kinds of message. A notice says what just happened, fades after about four seconds, and isn't wiped by playing notes. A problem says something is wrong and stays until Esc hides it or the condition clears; it is drawn as "! " and its text, bold in the error colour, so it reads the same under `NO_COLOR`.
+
+```tsx
+import { MessageLine, useMessages } from '@gfargo/tsoundkit/ink'
+import { MessageBoard } from '@gfargo/tsoundkit/messages'
+
+const messages = new MessageBoard()
+messages.notice('Saved kick-2.wav')
+messages.notice('Key releases are estimated in this terminal', {
+  once: 'releases',
+})
+messages.problem('No sound player: install SoX', {
+  id: 'player',
+  short: 'No sound player',
+})
+messages.resolve('player') // once one is found
+if (key.escape && messages.dismiss()) return // Esc hid a message
+
+function Messages({ width }: { width: number }) {
+  return <MessageLine message={useMessages(messages)} width={width} />
+}
+```
+
+The line shows the newest problem not dismissed, else the notice. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
+
+### Text that fits
+
+`@gfargo/tsoundkit/text` measures and cuts by terminal cells, not characters, so CJK names and emoji line up: `cellWidth(text)`, `padCells(text, width, 'left' | 'right' | 'center')`, `truncateCells(text, width, { position: 'end' | 'start' | 'middle' })`, and `fitCells(text, width)` for a fixed column. `homeShort(path)` writes the home folder as `~`, and `shortPath(path, width)` fits a path by cutting its middle, keeping the start and the file's name: "~/Music/tDr…/kick-2.wav".
+
+### Themes
+
+`@gfargo/tsoundkit/theme` has one dark and one light palette, by meaning: `text`, `dim`, `note`, `accent`, `record`, `playing`, `wait`, `muted`, `error` and `link`. `color(token)` gives the token's colour in the current theme, or `undefined` under `NO_COLOR`. For an app's own colours, `ink(name)` turns a terminal colour such as `cyanBright` into one that reads on a pale background in the light theme, and `paper(name)` does the same for a background (the colours tDrums, tPiano and tBand already use).
+
+```ts
+import { detectTheme, setTheme } from '@gfargo/tsoundkit/theme'
+
+// Before Ink renders: the setting wins, then the terminal's background.
+setTheme(await detectTheme({ setting: settings.theme })) // 'auto' | 'dark' | 'light'
+```
+
+With `auto`, `detectTheme` asks the terminal for its background (OSC 11), followed by the device-attributes query every terminal answers, so it knows at once when no background reply is coming, and waits at most 200 ms. It takes stdin in raw mode only for that moment and reads the replies itself, so nothing leaks onto the screen or into the keys; call it before `render`. A terminal that doesn't answer falls back to `COLORFGBG`, then dark. `THEME_SETTINGS` lists the setting's values for a settings check.
 
 ## Saving and reading MIDI files
 
