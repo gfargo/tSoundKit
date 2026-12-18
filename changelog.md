@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/gfargo/tSoundKit/compare/v0.20.0...v0.21.0) (2026-12-18)
+
+
+### 🌟 New Features
+
+* fx-link, so apps can send their sound to tFx ([#124](https://github.com/gfargo/tSoundKit/issues/124)) ([6f971a5](https://github.com/gfargo/tSoundKit/commit/6f971a54bcb5b6febfd6989226d9ab10571bee62))
+
 ## [0.20.0](https://github.com/gfargo/tSoundKit/compare/v0.19.0...v0.20.0) (2026-12-17)
 
 
