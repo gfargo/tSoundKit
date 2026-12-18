@@ -62,6 +62,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/arp`         | An arpeggiator: up, down, both ways, in pressed order, at random or as chords, across octaves, with hold, stepped by the app's own clock                        |
 | `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
 | `@gfargo/tsoundkit/fx`          | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
+| `@gfargo/tsoundkit/fx-link`     | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------  |
 | `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                         |
@@ -907,6 +908,35 @@ const loaded = new Chain({ sampleRate: 44_100 }, spec)
 ```
 
 `applyChain(audio, chain, { sampleRate })` runs a whole recording through a chain for an export, with the reverb or echo tail added at the end. `LOOKS` holds ready-made sounds for a jam (Dry, Room, Dub, Lo-fi, Wash, Radio and Stadium), each a reverb bus, an echo bus, a master chain and how much each part sends to the buses.
+
+### Sending to tFx
+
+[tFx](https://github.com/gfargo/tFx) plays one reverb, one echo and a master chain for every app that sends to it. `@gfargo/tsoundkit/fx-link` is the sending end. Wrap the renderer your app already passes to `openStream`, and tell it which frame is being heard once the stream is open:
+
+```ts
+import { FxSend } from '@gfargo/tsoundkit/fx-link'
+import { openStream } from '@gfargo/tsoundkit/stream'
+
+const send = new FxSend(engine, {
+  app: 'mysynth',
+  sampleRate: 44_100,
+  channels: 2,
+})
+const { stream } = await openStream({
+  appName: 'mySynth',
+  renderer: send,
+  sampleRate: 44_100,
+  channels: 2,
+})
+send.heardFrame = () => stream!.heardFrame()
+
+// On quit:
+send.close()
+```
+
+Your app's own sound comes out of `render` untouched. While tFx is running, `FxSend` also sends it a copy of every block over a local socket, stamped with when it's heard on the machine's shared clock, so tFx plays its effects back in time with the dry sound. Mono is sent as stereo, and any rate other than 44,100 Hz is converted. While tFx isn't running, the copies are dropped and the sink tries to reach it every two seconds, so your app never waits on it.
+
+`onState` hears from tFx when your app joins and whenever its strip changes (the name tFx shows it by, the look, and how far behind the dry sound the effects play), and gets `undefined` when tFx goes away. `FxSink`, `encodeAudio`, `FrameReader` and the rest of the protocol are exported too, for a hub of your own.
 
 ## Starting without a terminal
 
