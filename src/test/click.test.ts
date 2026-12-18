@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover helpers no app uses yet, kept until a release drops them. */
+/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover clicksBetween, which no app uses, kept until a release drops it. */
 import test from 'ava'
 import {
   beatsBetween,
@@ -151,6 +151,15 @@ test('count-in length', (t) => {
   t.is(countInLength(1, 120), 2)
   t.is(countInLength(2, 90, 3), 4)
   t.is(countInLength(0, 100), 0)
+})
+
+test('countInLength is the lead-in tDrums waits with --sync', (t) => {
+  // TDrums: count-in bars × 16 steps, each 60 / tempo / 4 seconds long.
+  for (const bars of [0, 1, 2]) {
+    for (const tempo of [30, 97, 120, 300]) {
+      t.is(countInLength(bars, tempo), bars * 16 * (60 / tempo / 4))
+    }
+  }
 })
 
 test('clicks in a three-beat bar, with a part bar of count-in rounded', (t) => {
