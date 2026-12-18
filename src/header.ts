@@ -30,7 +30,7 @@ export type HeaderPart = {
   */
   readonly color?: ThemeToken | (string & {})
   /**
-  Something is wrong (no sound, loose timing): never dropped, drawn in the
+  Something is wrong (no player, loose timing): never dropped, drawn in the
   error colour, and the last to take its short text.
   */
   readonly problem?: boolean
@@ -147,17 +147,28 @@ export const fitHeader = (
 
 export type SoundState = {
   /**
-  The player's name, such as `sox`.
+  The player's name, such as `sox`. Left out while the player is still
+  starting, which is fine: only `noPlayer` says there is none.
   */
   readonly player?: string
   /**
-  The app plays no sound, as with `--output none`.
+  The player turned the sound off, as with `--output none`: shown, plain,
+  and never dropped, but not a problem.
   */
   readonly off?: boolean
+  /**
+  The player muted the app for now, as with tPiano's M: "muted", plain and
+  never dropped.
+  */
+  readonly muted?: boolean
   /**
   No player was found.
   */
   readonly noPlayer?: boolean
+  /**
+  The player was found but stopped working, and the app gave up on it.
+  */
+  readonly failed?: boolean
   /**
   The player plays with loose timing, as PowerShell does.
   */
@@ -166,21 +177,30 @@ export type SoundState = {
 
 /**
 The sound part of the header: nothing while a player works as it should,
-and a problem, never dropped, when it doesn't: "sound: off", "sound: no
-player" or "sound: powershell (loose timing)", each with a short form.
+or is still starting. When the player turned the sound off, "sound: off"
+(short "no sound"), and when they muted it, "muted": plain, never dropped,
+not problems. When something is wrong, a problem, never dropped and drawn
+in the error colour: "sound: no player", "sound: failed" or "sound:
+powershell (loose timing)", each with a short form.
 */
 export const soundPart = ({
-  player,
+  player = 'player',
   off = false,
+  muted = false,
   noPlayer = false,
+  failed = false,
   looseTiming = false,
 }: SoundState): HeaderPart | undefined => {
   if (off) {
-    return { text: 'sound: off', short: 'no sound', problem: true }
+    return { text: 'sound: off', short: 'no sound' }
   }
 
-  if (noPlayer || player === undefined) {
+  if (noPlayer) {
     return { text: 'sound: no player', short: 'no player', problem: true }
+  }
+
+  if (failed) {
+    return { text: 'sound: failed', short: 'no sound', problem: true }
   }
 
   if (looseTiming) {
@@ -189,6 +209,10 @@ export const soundPart = ({
       short: 'loose timing',
       problem: true,
     }
+  }
+
+  if (muted) {
+    return { text: 'muted', color: 'muted' }
   }
 
   return undefined
