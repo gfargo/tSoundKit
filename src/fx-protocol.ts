@@ -55,7 +55,8 @@ export type Hello = {
   */
   app: string
   /**
-  Its name in the jam when there are two of one app, given with `--name`.
+  The name tFx shows it by, when the sender gives one (`FxSend`'s `name`).
+  Without it tFx uses the app's name, numbered when two of one app send.
   */
   name?: string
   sampleRate: number
