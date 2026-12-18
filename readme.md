@@ -263,7 +263,7 @@ const handle = (press: KeyPress) => {
 
 ## Keys the apps share
 
-`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
+`SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `` ` `` picks a sample set, `?` or plain `/` shows the help, `Esc` silences everything (or closes the help), `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
 
 ```ts
 import {
@@ -319,11 +319,13 @@ The kept differences, in short:
 
 - tPiano plays and stops on Space like the others, and its sustain pedal is on N.
 - tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Everything else is on the shared keys: Backspace takes back the last hit, 0 taps the tempo and 9 exports.
-- tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene, so its help is on `?` alone.
+- tBand has every shared key: 9 exports the scene as MIDI and WAV, `` ` `` picks a sample set for the selected track and `/` shows the help. Its own keys that were on them are on the same key with Shift: `(` changes the scale, `~` places the piano roll and `"` picks the next scene.
 - tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step.
 - tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices. `` ` `` opens a set, as L does.
-- tFx has no recording, loop, layers, bring back, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
-- Letters play notes or do the app's own things in tPiano, tBand, tBass and tSynth, so tDrums's B does something else there.
+- tFx has no recording, loop, layers, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, bring back (Ctrl+Y brings back a look a key replaced), help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
+- Letters play notes or do the app's own things in tPiano, tBand, tBass and tSynth, so tDrums's B does something else there; tBand and tBass list it.
+
+The shared labels are short and fit every app. An app says more in its own label where it does more: tSynth's Backspace also takes back a clear and its Ctrl+Y a patch change, and tFx's Esc names the echo and reverb tails, with `keyMap({ takeBackNote: { label: '…' } })`.
 
 ## Help screens
 
