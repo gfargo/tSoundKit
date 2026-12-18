@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/gfargo/tSoundKit/compare/v0.23.0...v0.23.1) (2026-12-18)
+
+
+### 🐞 Bug Fixes
+
+* the gaps the app agents found in 0.23.0 ([#138](https://github.com/gfargo/tSoundKit/issues/138)) ([1dd8d64](https://github.com/gfargo/tSoundKit/commit/1dd8d6469304cb4d1435a3331258d6fd6b358441))
+
 ## [0.23.0](https://github.com/gfargo/tSoundKit/compare/v0.22.0...v0.23.0) (2026-12-18)
 
 
