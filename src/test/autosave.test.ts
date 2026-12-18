@@ -3,7 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'ava'
-import { Autosaver, type SaveTimers, writeFileAtomic } from '../autosave.js'
+import {
+  Autosaver,
+  type SaveTimers,
+  writeFileAtomic,
+  writeFileAtomicAsync,
+} from '../autosave.js'
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-save-'))
 
@@ -422,4 +427,114 @@ posix('a save from the timer keeps a private file private', async (t) => {
   await saver.settled()
   t.is(fs.readFileSync(file, 'utf8'), 'new')
   t.is(permissions(file), 0o600)
+})
+
+test('writes in one step in the background, keeping the mode and links', async (t) => {
+  const directory = folder()
+  const target = path.join(directory, 'real.json')
+  const link = path.join(directory, 'link.json')
+  fs.writeFileSync(target, 'old', { mode: 0o600 })
+  fs.chmodSync(target, 0o600)
+  fs.symlinkSync(target, link)
+  const writing = writeFileAtomicAsync(link, 'new')
+  // Nothing is done before the main thread moves on.
+  t.is(fs.readFileSync(target, 'utf8'), 'old')
+  await writing
+  t.is(fs.readFileSync(target, 'utf8'), 'new')
+  t.true(fs.lstatSync(link).isSymbolicLink())
+  t.is(fs.statSync(target).mode % 0o1000, 0o600)
+  t.deepEqual(fs.readdirSync(directory).toSorted(), ['link.json', 'real.json'])
+  // A new file in a new folder.
+  const fresh = path.join(directory, 'new', 'song.json')
+  await writeFileAtomicAsync(fresh, new Uint8Array([104, 105]))
+  t.is(fs.readFileSync(fresh, 'utf8'), 'hi')
+})
+
+test('a failed write in the background keeps the old file and cleans up', async (t) => {
+  const directory = folder()
+  const file = path.join(directory, 'a.json')
+  fs.writeFileSync(file, 'old')
+  const blocked = path.join(directory, 'a.json', 'b.json')
+  await t.throwsAsync(writeFileAtomicAsync(blocked, 'new'))
+  t.is(fs.readFileSync(file, 'utf8'), 'old')
+  t.deepEqual(fs.readdirSync(directory), ['a.json'])
+})
+
+test.serial(
+  'a save from the timer waits on no disk call but its rename',
+  async (t) => {
+    const file = path.join(folder(), 'bank.json')
+    fs.writeFileSync(file, 'old')
+    const { timers, fire } = fakeTimers()
+    const saver = new Autosaver({ file, content: () => 'new', timers })
+    const names = [
+      'realpathSync',
+      'readlinkSync',
+      'statSync',
+      'mkdirSync',
+      'openSync',
+      'writeFileSync',
+      'fsyncSync',
+      'closeSync',
+    ] as const
+    const real = new Map<string, (...arguments_: unknown[]) => unknown>(
+      names.map((name) => [
+        name,
+        fs[name] as (...arguments_: unknown[]) => unknown,
+      ])
+    )
+    const called: string[] = []
+    for (const name of names) {
+      // @ts-expect-error -- watching calls, the same function underneath
+      fs[name] = (...arguments_: unknown[]) => {
+        called.push(name)
+        return real.get(name)!(...arguments_)
+      }
+    }
+
+    try {
+      saver.change()
+      fire()
+      await saver.settled()
+    } finally {
+      for (const [name, function_] of real) {
+        // @ts-expect-error -- put back
+        fs[name] = function_
+      }
+    }
+
+    t.deepEqual(called, [])
+    t.is(fs.readFileSync(file, 'utf8'), 'new')
+  }
+)
+
+test('save writes now in the background and says where', async (t) => {
+  const file = path.join(folder(), 'kit.json')
+  const { timers, pending } = fakeTimers()
+  let text = 'one'
+  const saved: string[] = []
+  const saver = new Autosaver({
+    file,
+    content: () => text,
+    timers,
+    onSave(where) {
+      saved.push(where)
+    },
+  })
+  saver.change()
+  const saving = saver.save()
+  // The save waiting on the timer is done by this one.
+  t.is(pending.size, 0)
+  t.false(saver.pending)
+  t.is(await saving, file)
+  t.is(fs.readFileSync(file, 'utf8'), 'one')
+  // Nothing new: nothing written.
+  t.is(await saver.save(), undefined)
+  text = 'two'
+  t.is(await saver.save(), file)
+  t.is(fs.readFileSync(file, 'utf8'), 'two')
+  t.deepEqual(saved, [file, file])
+  saver.close()
+  text = 'three'
+  t.is(await saver.save(), undefined)
 })

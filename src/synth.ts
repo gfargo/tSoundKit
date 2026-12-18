@@ -776,10 +776,12 @@ get its sound. In `poly` mode each note takes a free voice, or the one
 quietest or oldest when all are busy; in `mono` and `legato` one voice
 plays the newest key held, and letting it go goes back to the one before.
 Change `patch` at any time: continuous settings ease to their new values,
-the rest take effect at once.
+the rest take effect at once. Changing between `poly` and `mono` or
+`legato` carries the keys held across: going to one voice, the newest held
+note plays on and the others are let go; going to `poly`, the note playing
+stays, and every key let go later stops its note.
 */
 export class PolySynth {
-  patch: Patch
   readonly voices: SynthVoice[]
   readonly lfo: Lfo
   /**
@@ -813,13 +815,14 @@ export class PolySynth {
   }
 
   private timesFrom: Patch | undefined
+  private current: Patch
 
   constructor(
     readonly sampleRate: number,
     patch: Patch = DEFAULT_PATCH,
     { voices = 8, seed = 1 }: PolySynthOptions = {}
   ) {
-    this.patch = patch
+    this.current = patch
     this.voices = Array.from(
       { length: Math.max(1, Math.round(voices)) },
       (_, index) => new SynthVoice(sampleRate, index)
@@ -860,8 +863,81 @@ export class PolySynth {
     ].toSorted((a, b) => a - b)
   }
 
+  get patch(): Patch {
+    return this.current
+  }
+
+  set patch(patch: Patch) {
+    const wasMono = this.mono
+    this.current = patch
+    if (this.mono !== wasMono) {
+      this.changeVoiceMode()
+    }
+  }
+
   get mono(): boolean {
-    return this.patch.voiceMode !== 'poly'
+    return this.current.voiceMode !== 'poly'
+  }
+
+  /**
+  Hand the notes held over between one voice and many, so that no voice is
+  left gated with no key to let it go.
+  */
+  private changeVoiceMode(): void {
+    if (!this.mono) {
+      // From one voice: its note plays on, and poly's noteOff (or the
+      // pedal) finds it by note. The older keys held aren't sounding.
+      this.keys.length = 0
+      return
+    }
+
+    // From many voices to one: the held keys, oldest first, become the
+    // mono key stack, and the newest plays on in the first voice.
+    const gated = this.voices
+      .filter((voice) => voice.gate)
+      .toSorted((a, b) => a.started - b.started)
+    const held = gated.filter((voice) => !this.sustained.has(voice.note))
+    this.keys.length = 0
+    for (const voice of held) {
+      const index = this.keys.findIndex((key) => key.note === voice.note)
+      if (index !== -1) {
+        this.keys.splice(index, 1)
+      }
+
+      this.keys.push({ note: voice.note, velocity: voice.velocity })
+    }
+
+    const newest = held.at(-1) ?? gated.at(-1)
+    const first = this.voices[0]!
+    for (const voice of this.voices) {
+      if (voice !== first && voice.gate) {
+        voice.release()
+      }
+    }
+
+    if (newest === undefined) {
+      this.sustained.clear()
+      return
+    }
+
+    // Only the newest note's pedal hold still matters.
+    for (const note of this.sustained) {
+      if (note !== newest.note) {
+        this.sustained.delete(note)
+      }
+    }
+
+    if (first.gate && first.note === newest.note) {
+      return
+    }
+
+    first.started = ++this.count
+    first.start(newest.note, newest.velocity, {
+      from: first.sounding ? first.note : this.lastNote,
+      glide: 0,
+      retrigger: true,
+    })
+    this.lastNote = newest.note
   }
 
   /**

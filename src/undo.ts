@@ -167,3 +167,34 @@ export class UndoHistory<T> {
     this.takenBack = []
   }
 }
+
+/**
+The keys an app takes back and brings back with, to name in its messages.
+*/
+export type UndoKeys = {
+  /**
+  Default `Backspace`.
+  */
+  takeBack?: string
+  /**
+  Default `Ctrl+Y`.
+  */
+  bringBack?: string
+}
+
+/**
+What to say once `what` (such as "the loop") is cleared, so every app says
+that a clear can be taken back, and with which key.
+*/
+export const clearedMessage = (
+  what: string,
+  { takeBack = 'Backspace' }: UndoKeys = {}
+): string => `Cleared ${what} · ${takeBack} brings it back`
+
+/**
+What to say once a clear of `what` is taken back.
+*/
+export const unclearedMessage = (
+  what: string,
+  { bringBack = 'Ctrl+Y' }: UndoKeys = {}
+): string => `Brought back ${what} · ${bringBack} clears it again`

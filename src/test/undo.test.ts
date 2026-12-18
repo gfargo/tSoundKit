@@ -1,10 +1,12 @@
 import test from 'ava'
 import {
   clampUndoBudget,
+  clearedMessage,
   DEFAULT_UNDO_STEPS,
   MAX_UNDO_STEPS,
   undoBudgetProblem,
   undoBudgetReason,
+  unclearedMessage,
   UndoHistory,
 } from '../undo.js'
 
@@ -178,4 +180,19 @@ test('an undo budget reason worded to follow its name', (t) => {
   t.is(undoBudgetReason(1000), undefined)
   t.is(undoBudgetReason(-1), 'must be a whole number from 0 to 1000')
   t.is(undoBudgetReason(2.5), 'must be a whole number from 0 to 1000')
+})
+
+test('a clear says which key brings it back, and which clears it again', (t) => {
+  t.is(
+    clearedMessage('the loop'),
+    'Cleared the loop · Backspace brings it back'
+  )
+  t.is(
+    clearedMessage('the song', { takeBack: 'U' }),
+    'Cleared the song · U brings it back'
+  )
+  t.is(
+    unclearedMessage('the loop'),
+    'Brought back the loop · Ctrl+Y clears it again'
+  )
 })

@@ -220,6 +220,44 @@ test('clearing an opened loop keeps an empty one, so it is not offered again', (
   })
 })
 
+test('a clear that can be taken back leaves the kept loop until quit', async (t) => {
+  const { file, looper } = setUp(t)
+  const text = writeKept(file)
+  const time = manualTimers()
+  const keeper = keepLoop({ looper, file, saved: text, timers: time.timers })
+  looper.open(KEPT)
+  looper.clear()
+  time.fire()
+  await keeper.saver.settled()
+  t.is(fs.readFileSync(file, 'utf8'), text)
+  // Taken back, the loop is as it was: nothing to write.
+  t.is(looper.undoNote().result, 'uncleared')
+  time.fire()
+  await keeper.saver.settled()
+  t.is(fs.readFileSync(file, 'utf8'), text)
+  // Cleared again and quit: now it is kept empty.
+  looper.bringBack()
+  t.is(keeper.close(), file)
+  t.is(readLoop(file).loop, undefined)
+})
+
+test('a clear is kept once something new is recorded', async (t) => {
+  const { file, engine, looper } = setUp(t)
+  const text = writeKept(file)
+  const time = manualTimers()
+  const keeper = keepLoop({ looper, file, saved: text, timers: time.timers })
+  looper.open(KEPT)
+  looper.clear()
+  looper.record()
+  engine.advance(BEAT * 2)
+  looper.noteEnd(looper.noteStart(64))
+  time.fire()
+  await keeper.saver.settled()
+  t.is(readLoop(file).loop, undefined)
+  t.not(fs.readFileSync(file, 'utf8'), text)
+  keeper.close()
+})
+
 test('clearing a loop opened with --last-loop keeps an empty one too', (t) => {
   const { file, looper } = setUp(t)
   const text = writeKept(file)

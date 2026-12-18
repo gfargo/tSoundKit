@@ -43,6 +43,35 @@ const writeTarget = (file: string): string => {
 }
 
 /**
+The same as writeTarget, without holding up the main thread.
+*/
+const writeTargetAsync = async (file: string): Promise<string> => {
+  let current = file
+  for (let hops = 0; hops < 40; hops++) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- one link leads to the next
+      return await fs.promises.realpath(current)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error
+      }
+    }
+
+    let link: string
+    try {
+      // eslint-disable-next-line no-await-in-loop -- one link leads to the next
+      link = await fs.promises.readlink(current)
+    } catch {
+      return current
+    }
+
+    current = path.resolve(path.dirname(current), link)
+  }
+
+  return current
+}
+
+/**
 The permissions of the file a write will replace, so a private file stays
 private, or undefined when there's no file yet. The last three octal
 digits of the mode are the read, write and run bits.
@@ -86,6 +115,28 @@ export const writeFileAtomic = (
 }
 
 let temporaries = 0
+
+/**
+The same as writeFileAtomic, without holding up the main thread, for a save the app
+starts itself, such as a song or a kit saved with a key, while the sound
+plays on: every step, the rename too, is done in the background. Two of
+these to the same file at once may land in either order; let one finish
+before starting the next (`Autosaver` does this for its own saves).
+*/
+export const writeFileAtomicAsync = async (
+  file: string,
+  data: string | Uint8Array
+): Promise<void> => {
+  const target = await writeTargetAsync(file)
+  const temporary = temporaryFor(target)
+  await writeTemporary(temporary, data, target)
+  try {
+    await fs.promises.rename(temporary, target)
+  } catch (error) {
+    await fs.promises.rm(temporary, { force: true })
+    throw error
+  }
+}
 
 /**
 A temporary file of its own for a save written in the background.
@@ -228,6 +279,10 @@ export class Autosaver {
   */
   private generation = 0
   private last: string | Uint8Array | undefined
+  /**
+  The file the last save from the background wrote.
+  */
+  private written: string | undefined
   private closed = false
   private count = 0
   private failure: Error | undefined
@@ -272,6 +327,25 @@ export class Autosaver {
       // eslint-disable-next-line no-await-in-loop -- one save follows another
       await this.writing
     }
+  }
+
+  /**
+  Save now if there's something new, in the background, as a save from the
+  timer is: for a save key that shouldn't hold up the sound. Resolves with
+  the file written, or undefined when nothing was written or the save
+  failed (which goes to `onError`, as from the timer). Use `flush()` or
+  `close()` on quit, which finish before they return.
+  */
+  async save(): Promise<string | undefined> {
+    if (this.closed) {
+      return undefined
+    }
+
+    this.cancel()
+    const before = this.count
+    this.saveInBackground()
+    await this.settled()
+    return this.count > before ? this.written : undefined
   }
 
   /**
@@ -406,7 +480,7 @@ export class Autosaver {
         typeof this.options.file === 'string'
           ? this.options.file
           : this.options.file()
-      const target = writeTarget(file)
+      const target = await writeTargetAsync(file)
       this.temporary = temporaryFor(target)
       await writeTemporary(this.temporary, content, target)
       if (generation !== this.generation) {
@@ -414,8 +488,9 @@ export class Autosaver {
         return
       }
 
-      // On the main thread, so a save from flush() or close() can't land
-      // between the check above and the rename and then be overwritten.
+      // Only this rename, a quick change to the folder, is on the main
+      // thread, so a save from flush() or close() can't land between the
+      // check above and the rename and then be overwritten.
       fs.renameSync(this.temporary, target)
       this.temporary = undefined
     } catch (error) {
@@ -434,6 +509,7 @@ export class Autosaver {
     }
 
     const written = file
+    this.written = file
     this.last = content
     this.failure = undefined
     this.count++
