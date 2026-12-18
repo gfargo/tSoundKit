@@ -1,0 +1,209 @@
+import type { HubState } from './fx-protocol.js'
+import { cellWidth } from './text.js'
+import type { ThemeToken } from './theme.js'
+
+/**
+One part of an app's header line, such as "120 BPM" or "swing 60%".
+
+Parts with a `drop` go when the window is too narrow, highest first, whole,
+so nothing is cut mid-word. Parts without one always stay. A part with a
+`short` text and a `shorten` step takes the short text at that step, before
+anything with a lower number goes; parts that always stay take their short
+text, if they have one, only once nothing is left to drop.
+*/
+export type HeaderPart = {
+  readonly text: string
+  readonly short?: string
+  readonly shorten?: number
+  readonly drop?: number
+  /**
+  The start of the text drawn bold, such as the tempo's number.
+  */
+  readonly strong?: string
+  readonly bold?: boolean
+  readonly dim?: boolean
+  /**
+  A theme token, or any Ink colour for an app's own colours.
+  */
+  readonly color?: ThemeToken | (string & {})
+  /**
+  Something is wrong (no sound, loose timing): never dropped, drawn in the
+  error colour, and the last to take its short text.
+  */
+  readonly problem?: boolean
+}
+
+/**
+The space between parts.
+*/
+export const HEADER_GAP = '  '
+
+/**
+The drop step for parts that go before any other, like the tFx link.
+*/
+export const DROP_FIRST = 100
+
+/**
+How wide a line of these parts is, in cells.
+*/
+export const headerWidth = (parts: readonly HeaderPart[]): number =>
+  parts.reduce((total, part) => total + cellWidth(part.text), 0) +
+  HEADER_GAP.length * Math.max(0, parts.length - 1)
+
+/**
+The parts, without the ones left out: write a part as
+`condition && { … }` or with `unlessDefault`, and pass the list here.
+*/
+export const headerParts = (
+  parts: ReadonlyArray<HeaderPart | false | undefined>
+): HeaderPart[] =>
+  parts.filter(
+    (part): part is HeaderPart => part !== false && part !== undefined
+  )
+
+/**
+A part for a setting that is shown only when it isn't at its usual value,
+so the header says only what is unusual: `unlessDefault(swing, 50, { text:
+\`swing ${swing}%\`, drop: 2 })` shows nothing at 50%.
+*/
+export const unlessDefault = <T>(
+  value: T,
+  usual: T,
+  part: HeaderPart | ((value: T) => HeaderPart)
+): HeaderPart | undefined =>
+  Object.is(value, usual)
+    ? undefined
+    : typeof part === 'function'
+      ? part(value)
+      : part
+
+/**
+The parts that fit in `width` cells. The ones that go first are left out,
+whole, or take their short text, until the rest fit. Problems are never
+left out. If even the parts that always stay don't fit, those with a short
+text take it, problems last; past that the line is cut at its end.
+*/
+export const fitHeader = (
+  parts: readonly HeaderPart[],
+  width: number
+): HeaderPart[] => {
+  let shown = [...parts]
+  const shorten = (part: HeaderPart) => {
+    shown = shown.map((each) =>
+      each === part ? { ...each, text: each.short!, short: undefined } : each
+    )
+  }
+
+  while (headerWidth(shown) > width) {
+    // The next step: the highest drop or shorten still to take, the last
+    // part on a tie.
+    let step: { part: HeaderPart; drop: boolean; at: number } | undefined
+    for (const part of shown) {
+      if (
+        part.drop !== undefined &&
+        !part.problem &&
+        part.drop >= (step?.at ?? 0)
+      ) {
+        step = { part, drop: true, at: part.drop }
+      }
+
+      if (
+        part.short !== undefined &&
+        part.shorten !== undefined &&
+        part.shorten >= (step?.at ?? 0)
+      ) {
+        step = { part, drop: false, at: part.shorten }
+      }
+    }
+
+    if (step !== undefined) {
+      if (step.drop) {
+        const { part } = step
+        shown = shown.filter((each) => each !== part)
+      } else {
+        shorten(step.part)
+      }
+
+      continue
+    }
+
+    // Nothing left to drop: the parts that stay take their short texts,
+    // problems last, one at a time from the end.
+    const next =
+      shown.findLast((part) => part.short !== undefined && !part.problem) ??
+      shown.findLast((part) => part.short !== undefined)
+    if (next === undefined) {
+      break
+    }
+
+    shorten(next)
+  }
+
+  return shown
+}
+
+export type SoundState = {
+  /**
+  The player's name, such as `sox`.
+  */
+  readonly player?: string
+  /**
+  The app plays no sound, as with `--output none`.
+  */
+  readonly off?: boolean
+  /**
+  No player was found.
+  */
+  readonly noPlayer?: boolean
+  /**
+  The player plays with loose timing, as PowerShell does.
+  */
+  readonly looseTiming?: boolean
+}
+
+/**
+The sound part of the header: nothing while a player works as it should,
+and a problem, never dropped, when it doesn't: "sound: off", "sound: no
+player" or "sound: powershell (loose timing)", each with a short form.
+*/
+export const soundPart = ({
+  player,
+  off = false,
+  noPlayer = false,
+  looseTiming = false,
+}: SoundState): HeaderPart | undefined => {
+  if (off) {
+    return { text: 'sound: off', short: 'no sound', problem: true }
+  }
+
+  if (noPlayer || player === undefined) {
+    return { text: 'sound: no player', short: 'no player', problem: true }
+  }
+
+  if (looseTiming) {
+    return {
+      text: `sound: ${player} (loose timing)`,
+      short: 'loose timing',
+      problem: true,
+    }
+  }
+
+  return undefined
+}
+
+/**
+The tFx part: "→ tFx Dub" while the app is linked to tFx, with the look
+tFx plays it through, and nothing otherwise. It drops before any other
+part, after first shortening to "→ tFx". Give it what `FxSend.state` or
+`onState` says.
+*/
+export const fxPart = (state: HubState | undefined): HeaderPart | undefined =>
+  state === undefined
+    ? undefined
+    : {
+        text: state.look === '' ? '→ tFx' : `→ tFx ${state.look}`,
+        short: '→ tFx',
+        shorten: DROP_FIRST + 1,
+        drop: DROP_FIRST,
+        color: 'link',
+      }

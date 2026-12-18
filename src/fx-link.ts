@@ -73,6 +73,10 @@ export class FxSend implements Renderer {
   heardFrame: (() => number) | undefined
   private readonly sink: Pick<FxSink, 'send' | 'close' | 'linked'>
   private readonly toRate: RateConverter
+  private stateValue: HubState | undefined
+  private readonly stateListeners = new Set<
+    (state: HubState | undefined) => void
+  >()
 
   constructor(
     readonly renderer: Renderer,
@@ -92,7 +96,9 @@ export class FxSend implements Renderer {
         sampleRate: FX_RATE,
         address: options.address,
         retryMs: options.retryMs,
-        onState: options.onState,
+        onState: (state) => {
+          this.setState(state)
+        },
       })
     this.toRate = new RateConverter(options.sampleRate)
   }
@@ -110,6 +116,39 @@ export class FxSend implements Renderer {
   */
   get linked(): boolean {
     return this.sink.linked
+  }
+
+  /**
+  What tFx last said about this app's strip (its name and look there), or
+  `undefined` while the app isn't linked. For a header part such as
+  `fxPart(send.state)` from `@gfargo/tsoundkit/header`.
+  */
+  get state(): HubState | undefined {
+    return this.stateValue
+  }
+
+  /**
+  Hear each change of `state`, as `onState` does, from any part of the app.
+  Returns a function that stops listening.
+  */
+  onStateChange(listener: (state: HubState | undefined) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => {
+      this.stateListeners.delete(listener)
+    }
+  }
+
+  /**
+  Takes what tFx said. The sink calls it; tests call it too.
+
+  @internal
+  */
+  setState(state: HubState | undefined): void {
+    this.stateValue = state
+    this.options.onState?.(state)
+    for (const listener of this.stateListeners) {
+      listener(state)
+    }
   }
 
   render(frames: number): Float32Array {
