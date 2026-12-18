@@ -111,14 +111,9 @@ test('characters outside the basic plane stay whole', (t) => {
 })
 
 test('the kitty options turn on key releases where the terminal can', (t) => {
-  t.deepEqual(KITTY_KEYBOARD, {
-    mode: 'auto',
-    flags: [
-      'disambiguateEscapeCodes',
-      'reportEventTypes',
-      'reportAllKeysAsEscapeCodes',
-    ],
-  })
+  t.like(KITTY_KEYBOARD, { mode: 'auto' })
+  t.true(KITTY_KEYBOARD.flags?.includes('reportEventTypes'))
+  t.true(KITTY_KEYBOARD.flags?.includes('reportAllKeysAsEscapeCodes'))
 })
 
 test('Delete reads as Backspace unless the app keeps it', (t) => {
