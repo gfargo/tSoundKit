@@ -2,8 +2,8 @@ import type { Key } from 'ink'
 import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
 
 /**
-One key map for the actions tPiano, tDrums, tBand, tBass, tSampler and tSynth
-share, so a key does the same thing in each and the help screens name it the
+One key map for the actions tPiano, tDrums, tBand, tBass, tSampler, tSynth and
+tFx share, so a key does the same thing in each and the help screens name it the
 same way. Each app keeps its own keys for everything else, and can move a
 shared action to another key where its own layout needs that key.
 */
@@ -287,7 +287,7 @@ export const keyClashes = (
 The apps that share these keys.
 */
 export type AppName =
-  'tpiano' | 'tdrums' | 'tband' | 'tbass' | 'tsampler' | 'tsynth'
+  'tpiano' | 'tdrums' | 'tband' | 'tbass' | 'tsampler' | 'tsynth' | 'tfx'
 
 export const APPS: readonly AppName[] = [
   'tpiano',
@@ -296,6 +296,7 @@ export const APPS: readonly AppName[] = [
   'tbass',
   'tsampler',
   'tsynth',
+  'tfx',
 ]
 
 /**
@@ -482,6 +483,7 @@ const NO_SET_PICKER = 'tSynth plays its own patches, not sample sets'
 const BAND_SETS =
   "Sets show in each track's sound list, and ` opens the piano roll"
 const SAMPLER_SETS = 'L opens a set to cut again; tSampler plays no set'
+const FX_LOOKS = '1 to 7 pick looks, and tFx has no click'
 const SAMPLER_SLICES =
   '1 to 9 and 0 play slices; tSampler has no tempo, click, grid or MIDI'
 
@@ -713,6 +715,44 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
       reason: DRUMS_LETTERS,
     })),
+  ],
+  tfx: [
+    ...(
+      [
+        [
+          'record',
+          'tFx plays nothing of its own, so there is nothing to record',
+        ],
+        [
+          'playStop',
+          'tFx has no play or stop; the other apps play, and Space does nothing here',
+        ],
+        [
+          'takeBackNote',
+          'tFx records nothing, so there is nothing to take back',
+        ],
+        ['takeBackLayer', 'tFx has no layers to take back'],
+        ['bringBack', 'tFx records nothing, so there is nothing to bring back'],
+        ['clear', 'tFx has nothing to clear; R puts a look back'],
+        ['click', 'tFx has no click; the other apps keep the beat'],
+        ['quantize', 'tFx has no notes to snap to a grid'],
+        ['snapLoop', 'tFx has no loop to snap'],
+        ['exportMidi', 'tFx has no notes to save as MIDI'],
+        ['sampleSets', 'tFx plays no sample sets; it only adds effects'],
+      ] as const
+    ).map(([action, reason]): KnownKeyDifference => ({
+      difference: { kind: 'missing', action },
+      reason,
+    })),
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'looks',
+        key: '5',
+        action: 'click',
+      },
+      reason: FX_LOOKS,
+    },
   ],
 }
 

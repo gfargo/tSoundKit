@@ -280,6 +280,7 @@ The kept differences, in short:
 - tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene, so its help is on `?` alone.
 - tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step.
 - tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices.
+- tFx has no recording, loop, layers, bring back, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
 - Letters play notes or do the app's own things in tPiano, tBand, tBass, tSampler and tSynth, so tDrums's T, B, O and Shift+U do other things there.
 
 ## Help screens

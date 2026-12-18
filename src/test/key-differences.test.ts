@@ -260,6 +260,35 @@ const synth = {
   } satisfies Record<string, ActionKeys>,
 }
 
+const fx = {
+  shared: keyMap({
+    record: undefined,
+    playStop: undefined,
+    takeBackNote: undefined,
+    takeBackLayer: undefined,
+    bringBack: undefined,
+    clear: undefined,
+    click: undefined,
+    quantize: undefined,
+    snapLoop: undefined,
+    exportMidi: undefined,
+    sampleSets: undefined,
+    help: slashHelp,
+  }),
+  own: {
+    rows: { keys: [{ name: 'up' }, { name: 'down' }], label: 'Pick an app' },
+    knob: { keys: [{ name: 'tab' }], label: 'Pick a knob (Shift: back)' },
+    turn: {
+      keys: [{ name: 'left' }, { name: 'right' }, ...chars('[]{}')],
+      label: 'Turn the knob (Shift: further)',
+    },
+    mute: { keys: chars('m'), label: 'Mute / bypass' },
+    looks: { keys: chars('1234567', false), label: 'Jump to a look' },
+    lookStep: { keys: chars(',.'), label: 'Previous / next look' },
+    reset: { keys: chars('r'), label: 'Put the look back' },
+  } satisfies Record<string, ActionKeys>,
+}
+
 const apps = {
   tpiano: piano,
   tdrums: drums,
@@ -267,6 +296,7 @@ const apps = {
   tbass: bass,
   tsampler: sampler,
   tsynth: synth,
+  tfx: fx,
 }
 
 test('the shared keys differ from nothing', (t) => {
@@ -558,7 +588,14 @@ test('tBand picks a scene on the / that opens the help in the others', (t) => {
       (binding) => binding.char === '/' && binding.shift === false
     )
   )
-  t.deepEqual(helpOnSlash, ['tpiano', 'tdrums', 'tbass', 'tsampler', 'tsynth'])
+  t.deepEqual(helpOnSlash, [
+    'tpiano',
+    'tdrums',
+    'tbass',
+    'tsampler',
+    'tsynth',
+    'tfx',
+  ])
   t.deepEqual(
     KNOWN_KEY_DIFFERENCES.tband
       .map(({ difference }) => difference)
@@ -588,7 +625,14 @@ test('tBand picks a scene on the / that opens the help in the others', (t) => {
 })
 
 test('the apps need no / of their own for the help', (t) => {
-  const slashApps = ['tpiano', 'tdrums', 'tbass', 'tsampler', 'tsynth'] as const
+  const slashApps = [
+    'tpiano',
+    'tdrums',
+    'tbass',
+    'tsampler',
+    'tsynth',
+    'tfx',
+  ] as const
   for (const app of slashApps) {
     const { shared, own } = apps[app]
     // Their ? and / for the help read as the shared keys.
