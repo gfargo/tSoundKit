@@ -261,6 +261,23 @@ const handle = (press: KeyPress) => {
 
 `ask` returns `asked`, `confirmed`, `waiting` (no event types, so it waits 150 ms for a repeat) or `ignored`. An action that waited runs from a timer, so the app redraws from its own change events. `windowMs` and `repeatGapMs` set the two times, `pending` says what's being asked, and `cancel()` and `dispose()` drop the question, with and without telling `onCancel`.
 
+That 150 ms wait catches tests out. A test that presses the clear key twice through a legacy terminal (keys with no event type, as `ink-testing-library`'s `stdin.write('\\')` sends them) sees the second press taken as auto-repeat when it comes within 150 ms of the first, and otherwise the clear happen only 150 ms later, from the timer, after the test has looked. Either send the presses as kitty events, with `type: 'press'` on the `KeyPress` (or `eventType: 'press'` on Ink's `Key`, as `ask`'s `type`), which are acted on at once:
+
+```ts
+const press = {
+  char: '\\',
+  name: undefined,
+  shift: false,
+  ctrl: false,
+  meta: false,
+  type: 'press',
+} as const
+handle(press)
+handle(press) // cleared, now
+```
+
+or wait past the gap: `await delay(200)` after each `stdin.write`, the second one included, before looking. In a test of the app's own logic, `new ConfirmTwice({ repeatGapMs: 0 })` never takes a press for a repeat, though the action still runs from a timer, on the next turn.
+
 ## Keys the apps share
 
 `SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `` ` `` picks a sample set, `?` or plain `/` shows the help, `Esc` silences everything (or closes the help), `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
@@ -874,6 +891,14 @@ pads.forEach((pad, index) => pad.load(slices[index]?.sound))
 
 A saved set is a folder with the whole take as `take.wav`, so it can be cut again, each slice as `01.wav`, `02.wav` and so on, and `slices.json` listing them. Sets live in one folder all the apps share, `slicesDirectory()`: `$TSOUNDKIT_SLICES_DIR` where that is set to an absolute path, else `slices` in tSoundKit's config folder (`~/.config/tsoundkit/slices` on Linux). `listSliceSets()` lists them newest first. A second set of the same name goes in `name-2` unless `replace` is set, every file is written in one step, and `loadSliceSet` skips a missing or broken slice and names it in `problems`.
 
+`saveSliceSetAsync` takes the same arguments and saves the same folder without holding up the sound: the files are written in the background and each slice is cut in a turn of its own, so the keys and the audio keep going during a long save. Show a lasting notice while it works:
+
+```ts
+messages.notice('Saving…', { lasting: true })
+const saved = await saveSliceSetAsync('drum-loop', take, { kind: 'hits' })
+messages.notice(`Saved ${saved.name}`)
+```
+
 A set's folder name is `safeName(name)`: letters and digits in any script, with their accents (`東京の夜`, `ночной-бас`, `café-loop`), lower case, spaces turned to `-`, at most 40 characters. It drops everything unsafe in a file name on macOS, Linux or Windows (`/ \ : * ? " < > |`, dots, control characters) and emoji, adds `_` to names Windows keeps for devices (`con_`), and gives `sample`, or the fallback passed as its second argument, when nothing is left. `sliceSetName(name, { directory, replace })` is the folder name `saveSliceSet` will use, `-2` and all, without saving, so the save prompt can show it.
 
 ### Hits and instruments
@@ -947,6 +972,8 @@ if (step.kind === 'choose') load(step.set, step.mode)
 ```tsx
 <SetPickerView state={state} title="Play a sample set" width={80} height={12} />
 ```
+
+Every app's footer under the picker is the same: `setPickerFooter(modes)` gives "↑↓ hear a set Tab pitched/keys Enter load Esc close" (`SET_PICKER_FOOTER`) for the modes `['pitched', 'keys']`, leaves out Tab with fewer than two modes, and gives "Esc close" with `{ empty: true }`, when there are no sets. With none, the picker says where it looked, with the home folder as `~` (`noSetsText(directory, { width })`, which also cuts a long folder in the middle).
 
 A preview is the first slice, cut to 2 seconds with a fade, and turned up by the gain the whole set gets when it is loaded, so it sounds as loud as the set will. Give no `level` for an app that plays sets as they were recorded. The last 8 previews are kept, and one is read again when its set is cut again. `loadSetPreview` and `loadedSetPreview` give a preview on their own, and `setText` the line that says what a set is, such as "instrument, 3 slices, C3–C5".
 
@@ -1113,7 +1140,7 @@ if (problem !== undefined) {
 
 ## A window too small
 
-When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and how to quit, and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
+When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
 
 ```tsx
 import {
@@ -1151,7 +1178,7 @@ It draws:
 ```
 tDrums needs a bigger window
 It's 44×12; make it at least 60×20.
-The beat keeps playing. Ctrl+C quits.
+The beat keeps playing. Esc silences, Ctrl+Z suspends, Ctrl+C quits.
 ```
 
 Leave out `keepsGoing` when nothing is playing. A size of 0, which Ink gives when it doesn't know the size, counts as big enough.

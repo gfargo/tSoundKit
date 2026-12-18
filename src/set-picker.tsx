@@ -117,7 +117,10 @@ export function SetPicker({
         <Text bold wrap="truncate-end" color={color}>
           {title}
         </Text>
-        {noSetsText(directory)
+        {noSetsText(directory, {
+          // The words around the folder take 29 cells.
+          width: Math.max(10, width - 29),
+        })
           .flatMap((line) => wrapText(line, Math.max(10, width)))
           .map((line, at) => (
             // eslint-disable-next-line @eslint-react/no-array-index-key

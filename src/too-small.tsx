@@ -37,8 +37,15 @@ export type TooSmallScreenProps = {
 }
 
 /**
+The keys that still act while the window is too small, as the screen says
+them.
+*/
+export const TOO_SMALL_KEYS = 'Esc silences, Ctrl+Z suspends, Ctrl+C quits.'
+
+/**
 The screen an app shows instead of its own when the window is too small:
-what it needs, what it has, and how to quit. While it shows, only the keys
+what it needs, what it has, and the keys that still act: Esc, Ctrl+Z and
+Ctrl+C. While it shows, only the keys
 `tooSmallAllows` lets through should act.
 
 ```tsx
@@ -69,7 +76,8 @@ export function TooSmallScreen({
         {`It's ${columns}×${rows}; make it at least ${minimum.columns}×${minimum.rows}.`}
       </Text>
       <Text dimColor>
-        {keepsGoing === undefined ? '' : `${keepsGoing} `}Ctrl+C quits.
+        {keepsGoing === undefined ? '' : `${keepsGoing} `}
+        {TOO_SMALL_KEYS}
       </Text>
     </Box>
   )

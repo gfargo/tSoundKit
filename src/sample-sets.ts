@@ -12,6 +12,7 @@ import {
   type SliceKind,
   type SliceSetEntry,
 } from './slices.js'
+import { homeShort, shortPath } from './text.js'
 import { decodeWav, resample } from './wav.js'
 
 /**
@@ -109,14 +110,60 @@ export const setText = (
   return `${set.kind}, ${counted(set.slices, 'slice')}${notes}`
 }
 
+export type NoSetsTextOptions = {
+  /**
+  The room for the folder, in cells: a longer one is cut in the middle, as
+  `shortPath` does. Left out, it is only written with `~` for the home
+  folder.
+  */
+  readonly width?: number
+  /**
+  The home folder, written `~`. The user's by default.
+  */
+  readonly home?: string
+}
+
 /**
 What the picker says when there are no sets, in two lines: where it looked,
-and how to make one.
+with the home folder as `~`, and how to make one.
 */
-export const noSetsText = (directory: string): [string, string] => [
-  `No sample sets saved in ${directory} yet.`,
+export const noSetsText = (
+  directory: string,
+  { width, home }: NoSetsTextOptions = {}
+): [string, string] => [
+  `No sample sets saved in ${
+    width === undefined
+      ? homeShort(directory, home)
+      : shortPath(directory, width, home === undefined ? {} : { home })
+  } yet.`,
   'Record and cut one with tSampler (npx @gfargo/tsampler), then come back.',
 ]
+
+/**
+The footer every app shows under the set picker, when it has two ways to
+play a set (tBass's pitched and keys): ↑↓ move and play a preview, Tab
+changes the way, Enter loads, Esc closes.
+*/
+export const SET_PICKER_FOOTER =
+  '↑↓ hear a set  Tab pitched/keys  Enter load  Esc close'
+
+/**
+The set picker's footer for an app with these `modes`, as `SetPicker`'s
+`modes`: Tab is named only with two or more, as "Tab pitched/keys". With no
+sets to pick, only Esc does anything.
+*/
+export const setPickerFooter = (
+  modes: readonly string[] = [],
+  { empty = false }: { readonly empty?: boolean } = {}
+): string =>
+  empty
+    ? 'Esc close'
+    : [
+        '↑↓ hear a set',
+        ...(modes.length > 1 ? [`Tab ${modes.join('/')}`] : []),
+        'Enter load',
+        'Esc close',
+      ].join('  ')
 
 // Preview
 

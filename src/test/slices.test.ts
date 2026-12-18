@@ -18,6 +18,7 @@ import {
   removeNearestMarker,
   safeName,
   saveSliceSet,
+  saveSliceSetAsync,
   sliceSetName,
   sliceFileName,
   sliceIndexAt,
@@ -339,6 +340,75 @@ test('a slice set is saved, listed and loaded', (t) => {
       loaded.slices[0]!.sound.length -
         (manifest.slices[0]!.end - manifest.slices[0]!.start) * 2
     ) <= 2
+  )
+})
+
+test('saveSliceSetAsync saves the same set without holding up the sound', async (t) => {
+  const directory = temporary()
+  const data = hits(1, [0.1, 0.4, 0.7])
+  const trim = trimRange(data, { sampleRate: rate })
+  const markers = detectOnsets(data, { sampleRate: rate, range: trim })
+  const take = { data, sampleRate: rate, trim, markers }
+  const options = {
+    directory,
+    kind: 'instrument' as const,
+    notes: [60, undefined, 64],
+    loops: [{ start: 10, end: 200 }],
+  }
+  const sync = saveSliceSet('Drum Loop', take, options)
+
+  // The main thread gets turns while it works.
+  let turns = 0
+  const ticker = setInterval(() => {
+    turns++
+  }, 0)
+  const saving = saveSliceSetAsync('Drum Loop', take, options)
+  t.true(saving instanceof Promise)
+  const saved = await saving
+  clearInterval(ticker)
+  t.true(turns > 0)
+
+  t.is(saved.name, 'drum-loop-2', 'a free name, as saveSliceSet picks')
+  t.deepEqual(
+    { ...saved.manifest, name: sync.name },
+    sync.manifest,
+    'the same slices.json'
+  )
+  for (const file of fs.readdirSync(sync.folder)) {
+    if (file === 'slices.json') {
+      continue
+    }
+
+    t.deepEqual(
+      fs.readFileSync(path.join(saved.folder, file)),
+      fs.readFileSync(path.join(sync.folder, file)),
+      file
+    )
+  }
+
+  t.false(
+    fs.readdirSync(saved.folder).some((file) => file.endsWith('.tmp')),
+    'no temporary files left'
+  )
+
+  const replaced = await saveSliceSetAsync(
+    'drum-loop',
+    { ...take, markers: markers.slice(0, 1) },
+    { directory, replace: true }
+  )
+  t.is(replaced.folder, sync.folder)
+  t.false(fs.existsSync(path.join(sync.folder, '03.wav')))
+  t.is(readSliceManifest(sync.folder).slices.length, 2)
+
+  await t.throwsAsync(
+    saveSliceSetAsync(
+      'empty',
+      { ...take, trim: { start: 5, end: 5 } },
+      {
+        directory,
+      }
+    ),
+    { message: /nothing to save/v }
   )
 })
 
