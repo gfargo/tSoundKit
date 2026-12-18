@@ -414,7 +414,7 @@ return <HeaderLine parts={parts} width={columns} />
 
 ### Messages
 
-An app has two kinds of message. A notice says what just happened, fades after about four seconds, and isn't wiped by playing notes. A problem says something is wrong and stays until Esc hides it or the condition clears; it is drawn as "! " and its text, bold in the error colour, so it reads the same under `NO_COLOR`.
+An app has two kinds of message. A notice says what just happened, fades after about four seconds, and isn't wiped by playing notes. A lasting notice, `{ lasting: true }`, says what is under way ("Exporting…") and stays until another notice replaces it or `clearNotice()` takes it down. A problem says something is wrong and stays until Esc hides it or the condition clears; it is drawn as "! " and its text, bold in the error colour, so it reads the same under `NO_COLOR`.
 
 ```tsx
 import { MessageLine, useMessages } from '@gfargo/tsoundkit/ink'
@@ -430,6 +430,8 @@ messages.problem('No sound player: install SoX', {
   short: 'No sound player',
 })
 messages.resolve('player') // once one is found
+messages.notice('Exporting…', { lasting: true }) // until replaced
+messages.notice('Exported song.mid') // replaces it, and fades
 if (key.escape && messages.dismiss()) return // Esc hid a message
 
 function Messages({ width }: { width: number }) {
@@ -437,7 +439,7 @@ function Messages({ width }: { width: number }) {
 }
 ```
 
-The line shows the newest problem not dismissed, else the notice. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
+The line shows whichever is newer: the notice, while it lasts, or the newest problem not dismissed. So a notice given while a problem stands ("Press \\ again to clear") shows for its few seconds, and then the problem comes back. Esc (`dismiss()`) hides the problems and leaves the notice showing; with no problem to hide, it hides the notice, unless that is a lasting one. It returns whether it hid anything. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
 
 ### Text that fits
 
