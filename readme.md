@@ -143,6 +143,8 @@ If the player quits or stops reading, sound moves to another one: the same playe
 
 The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`. `streamPlayers(platform, appName, {bufferScale})`, or `bufferScale` passed to `openStream`, makes each player's own buffer up to 8 times bigger, so a slow machine can trade a little delay for fewer dropouts.
 
+On Windows, SoX's installer ships `sox.exe` without `play.exe`, so where `play` isn't on PATH but `sox` is, the SoX player runs `sox … - -d`, which plays to the sound device the same way. Where `play` is there it is used, as on the other platforms. `installHint` on Windows suggests FFmpeg first (`winget install ffmpeg`), as its `ffplay.exe` needs nothing else. Pass `isInstalled` to `streamPlayers` to choose the SoX command against something other than PATH, as tests do.
+
 ## Held keys in a terminal
 
 Most terminals send a key's character when it's pressed, then a stream of repeats, and nothing when it's let go. Terminals with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2, foot and others) can report the release. `KeyTracker` uses real releases when they arrive and estimates them from the auto-repeat timing when they don't:
