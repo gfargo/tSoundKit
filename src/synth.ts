@@ -910,7 +910,7 @@ export class PolySynth {
     const newest = held.at(-1) ?? gated.at(-1)
     const first = this.voices[0]!
     for (const voice of this.voices) {
-      if (voice.gate && voice !== first) {
+      if (voice !== first && voice.gate) {
         voice.release()
       }
     }

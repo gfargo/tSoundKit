@@ -183,7 +183,10 @@ test('an undo budget reason worded to follow its name', (t) => {
 })
 
 test('a clear says which key brings it back, and which clears it again', (t) => {
-  t.is(clearedMessage('the loop'), 'Cleared the loop · Backspace brings it back')
+  t.is(
+    clearedMessage('the loop'),
+    'Cleared the loop · Backspace brings it back'
+  )
   t.is(
     clearedMessage('the song', { takeBack: 'U' }),
     'Cleared the song · U brings it back'

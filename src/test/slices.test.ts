@@ -217,7 +217,7 @@ test('names lose emoji and characters unsafe in a file name', (t) => {
   t.is(safeName('🎹 piano 🎵'), 'piano')
   t.is(safeName('🎹🎵'), 'sample')
   t.is(safeName('a/b\\c:d*e?f"g<h>i|j'), 'abcdefghij')
-  t.is(safeName('\u0007bell\u0000\n'), 'bell')
+  t.is(safeName('\u{7}bell\u{0}\n'), 'bell')
   t.is(safeName('  ..hidden.. '), 'hidden')
   t.is(safeName('take.wav'), 'takewav')
   // Names Windows keeps for devices.
@@ -236,7 +236,12 @@ test('the name a set will be saved under can be shown first', (t) => {
   const data = hits(1, [0.1])
   const saved = saveSliceSet(
     '東京 Loop',
-    { data, sampleRate: rate, trim: { start: 0, end: data.length }, markers: [] },
+    {
+      data,
+      sampleRate: rate,
+      trim: { start: 0, end: data.length },
+      markers: [],
+    },
     { directory }
   )
   t.is(saved.name, '東京-loop-3')

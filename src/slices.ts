@@ -540,11 +540,11 @@ gets a `_` after it. `fallback` ("sample") when nothing is left.
 export const safeName = (name: string, fallback = 'sample'): string => {
   const cleaned = name
     .normalize('NFKC')
-    .replaceAll(/[^\p{L}\p{M}\p{N}\s\-_]/gv, '')
+    .replaceAll(/[^\s\p{Letter}\p{Mark}\p{Number}\-_]/gv, '')
     .trim()
     .replaceAll(/[\s_]+/gv, '-')
     .replaceAll(/-+/gv, '-')
-    .replaceAll(/^[\p{M}\-]+|-$/gv, '')
+    .replaceAll(/^[\p{Mark}\-]+|-$/gv, '')
     .toLowerCase()
   const short = [...graphemes.segment(cleaned)]
     .slice(0, SAFE_NAME_LENGTH)
