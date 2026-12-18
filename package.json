@@ -17,6 +17,7 @@
     "./dsp": "./dist/dsp.js",
     "./fx": "./dist/fx.js",
     "./fx-link": "./dist/fx-link.js",
+    "./header": "./dist/header.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",
     "./key-tracker": "./dist/key-tracker.js",
@@ -25,6 +26,7 @@
     "./launch": "./dist/launch.js",
     "./loop-file": "./dist/loop-file.js",
     "./looper": "./dist/looper.js",
+    "./messages": "./dist/messages.js",
     "./midi": "./dist/midi.js",
     "./patches": "./dist/patches.js",
     "./players": "./dist/players.js",
@@ -39,6 +41,8 @@
     "./synth": "./dist/synth.js",
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
+    "./text": "./dist/text.js",
+    "./theme": "./dist/theme.js",
     "./too-small": "./dist/too-small.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
@@ -82,6 +86,10 @@
     "tui",
     "wav"
   ],
+  "dependencies": {
+    "cli-truncate": "^6.0.0",
+    "string-width": "^8.3.0"
+  },
   "devDependencies": {
     "@types/node": "^22",
     "@types/react": "^19.3.0",

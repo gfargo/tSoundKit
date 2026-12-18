@@ -6,10 +6,14 @@ import { render } from 'ink-testing-library'
 import React from 'react'
 import {
   HelpScreen,
+  HELP_FOOTER,
+  helpFooterText,
+  helpOwnsKey,
   helpPageStep,
   helpPageText,
   KEY_RELEASE_TEXT,
   layoutHelp,
+  turnHelpPage,
   wrapText,
   type HelpSection,
 } from '../ink.js'
@@ -145,8 +149,8 @@ for (const [columns, rows] of SIZES) {
       t.true(seen.includes(title), `the ${title} title`)
       for (const entry of entries) {
         const keys = 'label' in entry ? entry.keys : entry[0]
-        // Keys too long for a column wrap at their commas.
-        for (const part of keys.split(', ')) {
+        // Keys too long for their column wrap at spaces.
+        for (const part of keys.split(' ')) {
           t.true(seen.includes(part), `${part} at ${columns}x${rows}`)
         }
       }
@@ -171,7 +175,7 @@ test('the columns keep a gutter between them', (t) => {
   for (const column of layout.pages.flat()) {
     for (const line of column) {
       const text =
-        line.kind === 'key'
+        line.kind === 'key' || (line.kind === 'more' && line.keys !== undefined)
           ? `${line.keys}  ${line.label}`
           : line.kind === 'more'
             ? `${' '.repeat(layout.keyWidth + 2)}${line.label}`
@@ -246,21 +250,21 @@ test('a group that fits a fresh column starts there instead of splitting', (t) =
 
 test('one page needs no page line', (t) => {
   const app = render(<HelpScreen sections={SECTIONS} width={100} height={30} />)
-  t.false(plain(app.lastFrame() ?? '').includes('more below'))
+  t.notRegex(plain(app.lastFrame() ?? ''), /^\d+\/\d+$/mv)
   app.unmount()
 })
 
 test('↓ and ↑ turn the pages, and stop at the ends', async (t) => {
   const app = render(<HelpScreen sections={SECTIONS} width={44} height={12} />)
   const frame = () => plain(app.lastFrame() ?? '')
-  t.regex(frame(), /↓ more below \(page 1 of \d\)/v)
+  t.regex(frame(), /^1\/\d$/mv)
   t.true(frame().startsWith('Play'))
   app.stdin.write(UP)
   await delay(20)
-  t.regex(frame(), /page 1 of/v)
+  t.regex(frame(), /^1\/\d$/mv)
   app.stdin.write(DOWN)
   await delay(20)
-  t.regex(frame(), /↑ ↓ more above and below \(page 2 of \d\)/v)
+  t.regex(frame(), /^2\/\d$/mv)
   for (let press = 0; press < 10; press++) {
     app.stdin.write(DOWN)
     // eslint-disable-next-line no-await-in-loop
@@ -268,7 +272,7 @@ test('↓ and ↑ turn the pages, and stop at the ends', async (t) => {
   }
 
   await delay(20)
-  t.regex(frame(), /↑ more above \(page (?<page>\d) of \k<page>\)/v)
+  t.regex(frame(), /^(?<page>\d)\/\k<page>$/mv)
   app.unmount()
 })
 
@@ -276,110 +280,47 @@ test('an app can turn the pages itself', async (t) => {
   const app = render(
     <HelpScreen sections={SECTIONS} width={44} height={12} page={1} />
   )
-  t.regex(plain(app.lastFrame() ?? ''), /page 2 of/v)
+  t.regex(plain(app.lastFrame() ?? ''), /^2\/\d$/mv)
   app.stdin.write(DOWN)
   await delay(20)
-  t.regex(plain(app.lastFrame() ?? ''), /page 2 of/v, 'the help leaves ↓ alone')
+  t.regex(plain(app.lastFrame() ?? ''), /^2\/\d$/mv, 'the help leaves ↓ alone')
   app.rerender(
     <HelpScreen sections={SECTIONS} width={44} height={12} page={99} />
   )
   t.regex(
     plain(app.lastFrame() ?? ''),
-    /↑ more above/v,
+    /^(?<page>\d)\/\k<page>$/mv,
     'past the end shows the last'
   )
   app.unmount()
 })
 
-test('helpPageStep and helpPageText', (t) => {
+test('helpPageStep, helpOwnsKey, turnHelpPage and helpPageText', (t) => {
   t.is(helpPageStep(key({ downArrow: true })), 1)
   t.is(helpPageStep(key({ pageDown: true })), 1)
   t.is(helpPageStep(key({ upArrow: true })), -1)
   t.is(helpPageStep(key({ pageUp: true })), -1)
   t.is(helpPageStep(key({ leftArrow: true })), 0)
   t.is(helpPageStep(key({ downArrow: true, eventType: 'release' })), 0)
+  t.is(helpPageStep(key({ downArrow: true, ctrl: true })), 0)
+  t.true(helpOwnsKey(key({ downArrow: true }), 3))
+  t.true(helpOwnsKey(key({ upArrow: true, eventType: 'release' }), 3))
+  t.true(helpOwnsKey(key({ pageUp: true }), 2))
+  t.false(helpOwnsKey(key({ downArrow: true }), 1), 'one page: ↓ is the app’s')
+  t.false(helpOwnsKey(key({ leftArrow: true }), 3))
+  t.is(turnHelpPage(0, -1, 3), 0)
+  t.is(turnHelpPage(1, 1, 3), 2)
+  t.is(turnHelpPage(2, 1, 3), 2)
+  t.is(turnHelpPage(5, -1, 3), 1, 'from past the end after the window grew')
   t.is(helpPageText(0, 1), '')
-  t.is(helpPageText(0, 3), '↓ more below (page 1 of 3)')
-  t.is(helpPageText(1, 3), '↑ ↓ more above and below (page 2 of 3)')
-  t.is(helpPageText(2, 3), '↑ more above (page 3 of 3)')
-  const keys = ['PgUp', 'PgDn'] as const
-  t.is(helpPageText(0, 1, keys), '')
-  t.is(helpPageText(0, 3, keys), 'PgDn more below (page 1 of 3)')
-  t.is(helpPageText(1, 3, keys), 'PgUp PgDn more above and below (page 2 of 3)')
-  t.is(helpPageText(2, 3, keys), 'PgUp more above (page 3 of 3)')
+  t.is(helpPageText(0, 3), '1/3')
+  t.is(helpPageText(2, 3), '3/3')
 })
 
-test('a narrow page line keeps the page and total', (t) => {
-  const keys = ['PgUp', 'PgDn'] as const
-  t.is(helpPageText(1, 3, keys, 42), 'PgUp PgDn · 2/3')
-  t.is(
-    helpPageText(1, 3, keys, 44),
-    'PgUp PgDn more above and below (page 2 of 3)'
-  )
-  t.is(helpPageText(0, 3, keys, 42), 'PgDn more below (page 1 of 3)')
-  t.is(helpPageText(2, 3, keys, 20), 'PgUp · 3/3')
-  t.is(helpPageText(1, 3, undefined, 30), '↑ ↓ · 2/3')
-  t.is(helpPageText(0, 1, keys, 10), '')
-})
-
-test('the page line shows the total at 42 columns and in full at 100', (t) => {
-  const lines = (columns: number, rows: number, page: number) => {
-    const app = render(
-      <HelpScreen
-        sections={SECTIONS}
-        width={columns}
-        height={rows}
-        page={page}
-        pageKeys={['PgUp', 'PgDn']}
-      />
-    )
-    const text = plain(app.lastFrame() ?? '')
-    app.unmount()
-    return text.split('\n')
-  }
-
-  const narrow = layoutHelp(SECTIONS, { width: 42, height: 12 }).pages.length
-  t.true(narrow > 2)
-  t.true(lines(42, 12, 1).includes(`PgUp PgDn · 2/${narrow}`))
-  t.true(lines(42, 12, 0).includes(`PgDn more below (page 1 of ${narrow})`))
-  const wide = layoutHelp(SECTIONS, { width: 100, height: 6 }).pages.length
-  t.true(wide > 2)
-  t.true(
-    lines(100, 6, 1).includes(
-      `PgUp PgDn more above and below (page 2 of ${wide})`
-    )
-  )
-})
-
-test('the page line names the keys an app turns the pages on', (t) => {
-  const frame = (page: number, pageKeys?: readonly [string, string]) => {
-    const app = render(
-      <HelpScreen
-        sections={SECTIONS}
-        width={44}
-        height={12}
-        page={page}
-        pageKeys={pageKeys}
-      />
-    )
-    const text = plain(app.lastFrame() ?? '')
-    app.unmount()
-    return text
-  }
-
-  const pages = layoutHelp(SECTIONS, { width: 44, height: 12 }).pages.length
-  t.true(pages > 2)
-  t.regex(frame(0), /^↓ more below \(page 1 of \d\)$/mv)
-  t.regex(frame(0, ['PgUp', 'PgDn']), /^PgDn more below \(page 1 of \d\)$/mv)
-  t.regex(
-    frame(1, ['PgUp', 'PgDn']),
-    /^PgUp PgDn more above and below \(page 2 of \d\)$/mv
-  )
-  t.regex(
-    frame(pages - 1, ['PgUp', 'PgDn']),
-    /^PgUp more above \(page (?<page>\d) of \k<page>\)$/mv
-  )
-  t.false(frame(1, ['PgUp', 'PgDn']).includes('↑'))
+test('one help footer, naming the page keys only with more than one page', (t) => {
+  t.is(helpFooterText(1), '? or Esc closes help')
+  t.is(helpFooterText(3), 'PgUp PgDn turn pages  ? or Esc closes help')
+  t.is(helpFooterText(2), HELP_FOOTER)
 })
 
 test('no page holds only the last key or two of a group', (t) => {
@@ -448,18 +389,23 @@ test('one key-release line for every app', (t) => {
   }
 })
 
-test('notes wrap, and are cut to a line each when they would crowd out the keys', (t) => {
+test('notes wrap, and are cut to a line each only when the page is too short', (t) => {
   const note =
     'Synced: play starts on the next bar, and tempo changes reach every app.'
+  const wrapped = [
+    'Synced: play starts on the next bar, and',
+    'tempo changes reach every app.',
+  ]
   t.deepEqual(
     layoutHelp(SECTIONS, { width: 44, height: 12, notes: [note] }).notes,
-    [
-      'Synced: play starts on the next bar, and',
-      'tempo changes reach every app.',
-    ]
+    wrapped
   )
   t.deepEqual(
     layoutHelp(SECTIONS, { width: 44, height: 5, notes: [note] }).notes,
+    wrapped
+  )
+  t.deepEqual(
+    layoutHelp(SECTIONS, { width: 44, height: 3, notes: [note] }).notes,
     [note]
   )
   t.deepEqual(
@@ -469,41 +415,96 @@ test('notes wrap, and are cut to a line each when they would crowd out the keys'
       notes: [note, KEY_RELEASE_TEXT.estimated],
     }).notes,
     [
-      'Synced: play starts on the next bar, and',
-      'tempo changes reach every app.',
-      KEY_RELEASE_TEXT.estimated,
+      ...wrapped,
+      'Key releases: estimated in this terminal, so',
+      'a held key may sound twice',
     ]
   )
 })
 
-test('one long set of keys pushes its own label, not every row', (t) => {
+test('notes show on the last page only, with room made for them', async (t) => {
+  for (const [columns, rows] of SIZES) {
+    const notes = ['Synced: play starts on the next bar.']
+    const layout = layoutHelp(SECTIONS, {
+      width: columns,
+      height: rows,
+      notes: [...notes, KEY_RELEASE_TEXT.estimated],
+    })
+    const last = layout.pages.at(-1)!
+    const tallest = Math.max(...last.map((column) => column.length))
+    const pageLine = layout.pages.length > 1 ? 1 : 0
+    t.true(
+      tallest + layout.notes.length + pageLine <= rows,
+      `${columns}x${rows}`
+    )
+    // eslint-disable-next-line no-await-in-loop
+    const frames = await pagesOf(columns, rows, notes)
+    for (const [index, frame] of frames.entries()) {
+      t.is(
+        frame.includes('Synced: play starts'),
+        index === frames.length - 1,
+        `page ${index + 1} of ${frames.length} at ${columns}x${rows}`
+      )
+    }
+  }
+})
+
+test('notes that need a page of their own get one', (t) => {
+  const rows: Array<[string, string]> = Array.from(
+    { length: 4 },
+    (_, index) => [String(index + 1), `key ${index + 1}`]
+  )
+  // Too narrow for two columns.
+  const layout = layoutHelp([['Keys', rows]], {
+    width: 12,
+    height: 6,
+    notes: ['one', 'two', 'three'],
+  })
+  t.is(layout.pages.length, 2)
+  t.deepEqual(layout.pages[1], [[]])
+  t.deepEqual(layout.notes, ['one', 'two', 'three'])
+})
+
+test('long keys wrap in their column, or span it, and every label lines up', (t) => {
   const layout = layoutHelp(
     [
       [
         'Keys',
         [
           ["A S D F G H J K L ; '", 'play notes'],
+          ['Delete, Shift+Backspace, Alt+Backspace', 'clear the loop'],
           ['W E T', 'sharps'],
           ['Z X', 'octave'],
           ['M', 'mute'],
           ['R', 'roll'],
-          ['C', 'take'],
-          ['V', 'sound'],
           ['?', 'help'],
-          ['Esc', 'silence'],
           ['Ctrl+C', 'quit'],
         ],
       ],
     ],
-    { width: 44, height: 12 }
+    { width: 44, height: 20 }
   )
   t.is(layout.keyWidth, 17)
-  t.is(layout.pages[0]![0]![2]!.kind, 'key')
-  t.deepEqual(layout.pages[0]![0]![1], {
-    kind: 'key',
-    keys: "A S D F G H J K L ; '",
-    label: 'play notes',
-  })
+  const lines = layout.pages[0]![0]!
+  t.deepEqual(lines.slice(1, 6), [
+    { kind: 'key', keys: 'A S D F G H J K L', label: 'play notes' },
+    { kind: 'more', keys: "; '".padEnd(17), label: '' },
+    // Wrapped in the key column it would take three lines, so it spans.
+    {
+      kind: 'key',
+      keys: 'Delete, Shift+Backspace, Alt+Backspace',
+      label: '',
+    },
+    { kind: 'more', label: 'clear the loop' },
+    { kind: 'key', keys: 'W E T'.padEnd(17), label: 'sharps' },
+  ])
+  const beside = lines.filter(
+    (line) => line.kind === 'key' && line.label !== ''
+  )
+  t.deepEqual(
+    beside.map((line) => (line.kind === 'key' ? width(line.keys) : 0)),
+    beside.map(() => 17)
+  )
 })
 
 test('↑ goes back a page after the window grows', async (t) => {
@@ -519,13 +520,10 @@ test('↑ goes back a page after the window grows', async (t) => {
 
   await delay(20)
   app.rerender(<HelpScreen sections={SECTIONS} width={60} height={16} />)
-  t.regex(plain(app.lastFrame() ?? ''), new RegExp(`page ${larger} of`, 'v'))
+  t.regex(plain(app.lastFrame() ?? ''), new RegExp(`^${larger}/`, 'mv'))
   app.stdin.write(UP)
   await delay(20)
-  t.regex(
-    plain(app.lastFrame() ?? ''),
-    new RegExp(`page ${larger - 1} of`, 'v')
-  )
+  t.regex(plain(app.lastFrame() ?? ''), new RegExp(`^${larger - 1}/`, 'mv'))
   app.unmount()
 })
 

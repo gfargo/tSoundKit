@@ -253,6 +253,59 @@ test('FxSink says hello and sends blocks to a listening hub', async (t) => {
   t.deepEqual([...blocks[0]!.audio], [0.25, -0.25])
 })
 
+test('FxSend keeps what tFx says for the screen, and forgets it when tFx goes', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-fx-'))
+  const address = path.join(folder, 'tfx.sock')
+  const sockets: net.Socket[] = []
+  const server = net.createServer((socket) => {
+    sockets.push(socket)
+    socket.write(
+      encodeMessage({ type: 'state', strip: 'tbass', look: 'Dub', delay: 0 })
+    )
+  })
+  await new Promise<void>((resolve) => {
+    server.listen(address, resolve)
+  })
+  t.teardown(() => {
+    server.close()
+    fs.rmSync(folder, { recursive: true, force: true })
+  })
+
+  const heard: unknown[] = []
+  const listened: unknown[] = []
+  const send = new FxSend(new Counter(2), {
+    app: 'tbass',
+    sampleRate: FX_RATE,
+    channels: 2,
+    address,
+    retryMs: 60_000,
+    onState(state) {
+      heard.push(state)
+    },
+  })
+  t.teardown(() => {
+    send.close()
+  })
+  t.is(send.state, undefined)
+  const stop = send.onStateChange((state) => {
+    listened.push(state)
+  })
+  await waitFor(() => send.state !== undefined)
+  t.like(send.state, { strip: 'tbass', look: 'Dub' })
+  t.true(send.linked)
+  for (const socket of sockets) {
+    socket.destroy()
+  }
+
+  await waitFor(() => send.state === undefined)
+  t.false(send.linked)
+  t.is(heard.length, 2, 'onState still hears each change')
+  t.deepEqual(listened, heard)
+  stop()
+  send.setState({ type: 'state', strip: 'x', look: 'Room', delay: 0 })
+  t.is(listened.length, 2, 'a stopped listener hears no more')
+})
+
 test('FxSink drops blocks while nothing is listening', (t) => {
   const sink = new FxSink({
     app: 'tbass',
