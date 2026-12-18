@@ -85,11 +85,13 @@ export type LoopSettings = {
 What taking back the newest note did.
 - `undone`: a note was taken away.
 - `used-up`: notes remain, but every note the history kept is gone.
+- `uncleared`: the loop just cleared came back, with `notes` notes.
 - `nothing`: nothing is recorded.
 */
 export type NoteUndo =
   | { result: 'undone'; note: LoopNote }
   | { result: 'unsnapped'; moved: number }
+  | { result: 'uncleared'; notes: number }
   | { result: 'used-up' | 'nothing' }
 
 /**
@@ -97,12 +99,14 @@ What bringing back the last thing taken back did.
 - `note`: a note taken back came back.
 - `layer`: a layer taken back came back.
 - `snapped`: a snap taken back was done again, moving `moved` notes.
+- `cleared`: a clear taken back was done again: the loop is cleared.
 - `nothing`: nothing was taken back since the last note was recorded.
 */
 export type BringBack =
   | { result: 'note'; note: LoopNote }
   | { result: 'layer' }
   | { result: 'snapped'; moved: number }
+  | { result: 'cleared' }
   | { result: 'nothing' }
 
 /**
@@ -128,7 +132,18 @@ const isSnap = (item: LoopNote | LoopSnap): item is LoopSnap => 'moves' in item
 Something taken back, newest last, with where it was, so it can come back
 there.
 */
-type TakenBack = TakenBackNotes | { kind: 'snap' }
+type TakenBack = TakenBackNotes | { kind: 'snap' } | { kind: 'clear' }
+
+/**
+A loop cleared, kept so the clear can be taken back until something new is
+recorded, with its history, so its notes can be taken back after.
+*/
+type ClearedLoop = {
+  layers: Layer[]
+  loopTicks: number
+  history: UndoHistory<LoopNote | LoopSnap>
+  takenBack: TakenBack[]
+}
 
 type TakenBackNotes = {
   kind: 'note' | 'layer'
@@ -327,12 +342,16 @@ export class Looper {
   Recorded notes, and snaps of the whole loop, that can be taken back one at
   a time, newest first.
   */
-  private readonly history: UndoHistory<LoopNote | LoopSnap>
+  private history: UndoHistory<LoopNote | LoopSnap>
   /**
   Notes and layers taken back since the last note was recorded, newest
   last, so they can be brought back. The notes themselves are in `history`.
   */
   private takenBack: TakenBack[] = []
+  /**
+  The loop last cleared, until something new is recorded or opened.
+  */
+  private cleared: ClearedLoop | undefined
 
   constructor(
     private readonly engine: LoopEngine,
@@ -753,6 +772,7 @@ export class Looper {
     this.recording.notes.push(note)
     // What was taken back can't come back once something new is recorded.
     this.endBringingBack()
+    this.cleared = undefined
     this.history.add(note)
     const handle = { note, startTick: raw }
     this.held.add(handle)
@@ -831,6 +851,7 @@ export class Looper {
   open(loop: KeptLoop, { keepTempo = false } = {}): void {
     this.held.clear()
     this.forgetTakenBack()
+    this.cleared = undefined
     this.recording = undefined
     this.stop()
     this.loopTicks = loop.loopTicks
@@ -859,7 +880,7 @@ export class Looper {
   */
   undoNote(): NoteUndo {
     if (this.layerCount === 0) {
-      return { result: 'nothing' }
+      return this.cleared ? this.unclear(this.cleared) : { result: 'nothing' }
     }
 
     // Notes on a layer taken back stay in the history, as the layer can
@@ -944,6 +965,11 @@ export class Looper {
       return { result: 'nothing' }
     }
 
+    if (taken.kind === 'clear') {
+      this.clear()
+      return { result: 'cleared' }
+    }
+
     if (taken.kind === 'snap') {
       const snap = this.history.bringBack()
       return snap && isSnap(snap)
@@ -985,16 +1011,74 @@ export class Looper {
   }
 
   /**
-  Forget the loop: every layer and its length.
+  A loop cleared can come back: `undoNote` (Backspace) brings it back,
+  stopped, until something new is recorded or another loop opened.
+  Apps that keep the loop in a file should wait to write it empty until
+  this is false, or the app quits.
   */
-  clear(): void {
+  get canTakeBackClear(): boolean {
+    return this.cleared !== undefined && this.layerCount === 0
+  }
+
+  /**
+  Forget the loop: every layer and its length. A closed loop can come back
+  with `undoNote` (Backspace) until something new is recorded, and
+  `bringBack` (Ctrl+Y) clears it again. Returns whether it can come back;
+  a first take not yet closed can't.
+  */
+  clear(): boolean {
     this.held.clear()
-    this.forgetTakenBack()
+    let kept: ClearedLoop | undefined
+    if (this.hasLoop) {
+      const layers = [...this.layers]
+      if (this.recording !== undefined && this.recording.notes.length > 0) {
+        layers.push(this.recording)
+      }
+
+      if (layers.length > 0) {
+        kept = {
+          layers,
+          loopTicks: this.loopTicks,
+          history: this.history,
+          takenBack: this.takenBack,
+        }
+      }
+    }
+
+    this.takenBack = []
+    this.history = new UndoHistory(this.history.budget)
     this.recording = undefined
     this.stop()
     this.layers = []
     this.loopTicks = 0
+    this.cleared = kept ?? this.cleared
     this.changed()
+    return kept !== undefined
+  }
+
+  /**
+  Put back the loop last cleared, stopped, with the notes it could take
+  back. Bringing back clears it again.
+  */
+  private unclear(cleared: ClearedLoop): NoteUndo {
+    this.cleared = undefined
+    this.held.clear()
+    this.recording = undefined
+    this.stop()
+    this.layers = cleared.layers
+    this.loopTicks = cleared.loopTicks
+    this.history = cleared.history
+    this.takenBack = [...cleared.takenBack, { kind: 'clear' }]
+    let notes = 0
+    for (const layer of this.layers) {
+      for (const note of layer.notes) {
+        note.cycle = -1
+        notes++
+      }
+    }
+
+    this.changed()
+    return { result: 'uncleared', notes }
   }
 
   private restart(): void {

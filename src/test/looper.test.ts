@@ -826,13 +826,87 @@ test('notes can be taken back while recording the first take', (t) => {
   t.deepEqual(midisIn(looper), [60])
 })
 
-test('clearing the loop empties the note history', (t) => {
+test('a new loop after a clear has only its own notes to take back', (t) => {
   const { engine, looper } = newLooper()
   overdub(engine, looper, [62])
   looper.clear()
-  t.is(looper.undoNote().result, 'nothing')
   overdub(engine, looper, [])
+  t.false(looper.canTakeBackClear)
   t.is(looper.undoNote().result, 'undone')
+  t.is(looper.undoNote().result, 'nothing')
+})
+
+test('Backspace brings back a cleared loop, and Ctrl+Y clears it again', (t) => {
+  const { engine, looper } = newLooper()
+  overdub(engine, looper, [62, 64])
+  const where = () =>
+    looper.notes().map(({ midi, tick, length }) => ({ midi, tick, length }))
+  const before = where()
+  t.true(looper.clear())
+  t.false(looper.hasLoop)
+  t.true(looper.canTakeBackClear)
+  t.deepEqual(looper.undoNote(), { result: 'uncleared', notes: 3 })
+  t.false(looper.canTakeBackClear)
+  t.is(looper.state, 'stopped')
+  t.true(looper.hasLoop)
+  t.is(looper.bars, 1)
+  t.deepEqual(where(), before)
+  t.is(looper.canBringBack, 1)
+  t.deepEqual(looper.bringBack(), { result: 'cleared' })
+  t.false(looper.hasLoop)
+  t.true(looper.canTakeBackClear)
+  t.is(looper.undoNote().result, 'uncleared')
+  // It plays as before, and its notes can be taken back one at a time.
+  looper.play()
+  engine.notes = []
+  engine.advanceTo(engine.frame + 2 * BAR)
+  t.true(engine.notesFor(62).length > 0)
+  t.is(looper.undoNote().result, 'undone')
+  t.deepEqual(midisIn(looper), [60, 62])
+})
+
+test('a clear taken back keeps what could be brought back before it', (t) => {
+  const { engine, looper } = newLooper()
+  overdub(engine, looper, [62, 64])
+  t.is(looper.undoNote().result, 'undone')
+  looper.clear()
+  t.is(looper.undoNote().result, 'uncleared')
+  t.is(looper.canBringBack, 2)
+  // Bringing back clears again first, as it was done last.
+  t.deepEqual(looper.bringBack(), { result: 'cleared' })
+  t.is(looper.undoNote().result, 'uncleared')
+  looper.undoNote()
+  t.deepEqual(midisIn(looper), [60])
+})
+
+test('recording after a clear ends taking the clear back', (t) => {
+  const { engine, looper } = newLooper()
+  overdub(engine, looper, [62])
+  looper.clear()
+  looper.record()
+  t.true(looper.canTakeBackClear)
+  engine.advance(BEAT * 2)
+  looper.noteEnd(looper.noteStart(67))
+  t.false(looper.canTakeBackClear)
+  looper.clear()
+  t.is(looper.undoNote().result, 'nothing')
+})
+
+test('a cleared loop can come back while armed for a new one', (t) => {
+  const { engine, looper } = newLooper()
+  overdub(engine, looper, [62])
+  looper.clear()
+  looper.record()
+  t.is(looper.state, 'armed')
+  t.is(looper.undoNote().result, 'uncleared')
+  t.is(looper.state, 'stopped')
+  t.deepEqual(midisIn(looper), [60, 62])
+})
+
+test('clearing nothing keeps nothing to take back', (t) => {
+  const { looper } = newLooper()
+  t.false(looper.clear())
+  t.false(looper.canTakeBackClear)
   t.is(looper.undoNote().result, 'nothing')
 })
 
