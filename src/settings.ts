@@ -89,14 +89,28 @@ Anything else in the file is left alone and not read.
 export type SettingsSchema = Record<string, SettingType>
 
 /**
-The settings every app shares: the sound output, the commands that play
-raw audio or a .wav file, and the output latency in seconds.
+The settings every app has shared from the start: the sound output, the
+commands that play raw audio or a .wav file, and the output latency in
+seconds. Newer shared settings are in `ALL_SHARED_SETTINGS` and stay out of
+this one, so an app that spreads it, or checks every name in it, reads and
+builds the same as before.
 */
 export const SHARED_SETTINGS = {
   output: 'string',
   stream: 'string',
   player: 'string',
   latency: 'number',
+} as const satisfies SettingsSchema
+
+/**
+Every shared setting: `SHARED_SETTINGS`, and how much bigger to make the
+player's buffer (`playerBuffer`, passed to `streamPlayers` as
+`bufferScale`). An app takes the newer ones by name, from here or with
+`sharedSettings`.
+*/
+export const ALL_SHARED_SETTINGS = {
+  ...SHARED_SETTINGS,
+  playerBuffer: 'number',
 } as const satisfies SettingsSchema
 
 type ValueOf<T extends SettingType> = T extends 'string'
@@ -146,6 +160,26 @@ export const latencyReason = (value: number | undefined): string | undefined =>
   (Number.isFinite(value) && value >= 0 && value <= MAX_LATENCY)
     ? undefined
     : `must be a number of seconds from 0 to ${MAX_LATENCY}`
+
+/**
+Most the `playerBuffer` setting can be: four times each player's own
+buffer. `streamPlayers` takes up to `MAX_BUFFER_SCALE` (8) from code, but
+past 4 the delay is long enough to hear on every key.
+*/
+export const MAX_PLAYER_BUFFER = 4
+
+/**
+Why a `playerBuffer` can't be used, worded to follow its name, or undefined
+when it is fine or not set. It must be a number from 1 (each player's own
+buffer, the default) to `MAX_PLAYER_BUFFER`.
+*/
+export const playerBufferReason = (
+  value: number | undefined
+): string | undefined =>
+  value === undefined ||
+  (Number.isFinite(value) && value >= 1 && value <= MAX_PLAYER_BUFFER)
+    ? undefined
+    : `must be a number from 1 to ${MAX_PLAYER_BUFFER}`
 
 /**
 Checks a latency flag. Returns why it can't be used, such as `--latency
@@ -205,14 +239,15 @@ const commandCheck: SettingCheck<string> = (value) => {
 
 /**
 Checks for the settings every app shares: `stream` and `player` must be
-commands that can be split into words, and `latency` must be from 0 to
-MAX_LATENCY seconds.
+commands that can be split into words, `latency` must be from 0 to
+MAX_LATENCY seconds, and `playerBuffer` from 1 to MAX_PLAYER_BUFFER.
 */
 export const SHARED_SETTING_CHECKS = {
   stream: commandCheck,
   player: commandCheck,
   latency: latencyReason,
-} as const satisfies SettingChecks<typeof SHARED_SETTINGS>
+  playerBuffer: playerBufferReason,
+} as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
 
 export type LoadedSettings<S extends SettingsSchema> = {
   values: SettingValues<S>

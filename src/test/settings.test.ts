@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'ava'
+import { streamPlayers } from '../players.js'
 import { QUANTIZE_SETTINGS, quantizeReason } from '../quantize.js'
 import {
   configDirectory,
@@ -10,11 +11,14 @@ import {
   loadSettings,
   oneOfCheck,
   MAX_LATENCY,
+  MAX_PLAYER_BUFFER,
   mergeOptions,
+  playerBufferReason,
   rangeCheck,
   saveSettings,
   settingsPath,
   SHARED_SETTING_CHECKS,
+  ALL_SHARED_SETTINGS,
   SHARED_SETTINGS,
   updateSettings,
   type SettingsSchema,
@@ -377,10 +381,69 @@ test('the shared checks let good values through', (t) => {
     stream: 'pacat --latency-msec=30',
     player: '"C:\\Program Files\\mpv\\mpv.exe" {file}',
     latency: 0.062,
+    playerBuffer: 2,
   }
   fs.writeFileSync(file, JSON.stringify(settings))
   t.deepEqual(
-    loadSettings(file, SHARED_SETTINGS, { checks: SHARED_SETTING_CHECKS }),
+    loadSettings(file, ALL_SHARED_SETTINGS, { checks: SHARED_SETTING_CHECKS }),
     { values: settings, raw: settings, problems: [] }
+  )
+})
+
+test('playerBuffer is a number from 1 to 4', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  for (const playerBuffer of [1, 1.5, 4]) {
+    fs.writeFileSync(file, JSON.stringify({ playerBuffer }))
+    t.deepEqual(
+      loadSettings(file, ALL_SHARED_SETTINGS, { checks: SHARED_SETTING_CHECKS })
+        .values,
+      { playerBuffer }
+    )
+  }
+
+  for (const playerBuffer of [0, 0.5, 5, -1]) {
+    fs.writeFileSync(file, JSON.stringify({ playerBuffer }))
+    t.deepEqual(
+      loadSettings(file, ALL_SHARED_SETTINGS, {
+        checks: SHARED_SETTING_CHECKS,
+      }),
+      {
+        values: {},
+        raw: { playerBuffer },
+        problems: [
+          `"playerBuffer" in ${file} must be a number from 1 to 4, so it was skipped`,
+        ],
+      }
+    )
+  }
+
+  fs.writeFileSync(file, JSON.stringify({ playerBuffer: 'big' }))
+  t.deepEqual(loadSettings(file, ALL_SHARED_SETTINGS).problems, [
+    `"playerBuffer" in ${file} must be a number, so it was skipped`,
+  ])
+  // An app that spreads SHARED_SETTINGS doesn't read it, as before.
+  t.deepEqual(loadSettings(file, SHARED_SETTINGS), {
+    values: {},
+    raw: { playerBuffer: 'big' },
+    problems: [],
+  })
+  t.is(playerBufferReason(undefined), undefined)
+  t.is(playerBufferReason(MAX_PLAYER_BUFFER), undefined)
+  t.is(playerBufferReason(NaN), 'must be a number from 1 to 4')
+})
+
+test('playerBuffer goes to streamPlayers as bufferScale', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ playerBuffer: 2 }))
+  const { values } = loadSettings(file, ALL_SHARED_SETTINGS, {
+    checks: SHARED_SETTING_CHECKS,
+  })
+  const [pacat] = streamPlayers('linux', 'tTest', {
+    bufferScale: values.playerBuffer,
+  })
+  t.is(pacat?.latency, 0.06)
+  t.is(
+    streamPlayers('linux', 'tTest', { bufferScale: undefined })[0]?.latency,
+    0.03
   )
 })

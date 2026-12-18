@@ -560,9 +560,20 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app reads: `output`, `stream`, `player` and `latency` (in seconds).
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones, `playerBuffer` so far. They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`.
 
-`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, and `latency` must be from 0 to `MAX_LATENCY` (2) seconds. `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
+`playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
+
+```ts
+const players = streamPlayers(platform, 'tDrums', {
+  bufferScale: options.playerBuffer,
+})
+// or openStream({ ..., bufferScale: options.playerBuffer }) without `players`
+```
+
+An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
+
+`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, and `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 
