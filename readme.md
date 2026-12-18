@@ -219,6 +219,8 @@ const again = history.bringBack({
 
 Call `forget` when recorded things go some other way, such as with a whole layer, and `clear` when everything does. Both reach what was taken back too.
 
+Every clear can be taken back. `clearedMessage('the loop')` says so the same way in every app ("Cleared the loop · Backspace brings it back"), and `unclearedMessage('the loop')` after it is taken back ("Brought back the loop · Ctrl+Y clears it again"); pass `{ takeBack: 'U' }` or `{ bringBack: … }` for an app whose keys differ.
+
 ## Keys the apps share
 
 `SHARED_KEYS` puts the actions the apps share on the same keys: `Enter` records, `Space` plays or stops, `Backspace` takes back the last note and `Delete` (or `Shift`+`Backspace`) the last layer, `Ctrl+Y` brings back what was taken back, `\` clears, `-` `=` change the tempo, `0` taps it, `5` turns the click on or off, `8` picks a grid for new notes, `*` (`Shift`+`8`) snaps the notes already recorded to it, `9` saves a MIDI file, `?` or plain `/` shows the help, `Esc` silences everything, `Ctrl+Z` suspends and `Ctrl+C` quits. Bringing back is on `Ctrl+Y` because letters play notes in some apps and `Shift`+`Backspace` already takes back a layer; the terminal doesn't use `Ctrl+Y` while an app has the keyboard. An app moves an action where its own layout needs the key, or drops one it doesn't have:
@@ -487,6 +489,8 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 
 `bringBack` (on Ctrl+Y in the shared key map) brings back the note or layer taken back last, where it was, one each time, newest first. It returns `{ result: 'note', note }`, `{ result: 'layer' }` or `{ result: 'nothing' }`, so an app can say "Brought back a note" or "Nothing to bring back". `canBringBack` says how many can come back. Recording a new note ends it, as do `clear`, `open` and stopping a first take. Notes come back only as far as the `undoNotes` budget took them; layers always can.
 
+`clear` can be taken back too. With the loop cleared, `undoNote` brings it back, stopped, with its notes and what could be taken back before, and returns `{ result: 'uncleared', notes }`; `bringBack` then clears it again with `{ result: 'cleared' }`. That lasts until a new note is recorded or a loop opened; `canTakeBackClear` says whether it still can, and `clear()` returns whether the loop it cleared can come back (a first take not yet closed can't). `keepLoop` leaves the kept file as it was while the clear can still be taken back, and writes the empty loop once it can't, or on `close()`; an app keeping the loop itself should do the same.
+
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
 Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps.
@@ -613,7 +617,9 @@ song = loadSong(file)
 saver.markSaved(serializeSong(song))
 ```
 
-`writeFileAtomic(file, data)` is the one-step write on its own.
+Saves from the timer are written in the background: everything but the final rename, a quick change to the folder kept on the main thread so a save from `flush()` or `close()` can't be overwritten by an older one. `await saver.save()` saves at once the same way, for a save key that shouldn't hold up the sound, and resolves with the file written. `flush()` and `close()` finish before they return, for quitting.
+
+`writeFileAtomic(file, data)` is the one-step write on its own, and `await writeFileAtomicAsync(file, data)` the same in the background, rename and all, keeping links and the file's permissions as it does. Let one finish before starting another to the same file.
 
 ## Snapping to the grid
 
@@ -726,6 +732,8 @@ pads.forEach((pad, index) => pad.load(slices[index]?.sound))
 
 A saved set is a folder with the whole take as `take.wav`, so it can be cut again, each slice as `01.wav`, `02.wav` and so on, and `slices.json` listing them. Sets live in one folder all the apps share, `slicesDirectory()`: `$TSOUNDKIT_SLICES_DIR` where that is set to an absolute path, else `slices` in tSoundKit's config folder (`~/.config/tsoundkit/slices` on Linux). `listSliceSets()` lists them newest first. A second set of the same name goes in `name-2` unless `replace` is set, every file is written in one step, and `loadSliceSet` skips a missing or broken slice and names it in `problems`.
 
+A set's folder name is `safeName(name)`: letters and digits in any script, with their accents (`東京の夜`, `ночной-бас`, `café-loop`), lower case, spaces turned to `-`, at most 40 characters. It drops everything unsafe in a file name on macOS, Linux or Windows (`/ \ : * ? " < > |`, dots, control characters) and emoji, adds `_` to names Windows keeps for devices (`con_`), and gives `sample`, or the fallback passed as its second argument, when nothing is left. `sliceSetName(name, { directory, replace })` is the folder name `saveSliceSet` will use, `-2` and all, without saving, so the save prompt can show it.
+
 ### Hits and instruments
 
 A set says how it is meant to be played. `kind: 'hits'`, the default, is for drums and one-shots, one slice to a pad. `kind: 'instrument'` is for a sound to play as notes, and each slice can carry the MIDI note it sounds at:
@@ -820,7 +828,7 @@ synth.noteOff(60)
 
 Call `noteOn` and `noteOff` at the frame where the note falls and render the block in pieces around them, and notes land exactly in time. In `poly` mode each note takes a free voice, or else the quietest one ringing out, or else the oldest held. `mono` and `legato` play the newest key held and go back to the one before when it's let go, gliding between them if the patch says to; legato only starts its envelopes again from silence. `setSustain` is a sustain pedal, `releaseAll` lets every note ring out and `silence` stops them at once. `held` lists the keys down and `notes` everything still sounding.
 
-Set `synth.patch` to a new patch at any time. The continuous settings ease to their new values over about 12 ms, so sweeping a knob while a chord rings never clicks.
+Set `synth.patch` to a new patch at any time. The continuous settings ease to their new values over about 12 ms, so sweeping a knob while a chord rings never clicks. Changing between `poly` and `mono` or `legato` carries the keys held across, so none is left sounding: going to one voice, the newest held note plays on in it and the rest are let go; going to `poly`, the note playing stays and stops when its key comes up.
 
 The parts work on their own too, a sample at a time: `oscillator` (saw, square with pulse width, triangle and sine, the saw and square band-limited), `Envelope`, `LadderFilter` (four-pole, with resonance up to self-oscillation), `StateVariableFilter` (low-pass, high-pass, band-pass and notch), `Lfo` (including sample and hold) and `fastTanh` for saturation.
 
