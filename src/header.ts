@@ -2,6 +2,9 @@ import type { HubState } from './fx-protocol.js'
 import { cellWidth } from './text.js'
 import type { ThemeToken } from './theme.js'
 
+export type { HubState } from './fx-protocol.js'
+export type { ThemeToken } from './theme.js'
+
 /**
 One part of an app's header line, such as "120 BPM" or "swing 60%".
 

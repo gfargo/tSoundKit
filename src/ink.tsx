@@ -27,6 +27,10 @@ import { noColor } from './terminal.js'
 import { cellWidth, padCells } from './text.js'
 import { color as themeColor, ink, PALETTES, type ThemeToken } from './theme.js'
 
+export type { HubState } from './fx-protocol.js'
+export type { HeaderPart } from './header.js'
+export type { ShownMessage } from './messages.js'
+
 const BOX_COLORS = [
   'backgroundColor',
   'borderColor',

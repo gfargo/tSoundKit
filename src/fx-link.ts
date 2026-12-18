@@ -7,6 +7,8 @@ import {
 import { FxSink } from './fx-sink.js'
 import type { Renderer } from './stream.js'
 
+// Everything in the protocol, `HubState` included: what tFx says about the
+// app's strip, as `FxSend.state` and `fxPart` take it.
 export * from './fx-protocol.js'
 export { FxSink, type FxSinkOptions } from './fx-sink.js'
 

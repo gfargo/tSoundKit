@@ -408,7 +408,7 @@ return <HeaderLine parts={parts} width={columns} />
 
 `soundPart` gives nothing while the player works, and a problem part otherwise: "sound: off" (short "no sound"), "sound: no player" ("no player") or "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
 
-`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged.
+`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/header` or `/ink`.
 
 ### Messages
 
