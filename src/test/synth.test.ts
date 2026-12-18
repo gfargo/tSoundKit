@@ -381,6 +381,72 @@ test('glide slides from the last note to the new one', (t) => {
   t.is(late?.note, 60)
 })
 
+test('notes held in poly stop when let go after a change to legato', (t) => {
+  const synth = new PolySynth(RATE, PURE)
+  synth.noteOn(60)
+  synth.noteOn(64)
+  play(synth, 100)
+  synth.patch = { ...PURE, voiceMode: 'legato' }
+  play(synth, 100)
+  // The newest held key plays on, in one voice.
+  t.deepEqual(synth.held, [64])
+  synth.noteOff(60)
+  t.deepEqual(synth.held, [64])
+  synth.noteOff(64)
+  t.deepEqual(synth.held, [])
+  play(synth, RATE * 2)
+  t.is(synth.sounding, 0)
+})
+
+test('a held key goes back to the older one after a change to mono', (t) => {
+  const synth = new PolySynth(RATE, PURE)
+  synth.noteOn(60)
+  synth.noteOn(67)
+  synth.patch = { ...PURE, voiceMode: 'mono' }
+  synth.noteOff(67)
+  t.deepEqual(synth.held, [60])
+  synth.noteOff(60)
+  play(synth, RATE * 2)
+  t.is(synth.sounding, 0)
+})
+
+test('a note held in mono stops when let go after a change to poly', (t) => {
+  const synth = new PolySynth(RATE, { ...PURE, voiceMode: 'mono' })
+  synth.noteOn(60)
+  synth.noteOn(64)
+  synth.patch = PURE
+  synth.noteOff(64)
+  synth.noteOff(60)
+  t.deepEqual(synth.held, [])
+  play(synth, RATE * 2)
+  t.is(synth.sounding, 0)
+  // Back in mono, no stale key: a new note starts from silence and stops.
+  synth.patch = { ...PURE, voiceMode: 'legato' }
+  synth.noteOn(62)
+  t.deepEqual(synth.held, [62])
+  synth.noteOff(62)
+  t.deepEqual(synth.held, [])
+})
+
+test('pedal holds carry across a change of voice mode', (t) => {
+  const synth = new PolySynth(RATE, PURE)
+  synth.setSustain(true)
+  synth.noteOn(60)
+  synth.noteOn(64)
+  synth.noteOff(60)
+  synth.noteOff(64)
+  synth.patch = { ...PURE, voiceMode: 'mono' }
+  t.deepEqual(synth.held, [64])
+  synth.setSustain(false)
+  t.deepEqual(synth.held, [])
+  synth.setSustain(true)
+  synth.noteOn(67)
+  synth.noteOff(67)
+  synth.patch = PURE
+  synth.setSustain(false)
+  t.deepEqual(synth.held, [])
+})
+
 test('render adds to what is in the buffer', (t) => {
   const synth = new PolySynth(RATE, PURE)
   synth.noteOn(60)
