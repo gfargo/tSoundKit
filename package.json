@@ -15,6 +15,7 @@
     "./click": "./dist/click.js",
     "./dsp": "./dist/dsp.js",
     "./fx": "./dist/fx.js",
+    "./fx-link": "./dist/fx-link.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",
     "./key-tracker": "./dist/key-tracker.js",
