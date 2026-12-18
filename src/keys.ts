@@ -11,8 +11,13 @@ export type KeyName =
   | 'tab'
   | 'backspace'
   | 'space'
-  | 'pageUp'
-  | 'pageDown'
+
+/**
+The Page Up and Page Down keys, which `normalizeKey` names only with
+`pageKeys`, so a `switch` over `KeyName` that lists every name still
+compiles.
+*/
+export type PageKeyName = 'pageUp' | 'pageDown'
 
 /**
 One key event, the same whether the terminal speaks the kitty keyboard
@@ -143,28 +148,39 @@ export type NormalizeKeyOptions = {
   `backspace`, as they always have been.
   */
   keepDelete?: boolean
+  /**
+  Name Page Up and Page Down `pageUp` and `pageDown`, as `helpOwnsKey` and
+  `helpPageStep` read them. Default false: they have no name, as before.
+  */
+  pageKeys?: boolean
 }
 
 /**
 Turn Ink's `useInput` arguments into a `KeyPress`. Backspace and Delete are
-both `backspace`, unless `keepDelete` is set.
+both `backspace`, unless `keepDelete` is set. Page Up and Page Down have no
+name unless `pageKeys` is set.
 */
 export function normalizeKey(
   input: string,
   key: Key,
-  options?: NormalizeKeyOptions & { keepDelete?: false }
+  options?: NormalizeKeyOptions & { keepDelete?: false; pageKeys?: false }
 ): KeyPress
 export function normalizeKey(
   input: string,
   key: Key,
-  options: NormalizeKeyOptions
+  options: NormalizeKeyOptions & { pageKeys?: false }
 ): KeyPress<KeyName | 'delete'>
 export function normalizeKey(
   input: string,
   key: Key,
+  options: NormalizeKeyOptions & { pageKeys: true }
+): KeyPress<KeyName | 'delete' | PageKeyName>
+export function normalizeKey(
+  input: string,
+  key: Key,
   options: NormalizeKeyOptions = {}
-): KeyPress<KeyName | 'delete'> {
-  let name: KeyName | 'delete' | undefined
+): KeyPress<KeyName | 'delete' | PageKeyName> {
+  let name: KeyName | 'delete' | PageKeyName | undefined
   if (key.upArrow) {
     name = 'up'
   } else if (key.downArrow) {
@@ -173,9 +189,9 @@ export function normalizeKey(
     name = 'left'
   } else if (key.rightArrow) {
     name = 'right'
-  } else if (key.pageUp) {
+  } else if (options.pageKeys && key.pageUp) {
     name = 'pageUp'
-  } else if (key.pageDown) {
+  } else if (options.pageKeys && key.pageDown) {
     name = 'pageDown'
   } else if (key.return) {
     name = 'return'

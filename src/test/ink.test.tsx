@@ -332,7 +332,12 @@ test('one help footer, naming the page keys only with more than one page', (t) =
 
 test('helpPageStep and helpOwnsKey take a normalized press too', (t) => {
   const press = (input: string, changes: Partial<Key> = {}) =>
-    normalizeKey(input, key(changes))
+    normalizeKey(input, key(changes), { pageKeys: true })
+  t.is(
+    normalizeKey('', key({ pageUp: true })).name,
+    undefined,
+    'without pageKeys, as before'
+  )
   t.is(press('', { pageUp: true }).name, 'pageUp')
   t.is(press('', { pageDown: true }).name, 'pageDown')
   t.is(helpPageStep(press('', { pageDown: true })), 1)

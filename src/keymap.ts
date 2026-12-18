@@ -1,5 +1,10 @@
 import type { Key } from 'ink'
-import { normalizeKey, type KeyName, type KeyPress } from './keys.js'
+import {
+  normalizeKey,
+  type KeyName,
+  type KeyPress,
+  type PageKeyName,
+} from './keys.js'
 
 /**
 One key map for the actions tPiano, tDrums, tBand, tBass, tSampler, tSynth and
@@ -35,7 +40,7 @@ tempo keys take Shift for bigger steps); `ctrl` and `meta` must match, so
 */
 export type KeyBinding = {
   char?: string
-  name?: KeyName | 'delete'
+  name?: KeyName | 'delete' | PageKeyName
   shift?: boolean
   ctrl?: boolean
   meta?: boolean
@@ -137,7 +142,7 @@ export const keyMap = (
 
 type Pressed = {
   char: string
-  name: KeyName | 'delete' | undefined
+  name: KeyName | 'delete' | PageKeyName | undefined
   shift: boolean
   ctrl: boolean
   meta: boolean
@@ -163,7 +168,7 @@ Delete reads as Backspace. Key releases and repeats are the app's to filter.
 */
 export function actionFor(
   map: Partial<KeyMap>,
-  press: KeyPress<KeyName | 'delete'>
+  press: KeyPress<KeyName | 'delete' | PageKeyName>
 ): SharedAction | undefined
 export function actionFor(
   map: Partial<KeyMap>,
@@ -172,7 +177,7 @@ export function actionFor(
 ): SharedAction | undefined
 export function actionFor(
   map: Partial<KeyMap>,
-  inputOrPress: string | KeyPress<KeyName | 'delete'>,
+  inputOrPress: string | KeyPress<KeyName | 'delete' | PageKeyName>,
   key?: Key
 ): SharedAction | undefined {
   const press: Pressed =
@@ -191,7 +196,7 @@ export function actionFor(
   return undefined
 }
 
-const NAMES: Record<KeyName | 'delete', string> = {
+const NAMES: Record<KeyName | 'delete' | PageKeyName, string> = {
   up: '↑',
   down: '↓',
   left: '←',
