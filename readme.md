@@ -276,12 +276,12 @@ It returns `{ status, difference }` records: `unexpected` for a difference the l
 The kept differences, in short:
 
 - tPiano plays and stops on Space like the others, and its sustain pedal is on N.
-- tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Beside the shared keys, Shift+U takes back the last hit, T taps the tempo and O exports.
+- tDrums has no layers to take back and no snap to a grid. 1 to 8 pick patterns, so 5 and 8 are pattern keys and the click is on B. Everything else is on the shared keys: Backspace takes back the last hit, 0 taps the tempo and 9 exports.
 - tBand changes the scale on 9 and saves MIDI on its Song screen. Plain `/` picks the next scene, so its help is on `?` alone.
 - tBass has no layers (Backspace takes back any change) and no snap to a grid, as every note is on a step.
-- tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices.
+- tSampler has no tempo, click, grid, MIDI or layers. `-` `=` zoom, and 1 to 9 and 0 play slices. `` ` `` opens a set, as L does.
 - tFx has no recording, loop, layers, bring back, clear, click, grid, snap, MIDI or sample sets, and Space is unbound. It shares the tempo keys, tap, help, Esc, Ctrl+Z and Ctrl+C. 1 to 7 pick looks, so 5 is a look, not the click.
-- Letters play notes or do the app's own things in tPiano, tBand, tBass, tSampler and tSynth, so tDrums's T, B, O and Shift+U do other things there.
+- Letters play notes or do the app's own things in tPiano, tBand, tBass and tSynth, so tDrums's B does something else there.
 
 ## Help screens
 

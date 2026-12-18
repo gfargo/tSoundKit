@@ -474,18 +474,17 @@ export type KnownKeyDifference = {
   reason: string
 }
 
-const DRUMS_LETTERS =
-  'tDrums keeps T, B, O and Shift+U beside the shared keys; letters play notes in the other apps'
+const DRUMS_CLICK =
+  'tDrums keeps the click on B beside the shared keys; letters play notes in the other apps'
 const BAND_SLASH = 'Plain / picks the next scene; help is on ?'
 const SAMPLER_NO_TEMPO = 'tSampler has no tempo, click, grid or MIDI'
 const SAMPLER_ZOOM = 'tSampler has no tempo, so - and = zoom'
 const NO_SET_PICKER = 'tSynth plays its own patches, not sample sets'
 const BAND_SETS =
   "Sets show in each track's sound list, and ` opens the piano roll"
-const SAMPLER_SETS = 'L opens a set to cut again; tSampler plays no set'
-const FX_LOOKS = '1 to 7 pick looks, and tFx has no click'
 const SAMPLER_SLICES =
   '1 to 9 and 0 play slices; tSampler has no tempo, click, grid or MIDI'
+const FX_LOOKS = '1 to 7 pick looks, and tFx has no click'
 
 /**
 The differences each app keeps on purpose. `unexpectedKeyDifferences`
@@ -494,18 +493,7 @@ checks an app's keys against this list.
 export const KNOWN_KEY_DIFFERENCES: Readonly<
   Record<AppName, readonly KnownKeyDifference[]>
 > = {
-  tpiano: (
-    [
-      ['notes', 'T', 'tapTempo'],
-      ['notes', 'O', 'exportMidi'],
-      ['accent', 'Shift+T', 'tapTempo'],
-      ['accent', 'Shift+U', 'takeBackNote'],
-      ['accent', 'Shift+O', 'exportMidi'],
-    ] as const
-  ).map(([own, key, action]): KnownKeyDifference => ({
-    difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-    reason: DRUMS_LETTERS,
-  })),
+  tpiano: [],
   tdrums: [
     {
       difference: { kind: 'missing', action: 'takeBackLayer' },
@@ -520,35 +508,8 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       reason: 'Steps are always on the grid',
     },
     {
-      difference: {
-        kind: 'keys',
-        action: 'takeBackNote',
-        keys: [
-          { name: 'backspace', shift: false },
-          { char: 'u', shift: true },
-        ],
-      },
-      reason: 'Shift+U took back the last hit before the shared keys',
-    },
-    {
-      difference: {
-        kind: 'keys',
-        action: 'tapTempo',
-        keys: [{ char: '0', shift: false }, { char: 't' }],
-      },
-      reason: 'T tapped the tempo before the shared 0',
-    },
-    {
       difference: { kind: 'keys', action: 'click', keys: [{ char: 'b' }] },
       reason: '1 to 8 pick patterns, so the click is on B',
-    },
-    {
-      difference: {
-        kind: 'keys',
-        action: 'exportMidi',
-        keys: [{ char: '9', shift: false }, { char: 'o' }],
-      },
-      reason: 'O exported before the shared 9',
     },
     {
       difference: {
@@ -622,17 +583,16 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       },
       reason: BAND_SLASH,
     },
-    ...(
-      [
-        ['play', 'B', 'click'],
-        ['play', 'T', 'tapTempo'],
-        ['play', 'U', 'takeBackNote'],
-        ['screens', 'O', 'exportMidi'],
-      ] as const
-    ).map(([own, key, action]): KnownKeyDifference => ({
-      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-      reason: DRUMS_LETTERS,
-    })),
+    {
+      difference: {
+        kind: 'otherApp',
+        own: 'play',
+        key: 'B',
+        app: 'tdrums',
+        action: 'click',
+      },
+      reason: DRUMS_CLICK,
+    },
   ],
   tbass: [
     {
@@ -647,17 +607,16 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       difference: { kind: 'missing', action: 'snapLoop' },
       reason: 'Every note is on a step already',
     },
-    ...(
-      [
-        ['notes', 'B', 'click'],
-        ['knobs', 'T', 'tapTempo'],
-        ['knobs', 'U', 'takeBackNote'],
-        ['knobs', 'O', 'exportMidi'],
-      ] as const
-    ).map(([own, key, action]): KnownKeyDifference => ({
-      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-      reason: DRUMS_LETTERS,
-    })),
+    {
+      difference: {
+        kind: 'otherApp',
+        own: 'notes',
+        key: 'B',
+        app: 'tdrums',
+        action: 'click',
+      },
+      reason: DRUMS_CLICK,
+    },
   ],
   tsampler: [
     ...(
@@ -670,7 +629,6 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
         ['quantize', SAMPLER_NO_TEMPO],
         ['snapLoop', SAMPLER_NO_TEMPO],
         ['exportMidi', 'tSampler saves slices on S, not MIDI'],
-        ['sampleSets', SAMPLER_SETS],
       ] as const
     ).map(([action, reason]): KnownKeyDifference => ({
       difference: { kind: 'missing', action },
@@ -689,32 +647,12 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       difference: { kind: 'ownKey', own, key, action },
       reason,
     })),
-    ...(
-      [
-        ['detect', 'T', 'tapTempo'],
-        ['trimOut', 'O', 'exportMidi'],
-      ] as const
-    ).map(([own, key, action]): KnownKeyDifference => ({
-      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-      reason:
-        'tDrums keeps T and O beside the shared keys; here they cut and trim',
-    })),
   ],
   tsynth: [
     {
       difference: { kind: 'missing', action: 'sampleSets' },
       reason: NO_SET_PICKER,
     },
-    ...(
-      [
-        ['notes', 'T', 'tapTempo'],
-        ['notes', 'U', 'takeBackNote'],
-        ['notes', 'O', 'exportMidi'],
-      ] as const
-    ).map(([own, key, action]): KnownKeyDifference => ({
-      difference: { kind: 'otherApp', own, key, app: 'tdrums', action },
-      reason: DRUMS_LETTERS,
-    })),
   ],
   tfx: [
     ...(

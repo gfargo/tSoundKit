@@ -13,17 +13,20 @@ import {
   type KeyBinding,
 } from '../keymap.js'
 
-// These mirror the apps' key maps on their main branches: tPiano's
-// src/keys.ts, tBand's src/ui/keys.ts (with PLAY_ROWS from
-// src/band/layout.ts), tDrums's src/ui/keys.ts, tBass's src/ui/keys.ts
+// These mirror the apps' key maps on the branches that make their keys
+// consistent: tPiano's src/keys.ts, tBand's src/ui/keys.ts (with PLAY_ROWS
+// from src/band/layout.ts), tDrums's src/ui/keys.ts, tBass's src/ui/keys.ts
 // (with the knobs from src/sound.ts), tSampler's src/ui/keys.ts (its OWN
-// list, with the slice keys 1 to 9 and 0 as `slices`) and tSynth's
-// src/keys.ts. tPiano, tDrums, tBass, tSampler and tSynth still pass ? and
-// / for the help, now the shared keys, and tBand passes ? alone, as it must
-// once it takes this version, so / still picks the next scene. ` opens the
-// sample sets in tPiano, tDrums and tBass, so tPiano's roll is on R alone and
-// tBass plays the song on 7; tBand, tSampler and tSynth pass sampleSets:
-// undefined. Update them when an app's keys change.
+// list, with the slice keys 1 to 9 and 0 as `slices`), tSynth's src/keys.ts
+// and tFx's src/ui/rack.ts. tPiano, tDrums, tBass, tSampler, tSynth and tFx
+// pass ? and / for the help, now the shared keys, and tBand passes ? alone,
+// as it must once it takes this version, so / still picks the next scene.
+// ` opens the sample sets in tPiano, tDrums, tBass and tSampler (where it
+// does what L does), so tPiano's roll is on R alone and tBass plays the song
+// on 7; tBand, tSynth and tFx pass sampleSets: undefined. tDrums keeps only
+// the click on B beside the shared keys. tFx is only the keys it shares:
+// tempo, tap, help, Esc, Ctrl+Z and Ctrl+C, with its own keys for the rack
+// and the looks. Update them when an app's keys change.
 
 const chars = (text: string, shift?: boolean): KeyBinding[] =>
   [...text].map((char) => ({ char, shift }))
@@ -54,7 +57,10 @@ const piano = {
     mute: { keys: [{ char: 'm' }], label: 'Mute' },
     roll: { keys: [{ char: 'r' }], label: 'Piano roll layout' },
     take: { keys: [{ char: 'c' }], label: 'Record a take as MIDI' },
-    sound: { keys: [{ char: 'v' }], label: 'Next sound' },
+    sound: {
+      keys: [{ char: 'v' }],
+      label: 'Next sound (Shift: previous)',
+    },
   } satisfies Record<string, ActionKeys>,
 }
 
@@ -67,7 +73,7 @@ const band = {
   own: {
     play: { keys: chars('zxcvbnmasdfghjqwertyu'), label: 'Play' },
     track: { keys: chars('1234'), label: 'Pick a track' },
-    nextTrack: { keys: [{ name: 'tab' }], label: 'Next track' },
+    nextScreen: { keys: [{ name: 'tab' }], label: 'Next screen (Shift: back)' },
     muteSolo: { keys: chars('67', false), label: 'Mute / solo' },
     scale: { keys: chars('9', false), label: 'Change the scale' },
     clearAll: { keys: chars('\\', true), label: 'Clear every track' },
@@ -95,18 +101,10 @@ const band = {
 
 const drums = {
   shared: keyMap({
-    takeBackNote: {
-      keys: [
-        { name: 'backspace', shift: false },
-        { char: 'u', shift: true },
-      ],
-    },
     takeBackLayer: undefined,
-    tapTempo: { keys: [{ char: '0', shift: false }, { char: 't' }] },
     click: { keys: [{ char: 'b' }] },
     quantize: undefined,
     snapLoop: undefined,
-    exportMidi: { keys: [{ char: '9', shift: false }, { char: 'o' }] },
     help: {
       keys: [
         { char: '/', shift: true },
@@ -203,7 +201,6 @@ const sampler = {
     quantize: undefined,
     snapLoop: undefined,
     exportMidi: undefined,
-    sampleSets: undefined,
     help: slashHelp,
   }),
   own: {
@@ -316,7 +313,7 @@ test('keyDifferences lists each kind, in order', (t) => {
   const own = {
     patterns: { keys: chars('58'), label: 'Pattern' },
     find: { keys: chars('/', false), label: 'Find' },
-    tune: { keys: chars('t'), label: 'Tune' },
+    metro: { keys: chars('b'), label: 'Metronome' },
   }
   t.deepEqual(
     keyDifferences(shared, own, { tdrums: drums.shared, tband: band.shared }),
@@ -331,11 +328,12 @@ test('keyDifferences lists each kind, in order', (t) => {
       { kind: 'ownKey', own: 'find', key: '/', action: 'help' },
       {
         kind: 'otherApp',
-        own: 'tune',
-        key: 'T',
+        own: 'metro',
+        key: 'B',
         app: 'tdrums',
-        action: 'tapTempo',
+        action: 'click',
       },
+      { kind: 'clash', first: 'click', second: 'metro', key: 'B' },
       { kind: 'clash', first: 'help', second: 'find', key: '/' },
     ]
   )
@@ -375,10 +373,7 @@ test('keyDifferences says each difference in a sentence', (t) => {
       "takeBackLayer isn't here (shared: Delete, Shift+Backspace, Alt+Backspace)",
       "quantize isn't here (shared: 8)",
       "snapLoop isn't here (shared: *)",
-      'takeBackNote is on Backspace, Shift+U (shared: Backspace)',
-      'tapTempo is on 0, T (shared: 0)',
       'click is on B (shared: 5)',
-      'exportMidi is on 9, O (shared: 9)',
       'patterns is on 5, the shared key for click',
       'patterns is on 8, the shared key for quantize',
       'patterns is on 8, the shared key for snapLoop',
@@ -524,12 +519,14 @@ test('a key that does something else in another app shows up', (t) => {
 })
 
 test('a known difference that no longer applies shows up', (t) => {
-  // Before its fix, Backspace cleared the row in tDrums.
+  // Before its fix, Backspace cleared the row in tDrums. With the click on
+  // 5 as well, the known difference for B is gone.
   const before = keyMap({
     ...drums.shared,
     takeBackNote: { keys: [{ char: 'u', shift: true }] },
     takeBackLayer: undefined,
     clear: { keys: [{ char: '\\', shift: false }, { name: 'backspace' }] },
+    click: { keys: SHARED_KEYS.click.keys },
     quantize: undefined,
     snapLoop: undefined,
   })
@@ -551,15 +548,17 @@ test('a known difference that no longer applies shows up', (t) => {
       },
     },
     {
-      status: 'gone',
+      status: 'unexpected',
       difference: {
-        kind: 'keys',
-        action: 'takeBackNote',
-        keys: [
-          { name: 'backspace', shift: false },
-          { char: 'u', shift: true },
-        ],
+        kind: 'clash',
+        first: 'click',
+        second: 'patterns',
+        key: '5',
       },
+    },
+    {
+      status: 'gone',
+      difference: { kind: 'keys', action: 'click', keys: [{ char: 'b' }] },
     },
   ])
 })
