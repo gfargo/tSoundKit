@@ -874,7 +874,11 @@ Saves from the timer are written in the background: everything but the final ren
 `loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
 
 ```ts
-import { Autosaver, loadSavedFile } from '@gfargo/tsoundkit/autosave'
+import {
+  Autosaver,
+  loadSavedFile,
+  saveProblems,
+} from '@gfargo/tsoundkit/autosave'
 
 const loaded = loadSavedFile(bankFile, {
   parse: parseBank, // throws with the reason
@@ -889,10 +893,17 @@ const saver = new Autosaver({
   file: bankFile,
   content: () => (loaded.keep ? undefined : serializeBank(latest)),
   saved: loaded.saved,
+  ...saveProblems(() => machine.messages, {
+    text: (error) => `Couldn't save patterns to ${bankFile}: ${error.message}`,
+  }),
 })
 ```
 
 `keepAside(file)` is the copy on its own, for a file the app reads some other way.
+
+### When a save fails
+
+`saveProblems(board, {text, short, id})` gives an `Autosaver` its `onError` and `onSave`: a failed save shows as a problem with the id `save` until a save works, then it is resolved. The saver keeps trying on each change, so a disk that comes back is saved to again. The board can be a function, for one made after the saver; `onSave` and `onError` passed to it are told as well, such as to take "not saved" off a header.
 
 ## Snapping to the grid
 

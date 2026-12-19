@@ -3,7 +3,14 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'ava'
-import { keepAside, loadSavedFile } from '../autosave.js'
+import {
+  Autosaver,
+  keepAside,
+  loadSavedFile,
+  saveProblems,
+  type SaveTimers,
+} from '../autosave.js'
+import { MessageBoard } from '../messages.js'
 
 const folder = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-saved-file-'))
@@ -35,6 +42,24 @@ const options = {
 // A folder can't be written, so a copy into it fails. Root writes anyway.
 const canLockFolders = process.platform !== 'win32' && process.getuid?.() !== 0
 const lockable = canLockFolders ? test : test.skip
+
+const manualTimers = (): SaveTimers & { fire: () => void } => {
+  let pending: (() => void) | undefined
+  return {
+    set(callback) {
+      pending = callback
+      return 1
+    },
+    clear() {
+      pending = undefined
+    },
+    fire() {
+      const callback = pending
+      pending = undefined
+      callback?.()
+    },
+  }
+}
 
 test('no file starts fresh with nothing to say', (t) => {
   const file = path.join(folder(), 'bank.json')
@@ -153,4 +178,68 @@ test('a file from a newer version is kept and flagged', (t) => {
     `${file} was saved by a newer tBass, so tBass started fresh and won't save over it. Update tBass to open it.`
   )
   t.is(fs.readdirSync(path.dirname(file)).length, 1)
+})
+
+test('a save problem shows until a save works, and saving keeps trying', async (t) => {
+  const directory = folder()
+  // A folder in the way: the save fails until it goes.
+  const file = path.join(directory, 'bank.json')
+  fs.mkdirSync(file)
+  const board = new MessageBoard()
+  const timers = manualTimers()
+  let content = 'one'
+  const saved: string[] = []
+  const saver = new Autosaver({
+    file,
+    content: () => content,
+    timers,
+    ...saveProblems(board, {
+      text: (error) => `Couldn't save patterns: ${error.message}`,
+      short: "Couldn't save",
+      onSave(written) {
+        saved.push(written)
+      },
+    }),
+  })
+
+  saver.change()
+  timers.fire()
+  await saver.settled()
+  t.is(board.problems.length, 1)
+  t.is(board.problems[0]!.id, 'save')
+  t.is(board.problems[0]!.short, "Couldn't save")
+  t.regex(board.problems[0]!.text, /^Couldn't save patterns: /v)
+
+  // Still failing: the problem stays, once.
+  content = 'two'
+  saver.change()
+  timers.fire()
+  await saver.settled()
+  t.is(board.problems.length, 1)
+
+  fs.rmdirSync(file)
+  content = 'three'
+  saver.change()
+  timers.fire()
+  await saver.settled()
+  t.deepEqual(board.problems, [])
+  t.deepEqual(saved, [file])
+  t.is(fs.readFileSync(file, 'utf8'), 'three')
+  saver.stop()
+})
+
+test('a save problem waits for a board made later', (t) => {
+  const later: { board?: MessageBoard } = {}
+  const handlers = saveProblems(() => later.board, {
+    text: (error) => error.message,
+  })
+  t.notThrows(() => {
+    handlers.onError(new Error('early'), undefined)
+  })
+  const board = new MessageBoard()
+  later.board = board
+  handlers.onError(new Error('disk full'), 'bank.json')
+  t.deepEqual(board.recall(), ['! disk full'])
+  handlers.onSave('bank.json', 1)
+  t.deepEqual(board.recall(), [])
 })

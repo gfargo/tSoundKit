@@ -732,3 +732,75 @@ export const loadSavedFile = <T>(
     problem: `Couldn't read the ${what} in ${file} (${reason}), so ${app} started fresh. The old file is kept as ${path.basename(backup)}.`,
   }
 }
+
+/**
+Where a save problem is shown: a `MessageBoard`, or anything with its
+`problem` and `resolve`.
+*/
+export type SaveProblemBoard = {
+  problem: (text: string, options?: { id?: string; short?: string }) => void
+  resolve: (id: string) => void
+}
+
+export type SaveProblemsOptions = {
+  /**
+  The problem's id on the board. `save` by default.
+  */
+  id?: string
+  /**
+  The problem's line, such as `Couldn't save patterns to bank.json: …`.
+  */
+  text: (error: Error, file: string | undefined) => string
+  /**
+  A shorter line for a narrow window.
+  */
+  short?: string | ((error: Error) => string)
+  /**
+  Told of each save as well, such as to take "not saved" off a header.
+  */
+  onSave?: (file: string, saves: number) => void
+  /**
+  Told of each failure as well.
+  */
+  onError?: (error: Error, file: string | undefined) => void
+}
+
+/**
+The `onError` and `onSave` for an `Autosaver` that shows a failed save as a
+problem until a save works, then resolves it. The saver keeps trying on
+each change, so a disk that comes back is saved to again. `board` can be a
+function, for a board made after the saver, such as one inside the app's
+machine; a failure before it exists isn't shown.
+
+```ts
+const saver = new Autosaver({
+  file: bankFile,
+  content: () => serializeBank(latest),
+  ...saveProblems(() => machine.messages, {
+    text: (error) => `Couldn't save patterns to ${bankFile}: ${error.message}`,
+    short: "Couldn't save the patterns",
+  }),
+})
+```
+*/
+export const saveProblems = (
+  board: SaveProblemBoard | (() => SaveProblemBoard | undefined),
+  { id = 'save', text, short, onSave, onError }: SaveProblemsOptions
+): Required<Pick<AutosaveOptions, 'onError' | 'onSave'>> => {
+  const target = (): SaveProblemBoard | undefined =>
+    typeof board === 'function' ? board() : board
+  return {
+    onError(error, file) {
+      const shortText = typeof short === 'function' ? short(error) : short
+      target()?.problem(text(error, file), {
+        id,
+        ...(shortText !== undefined && { short: shortText }),
+      })
+      onError?.(error, file)
+    },
+    onSave(file, saves) {
+      target()?.resolve(id)
+      onSave?.(file, saves)
+    },
+  }
+}
