@@ -807,7 +807,17 @@ export const createWorkerPool = <const Modules extends readonly JobModule[]>({
         }
       })
       threads.clear()
-      await Promise.all(stopping)
+      // A thread being stopped doesn't keep the event loop going, so with
+      // nothing else to wait for `await close()` would end the process (or
+      // a test's thread) before the threads have stopped.
+      const hold = setInterval(() => {
+        // Only holds the loop.
+      }, 60_000)
+      try {
+        await Promise.all(stopping)
+      } finally {
+        clearInterval(hold)
+      }
     },
   }
   open.add(pool)

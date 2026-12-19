@@ -444,6 +444,11 @@ const child = fileURLToPath(
   new URL('fixtures/worker-child.js', import.meta.url)
 )
 
+test('awaiting close keeps the process going until the threads have stopped', (t) => {
+  const stdout = run(process.execPath, [child, 'close'], { timeout: 10_000 })
+  t.is(stdout, 'closed\n')
+})
+
 test('an app using the pool ends on its own when its work is done', (t) => {
   const started = performance.now()
   const stdout = run(process.execPath, [child, 'done'], {
