@@ -59,6 +59,8 @@
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
     "./wav-export": "./dist/wav-export.js",
+    "./worker": "./dist/worker.js",
+    "./worker-pool": "./dist/worker-pool.js",
     "./package.json": "./package.json"
   },
   "bin": {
