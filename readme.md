@@ -868,6 +868,8 @@ const loopSync = new LoopSync({ link, clock, looper, follower })
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 
+When the kept loop can't be used, `readLoop` gives a `problem` that names the file and the reason, and a `short` without the path that fits a narrow line, as `loadSavedFile` does: `messages.problem(read.problem, { short: read.short, id: 'loop' })`.
+
 ## Playing the apps together
 
 `joinSync` links an app to the others running for the same user on the same machine. The first to join leads: it keeps the beat grid (a tempo, a bar length and the time a bar started) and hands it to each app that joins. A tempo change in any app reaches all of them, keeping the beat where it is, and when the leader quits another app takes over with the same grid. Grid times are on each app's own clock, which the link measures against the leader's, so apps in separate processes line up to about a millisecond.
