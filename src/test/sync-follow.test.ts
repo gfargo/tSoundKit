@@ -226,6 +226,16 @@ test('another app’s tempo change is taken and said once', (t) => {
   t.false(log.some((line) => line.startsWith('say')))
 })
 
+test('a tempo is said whole, as the header shows it', (t) => {
+  t.is(syncMessages.tempo('tpiano', 124.6), 'tpiano set the tempo to 125 BPM')
+  t.is(syncMessages.tempo('tpiano', 120), 'tpiano set the tempo to 120 BPM')
+  // Out of time keeps its tenth, so 240.4 isn't said as the top of the range.
+  t.is(
+    syncMessages.outOfTime('tBass', 240.4, { min: 40, max: 240 }),
+    "The others play at 240.4 BPM; tBass goes from 40 to 240, so it can't keep in time"
+  )
+})
+
 test('the app’s own tempo change goes to the link', (t) => {
   const link = new FakeLink('leader', ['tbass'])
   const { follower } = app(link)

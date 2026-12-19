@@ -1123,7 +1123,9 @@ export const syncPart = (
 }
 
 /**
-A tempo for a message: whole, or to a tenth when it has one.
+A tempo for a message: whole, or to a tenth when it has one. Used where a
+whole number could hide the problem, as with 240.4 BPM for an app that goes
+up to 240.
 */
 const tempoText = (tempo: number): string => String(Math.round(tempo * 10) / 10)
 
@@ -1134,10 +1136,11 @@ link lists them.
 */
 export const syncMessages = {
   /**
-  "tdrums set the tempo to 120 BPM"
+  "tdrums set the tempo to 120 BPM": whole, as the header shows a tempo, so
+  124.6 BPM is said as 125.
   */
   tempo: (app: string, tempo: number): string =>
-    `${app} set the tempo to ${tempoText(tempo)} BPM`,
+    `${app} set the tempo to ${Math.round(tempo)} BPM`,
   /**
   "The leader quit, so tBass leads now"
   */
