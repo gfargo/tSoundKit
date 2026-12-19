@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { closeWorkerPools } from './worker-pool.js'
 
 /**
 True when the user asked for no color (https://no-color.org): `NO_COLOR` is
@@ -178,9 +179,11 @@ exit the process with the right status.
   the error is reported, and the status is 1.
 - `shutDown` returns `false` or throws: the status is 1.
 
-A second signal while an async `shutDown` is still running exits at once with
-that signal's status, for a shutdown that hangs. The signal handlers are
-removed before the process exits.
+Worker pools still open (`worker`, `worker-pool`) are closed after
+`shutDown`, so no job is left running. A second signal while an async
+`shutDown` is still running exits at once with that signal's status, for a
+shutdown that hangs. The signal handlers are removed before the process
+exits.
 
 ```ts
 const app = render(<App />, { exitOnCtrlC: false })
@@ -247,6 +250,14 @@ export const runUntilExit = async (
 
   if (failed) {
     onError(error)
+  }
+
+  // Worker threads end with the process, but a job writing a file is
+  // stopped here, after the app's own shutdown has had what it waited for.
+  try {
+    await closeWorkerPools()
+  } catch {
+    // Nothing left to stop.
   }
 
   removeListeners()
