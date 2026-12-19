@@ -1303,6 +1303,60 @@ await runUntilExit(app, async ({ signal, error }) => {
 
 A second signal while an async `shutDown` runs exits at once, for a save that hangs. `signals` picks which signals to handle, `onError` replaces printing the error, and `EXIT_SIGNALS` maps each signal to its status. Ink's `useInput` can keep a process alive after a signal that nothing handles, with the terminal left raw on the alternate screen, so every app should end this way.
 
+## Readme screenshots
+
+`tsoundkit-shots` retakes an app's readme pictures: SVG terminal windows, and GIFs filmed frame by frame. The app keeps one scenes file, `scripts/scenes.mjs`, and a script that runs it:
+
+```json
+"scripts": {
+  "screenshots": "tsoundkit-shots"
+}
+```
+
+```js
+// scripts/scenes.mjs
+export const APP = 'tfx'
+
+export const SCENES = [
+  {
+    name: 'tfx-rack', // media/tfx-rack.svg
+    size: [80, 22], // columns, rows
+    args: ['--demo', '--look', 'dub'],
+    start: 2500, // ms to settle before the first key
+    keys: ['Up', 'Right', ']', ']', 1500],
+  },
+  {
+    name: 'tfx-demo.gif', // a name ending in .gif is filmed
+    size: [80, 22],
+    args: ['--demo'],
+    keys: ['frame:900', 'Down', 'frame', '.', 'frame:1200'],
+  },
+  {
+    name: 'tfx-looks',
+    size: [100, 9],
+    args: ['looks'],
+    sound: false, // no --stream, for a command that must come alone
+    trim: true, // cut the blank edges
+    title: 'tfx looks', // the window's caption; the app's name by default
+  },
+]
+```
+
+`yarn build && yarn screenshots` takes them all; `yarn screenshots tfx-rack tfx-demo.gif` takes only those. The pictures go in `media` and the app runs from `dist/bin.js`; export `OUTPUT` or `BIN` to change them. A scene can also set `wait` (ms before the capture, default 300), `kitty` (send keys as the kitty keyboard protocol does, so `'+a'` holds a key and `'-a'` lets it go) and `files` (written in the scene's home folder first: `config/<app>/...` is the app's settings folder; strings and bytes as they are, anything else as JSON).
+
+Keys are `'a'`, `'Enter'`, `'S-a'` (`S-` Shift, `C-` Ctrl, `M-` Alt), a number of ms to wait, and `'frame'` or `'frame:N'` for a GIF frame shown N ms. Named keys are Enter, Tab, Space, Backspace, Escape, Delete, Up, Down, Left, Right, PageUp and PageDown. A scenes file with a typo or an unknown field is refused before anything runs, with a line for each problem.
+
+Each scene runs shut off from you and from the other scenes:
+
+- Its own home, config, data, state and cache folders, and an environment with nothing of yours but `PATH` and the locale, so your settings, `TSOUNDKIT_*` folders and players can't leak in.
+- Its own runtime and temp folder, so tFx's socket and the sync socket are the scene's: it never joins the tFx or the jam you have open. The folder is kept short (under `/tmp` when the temp folder is too long), since macOS allows a socket path 104 bytes.
+- Its own tmux server for each run, on a socket in the run's folder, so two runs at once (in two apps, or two terminals) don't touch each other's sessions, and none of your tmux sessions are touched.
+- Players that read the sound and drop it: the scene streams to one called `sox`, and `sox`, `play`, `ffplay`, `aplay`, `afplay` and the rest on its `PATH` are silent too. Nothing is ever heard.
+
+When the scenes are done it waits for every app to quit (stopping one that won't) before removing the run's folder, and removes it again if an app saving as it quit brought it back.
+
+It needs tmux, and for GIFs ffmpeg. ffmpeg draws the SVG frames when it has an SVG decoder; many builds, Homebrew's among them, don't, and then `rsvg-convert` (librsvg) draws them. If neither can, it says so before taking anything. The same parts are exported from `@gfargo/tsoundkit/shots` (`takeShots`, `loadScenes`, `scenesProblems`, `renderSvg` and the isolation helpers) for a script of your own.
+
 ## What stays in each app
 
 All the apps stream their sound through `@gfargo/tsoundkit/stream`, but each keeps its own mixer. tPiano plays held notes, tDrums plays one-shot hits with choke groups, tBand renders synth tracks, tBass plays one bass voice through a resonant filter, and tSynth plays `PolySynth`, so their engines differ by design.
