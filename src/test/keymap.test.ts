@@ -3,6 +3,7 @@ import type { Key } from 'ink'
 import {
   actionFor,
   formatBinding,
+  matchesBinding,
   helpRows,
   keyClashes,
   keyMap,
@@ -167,4 +168,42 @@ test('the shared keys do not clash, and an app can check its own', (t) => {
     }),
     [['click', 'patterns', '5']]
   )
+})
+
+test('Alt+key does what the key does, unless Alt+key is bound itself', (t) => {
+  const map = keyMap()
+  const press = (char: string, changes: Partial<Key> = {}) =>
+    actionFor(map, char, key(changes))
+  t.is(press(' ', { meta: true }), 'playStop')
+  t.is(press('0', { meta: true }), 'tapTempo')
+  t.is(press('', { return: true, meta: true }), 'record')
+  t.is(press('c', { ctrl: true, meta: true }), 'quit')
+  // Alt+Backspace is a binding of its own: take back a layer, not a note.
+  t.is(press('', { backspace: true, meta: true }), 'takeBackLayer')
+  // Without that binding, it falls back to Backspace.
+  const drums = keyMap({ takeBackLayer: undefined })
+  t.is(
+    actionFor(drums, '', key({ backspace: true, meta: true })),
+    'takeBackNote'
+  )
+  // A press the app made itself falls back the same way.
+  t.is(
+    actionFor(map, {
+      char: '\\',
+      name: undefined,
+      shift: false,
+      ctrl: false,
+      meta: true,
+      type: undefined,
+    }),
+    'clear'
+  )
+  // The matcher for one binding stays exact.
+  t.false(
+    matchesBinding(
+      { char: '0', shift: false },
+      { char: '0', name: undefined, shift: false, ctrl: false, meta: true }
+    )
+  )
+  t.is(press('q', { meta: true }), undefined)
 })

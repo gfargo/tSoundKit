@@ -313,6 +313,8 @@ helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the 
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
 
+Alt+key does what the key does without Alt in every app, unless the map has that Alt+key itself (`Alt+Backspace` takes back a layer). Some Mac terminals send Alt with each key while Option is set to act as Meta, and the shared keys should still work there. `actionFor` does this; `matchesBinding` matches one binding exactly, so an app that loops over its map with it should call `actionFor` instead. An app with Alt+key bindings of its own checks them before `actionFor`.
+
 ### Letting users move the shared keys
 
 The shared `keys` setting moves shared actions to other keys, in each app's `settings.json`. It maps action names, as `SHARED_KEYS` has them, to a key or a list of keys, written the way help screens write them:

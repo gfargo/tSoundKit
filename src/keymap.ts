@@ -150,7 +150,8 @@ type Pressed = {
 }
 
 /**
-Whether a press matches a binding.
+Whether a press matches a binding, exactly: Alt+key doesn't match a binding
+without Alt. `actionFor` lets Alt+key fall back to the key alone.
 */
 export const matchesBinding = (binding: KeyBinding, press: Pressed): boolean =>
   (binding.name === undefined
@@ -166,6 +167,12 @@ The shared action a key press stands for in this map, if any. Takes Ink's
 a `KeyPress` the app has already made with `normalizeKey`. Make that press
 with `keepDelete` for Delete to match a `delete` binding; without it,
 Delete reads as Backspace. Key releases and repeats are the app's to filter.
+
+Alt+key matches an Alt binding first, such as Alt+Backspace for taking
+back a layer. With none, it does what the key does without Alt: some Mac
+terminals send Alt with every key while Option is set to act as Meta, and
+the key should still work there. An app with its own Alt+key looks for it
+before asking here.
 */
 export function actionFor(
   map: Partial<KeyMap>,
@@ -186,6 +193,16 @@ export function actionFor(
       ? // Ink sets ctrl with the letter itself for Ctrl+C and Ctrl+Z.
         normalizeKey(inputOrPress, key!, { keepDelete: true })
       : inputOrPress
+  return (
+    exactActionFor(map, press) ??
+    (press.meta ? exactActionFor(map, { ...press, meta: false }) : undefined)
+  )
+}
+
+const exactActionFor = (
+  map: Partial<KeyMap>,
+  press: Pressed
+): SharedAction | undefined => {
   for (const [action, keys] of Object.entries(map) as Array<
     [SharedAction, ActionKeys]
   >) {
