@@ -256,6 +256,21 @@ test('a moved tempo key still takes Shift for bigger steps', (t) => {
   t.is(actionFor(map, 'R', key({ shift: true })), undefined)
 })
 
+test('a tempo key that needs Shift is turned down, as Shift steps by 5', (t) => {
+  const { map, problems } = resolveKeyMap(keyMap(), {
+    tempoUp: 'Shift+]',
+    tempoDown: ['[', '_'],
+  })
+  t.deepEqual(problems, [
+    `"keys": tempoUp can't be on Shift+]: Shift with a tempo key steps by 5 (bind ] for both steps), so tempoUp stays on =`,
+    `"keys": tempoDown can't be on Shift+-: Shift with a tempo key steps by 5 (bind - for both steps), so tempoDown stays on -`,
+  ])
+  t.is(actionKeyLabel(map, 'tempoUp'), '=')
+  t.is(actionKeyLabel(map, 'tempoDown'), '-')
+  // Any other action may need Shift.
+  t.deepEqual(resolveKeyMap(keyMap(), { tapTempo: 'Shift+T' }).problems, [])
+})
+
 test('presses match the moved keys, and the old ones no longer', (t) => {
   const { map } = resolveKeyMap(keyMap(), {
     record: 'Ctrl+R',

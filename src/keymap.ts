@@ -777,9 +777,12 @@ export const FIXED_ACTIONS: ReadonlySet<SharedAction> = new Set([
 
 /**
 The actions that do more with Shift on whatever key they are on: the tempo
-keys step by 5. A key the `keys` setting gives one of them matches with or
-without Shift; on any other action, a key without `Shift+` matches only
-without it.
+keys step by 1, and by 5 with Shift. A key the `keys` setting gives one of
+them matches with or without Shift, and the app reads the step from the
+press's Shift. The setting can't give them a key that needs Shift, such as
+`Shift+]` or `+`, as Shift is the step by 5 there: that key would only ever
+step by 5. On any other action, a key without `Shift+` matches only without
+it.
 */
 export const SHIFT_EITHER: ReadonlySet<SharedAction> = new Set([
   'tempoDown',
@@ -959,7 +962,8 @@ const meantAction = (name: string): SharedAction | undefined => {
 
 /**
 An action's keys from the setting, or why they can't be used. The tempo
-keys take Shift for bigger steps, on any key.
+keys take Shift for bigger steps, on any key, so they can't have a key that
+needs Shift.
 */
 const readBindings = (
   action: SharedAction,
@@ -970,6 +974,11 @@ const readBindings = (
     const parsed = parseKey(text, { shiftEither: SHIFT_EITHER.has(action) })
     if (parsed.problem !== undefined) {
       return `${action} ${parsed.problem}`
+    }
+
+    if (SHIFT_EITHER.has(action) && parsed.binding.shift === true) {
+      const plain = formatBinding({ ...parsed.binding, shift: undefined })
+      return `${action} can't be on ${formatBinding(parsed.binding)}: Shift with a tempo key steps by 5 (bind ${plain} for both steps)`
     }
 
     const fixed = fixedKey(parsed.binding)
