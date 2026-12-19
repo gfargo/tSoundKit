@@ -593,6 +593,11 @@ export type LoadSavedFileOptions<T> = {
   */
   app: string
   /**
+  How to open another file, such as `--bank`, for the wording of a file
+  from a newer version: "…, or use --bank to open another file".
+  */
+  other?: string
+  /**
   The clock, for the name of the copy kept aside. `new Date()` by default.
   */
   now?: () => Date
@@ -608,9 +613,21 @@ export type LoadedFile<T> = {
   */
   isNew: boolean
   /**
-  What went wrong, as a line to show, when something did.
+  What went wrong, as a line to show, when something did. It starts with
+  what happened and what became of the file, in a few words, and goes on
+  with the file's full path and the reason, so a narrow line cut at its
+  end still says what matters: "Couldn't read the patterns; the old file
+  is kept aside as bank.broken-20261218-093005.json, and tBass started
+  fresh. /home/me/.config/tbass/bank.json: Unexpected token o".
   */
   problem?: string
+  /**
+  The problem in a few words, without paths, for a narrow window: give it
+  as the `short` of a `MessageBoard` problem or notice. Always under 80
+  columns for a short `what` and `app`: "Couldn't read the patterns; the
+  old file is kept aside".
+  */
+  short?: string
   /**
   Never write over the file: it is there but couldn't be read, couldn't be
   copied aside, or is from a newer version. Have `Autosaver`'s `content`
@@ -633,6 +650,48 @@ export type LoadedFile<T> = {
 }
 
 /**
+A reason, without the full stop it may end with, to go mid-sentence.
+*/
+const reasonText = (reason: string): string => reason.trim().replace(/\.$/v, '')
+
+export type NewerFileWords = {
+  /**
+  What the file holds, such as `patterns`.
+  */
+  what: string
+  /**
+  The app's name, such as `tDrums`.
+  */
+  app: string
+  /**
+  How to open another file, such as `--bank`.
+  */
+  other?: string
+}
+
+/**
+What an app says about a file saved by a newer version of it, the same in
+every app, long and short: "A newer tDrums saved the patterns; update
+tDrums to open the file, or use --bank to open another file. tDrums
+started fresh and won't save over /home/me/bank.json." and "A newer tDrums
+saved the patterns; update tDrums to open the file". `loadSavedFile` says
+this when `newer` is true; an app that stops instead, as a command would,
+can say it too.
+*/
+export const newerFileText = (
+  file: string,
+  { what, app, other }: NewerFileWords
+): { text: string; short: string } => {
+  const short = `A newer ${app} saved the ${what}; update ${app} to open the file`
+  const another =
+    other === undefined ? '' : `, or use ${other} to open another file`
+  return {
+    text: `${short}${another}. ${app} started fresh and won't save over ${file}.`,
+    short,
+  }
+}
+
+/**
 Read the work an app saves as it goes, such as tBass's patterns or tSynth's
 patches, and never lose a file it can't use:
 
@@ -644,6 +703,8 @@ patches, and never lose a file it can't use:
   saving over it loses nothing. If the copy fails, `keep` is set instead.
 
 A byte order mark, as Notepad and PowerShell 5 write, is taken off first.
+`problem` leads with a few words that fit a narrow line and goes on with
+the full path; `short` is the few words alone, for a `MessageBoard`.
 
 ```ts
 const loaded = loadSavedFile(bankFile, {
@@ -653,6 +714,10 @@ const loaded = loadSavedFile(bankFile, {
   what: 'patterns',
   app: 'tBass',
 })
+if (loaded.problem !== undefined) {
+  messages.problem(loaded.problem, { short: loaded.short, id: 'patterns' })
+}
+
 const saver = new Autosaver({
   file: bankFile,
   content: () => (loaded.keep ? undefined : serializeBank(latest)),
@@ -669,6 +734,7 @@ export const loadSavedFile = <T>(
     newer,
     what,
     app,
+    other,
     now = () => new Date(),
   }: LoadSavedFileOptions<T>
 ): LoadedFile<T> => {
@@ -684,18 +750,25 @@ export const loadSavedFile = <T>(
       value: fresh(),
       isNew: true,
       keep: true,
-      problem: `Couldn't read ${file} (${(error as Error).message}), so ${app} started fresh and won't save over it.`,
+      problem: `Couldn't open the ${what}; ${app} started fresh and won't save over the file. ${file}: ${reasonText((error as Error).message)}.`,
+      short: `Couldn't open the ${what}; ${app} won't save over the file`,
     }
   }
 
   text = text.replace(/^\u{FEFF}/v, '')
   if (newer?.(text)) {
+    const words = newerFileText(file, {
+      what,
+      app,
+      ...(other !== undefined && { other }),
+    })
     return {
       value: fresh(),
       isNew: true,
       keep: true,
       newer: true,
-      problem: `${file} was saved by a newer ${app}, so ${app} started fresh and won't save over it. Update ${app} to open it.`,
+      problem: words.text,
+      short: words.short,
     }
   }
 
@@ -720,7 +793,8 @@ export const loadSavedFile = <T>(
       value: fresh(),
       isNew: true,
       keep: true,
-      problem: `Couldn't read the ${what} in ${file} (${reason}) or copy it aside (${(error as Error).message}), so ${app} started fresh and won't save over it.`,
+      problem: `Couldn't read the ${what} or keep the file aside, so ${app} started fresh and won't save over it. ${file}: ${reasonText(reason)}; copying it aside: ${reasonText((error as Error).message)}.`,
+      short: `Couldn't read the ${what}; ${app} won't save over the file`,
     }
   }
 
@@ -729,7 +803,8 @@ export const loadSavedFile = <T>(
     isNew: true,
     keep: false,
     backup,
-    problem: `Couldn't read the ${what} in ${file} (${reason}), so ${app} started fresh. The old file is kept as ${path.basename(backup)}.`,
+    problem: `Couldn't read the ${what}; the old file is kept aside as ${path.basename(backup)}, and ${app} started fresh. ${file}: ${reasonText(reason)}.`,
+    short: `Couldn't read the ${what}; the old file is kept aside`,
   }
 }
 

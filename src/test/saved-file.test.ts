@@ -6,6 +6,7 @@ import test from 'ava'
 import {
   Autosaver,
   keepAside,
+  newerFileText,
   loadSavedFile,
   saveProblems,
   type SaveTimers,
@@ -91,7 +92,11 @@ test('a file that is there but cannot be read is never saved over', (t) => {
   t.deepEqual(loaded.value, { notes: [] })
   t.regex(
     loaded.problem!,
-    /^Couldn't read .*bank\.json \(.+\), so tBass started fresh and won't save over it\.$/v
+    /^Couldn't open the patterns; tBass started fresh and won't save over the file\. .*bank\.json: .+\.$/v
+  )
+  t.is(
+    loaded.short,
+    "Couldn't open the patterns; tBass won't save over the file"
   )
   t.is(loaded.backup, undefined)
 })
@@ -105,10 +110,25 @@ test('a broken file is copied aside under a local-time name, and can be saved ov
   t.true(loaded.isNew)
   t.is(loaded.backup, path.join(directory, 'bank.broken-20261218-093005.json'))
   t.is(fs.readFileSync(loaded.backup!, 'utf8'), '{"notes": oops')
-  t.is(
-    loaded.problem,
-    `Couldn't read the patterns in ${file} (${loaded.problem!.slice(loaded.problem!.indexOf('(') + 1, loaded.problem!.indexOf('), so'))}), so tBass started fresh. The old file is kept as bank.broken-20261218-093005.json.`
+  t.true(
+    loaded.problem!.startsWith(
+      `Couldn't read the patterns; the old file is kept aside as bank.broken-20261218-093005.json, and tBass started fresh. ${file}: `
+    )
   )
+  t.true(loaded.problem!.endsWith('.'))
+  t.is(loaded.short, "Couldn't read the patterns; the old file is kept aside")
+})
+
+test('the problem leads with what fits an 80-column line', (t) => {
+  // A long home folder must not push what happened off the line.
+  const directory = path.join(folder(), 'a'.repeat(60), 'b'.repeat(60))
+  fs.mkdirSync(directory, { recursive: true })
+  const file = path.join(directory, 'bank.json')
+  fs.writeFileSync(file, 'oops')
+  const loaded = loadSavedFile(file, options)
+  t.true(loaded.problem!.startsWith(loaded.short!))
+  t.true(loaded.short!.length <= 78)
+  t.false(loaded.short!.includes(directory))
 })
 
 test('a file the app turns down names the reason', (t) => {
@@ -116,7 +136,7 @@ test('a file the app turns down names the reason', (t) => {
   fs.writeFileSync(file, '{"tempo": 120}')
   t.regex(
     loadSavedFile(file, options).problem!,
-    /\(it has no notes\), so tBass started fresh/v
+    /bank\.json: it has no notes\.$/v
   )
 })
 
@@ -153,7 +173,11 @@ lockable(
       t.is(loaded.backup, undefined)
       t.regex(
         loaded.problem!,
-        /^Couldn't read the patterns in .* or copy it aside \(.+\), so tBass started fresh and won't save over it\.$/v
+        /^Couldn't read the patterns or keep the file aside, so tBass started fresh and won't save over it\. .*bank\.json: .+; copying it aside: .+\.$/v
+      )
+      t.is(
+        loaded.short,
+        "Couldn't read the patterns; tBass won't save over the file"
       )
     } finally {
       fs.chmodSync(directory, 0o755)
@@ -175,9 +199,31 @@ test('a file from a newer version is kept and flagged', (t) => {
   t.true(loaded.newer)
   t.is(
     loaded.problem,
-    `${file} was saved by a newer tBass, so tBass started fresh and won't save over it. Update tBass to open it.`
+    `A newer tBass saved the patterns; update tBass to open the file. tBass started fresh and won't save over ${file}.`
+  )
+  t.is(
+    loaded.short,
+    'A newer tBass saved the patterns; update tBass to open the file'
   )
   t.is(fs.readdirSync(path.dirname(file)).length, 1)
+})
+
+test('a file from a newer version names the way to open another', (t) => {
+  const file = path.join(folder(), 'bank.json')
+  fs.writeFileSync(file, '{"version": 99, "notes": []}')
+  const loaded = loadSavedFile(file, {
+    ...options,
+    newer: () => true,
+    other: '--bank',
+  })
+  t.is(
+    loaded.problem,
+    `A newer tBass saved the patterns; update tBass to open the file, or use --bank to open another file. tBass started fresh and won't save over ${file}.`
+  )
+  t.deepEqual(
+    newerFileText(file, { what: 'patterns', app: 'tBass', other: '--bank' }),
+    { text: loaded.problem!, short: loaded.short! }
+  )
 })
 
 test('a save problem shows until a save works, and saving keeps trying', async (t) => {

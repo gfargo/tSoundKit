@@ -964,6 +964,8 @@ Saves from the timer are written in the background: everything but the final ren
 
 `loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
 
+`problem` leads with what happened and what became of the file, in a few words, then gives the file's full path and the reason, so a line cut at 80 columns still says what matters; `short` is those few words alone, for a `MessageBoard` problem's `short`. A file from a newer version gets the same wording in every app, from `newerFileText(file, { what, app, other })`: "A newer tDrums saved the patterns; update tDrums to open the file, or use --bank to open another file. tDrums started fresh and won't save over …/bank.json." (`other` names the flag, and is passed to `loadSavedFile` too). An app that stops on such a file, as a command does, can say it the same way.
+
 ```ts
 import {
   Autosaver,
@@ -978,8 +980,15 @@ const loaded = loadSavedFile(bankFile, {
   what: 'patterns',
   app: 'tBass',
 })
-// loaded.problem: "Couldn't read the patterns in bank.json (…), so tBass
-// started fresh. The old file is kept as bank.broken-20261218-093005.json."
+// loaded.problem: "Couldn't read the patterns; the old file is kept aside as
+// bank.broken-20261218-093005.json, and tBass started fresh. /…/bank.json: …"
+// loaded.short: "Couldn't read the patterns; the old file is kept aside"
+if (loaded.problem !== undefined) {
+  machine.messages.problem(loaded.problem, {
+    short: loaded.short,
+    id: 'patterns',
+  })
+}
 const saver = new Autosaver({
   file: bankFile,
   content: () => (loaded.keep ? undefined : serializeBank(latest)),
