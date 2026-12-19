@@ -110,15 +110,46 @@ export const SHARED_SETTINGS = {
 /**
 Every shared setting: `SHARED_SETTINGS`, how much bigger to make the
 player's buffer (`playerBuffer`, passed to `streamPlayers` as
-`bufferScale`), and the user's own keys for the shared actions (`keys`,
-read with `resolveKeyMap` from `keymap`). An app takes the newer ones by
-name, from here or with `sharedSettings`.
+`bufferScale`), the user's own keys for the shared actions (`keys`,
+read with `resolveKeyMap` from `keymap`), and the folder exports go in
+(`exportFolder`, made a full path by `loadSettings`). An app takes the
+newer ones by name, from here or with `sharedSettings`.
 */
 export const ALL_SHARED_SETTINGS = {
   ...SHARED_SETTINGS,
   playerBuffer: 'number',
   keys: 'object',
+  exportFolder: 'string',
 } as const satisfies SettingsSchema
+
+/**
+The shared settings that name a folder. `loadSettings` makes each a full
+path, with `settingFolder`, before its check sees it.
+*/
+export const FOLDER_SETTINGS = ['exportFolder'] as const
+
+/**
+A folder named in a settings file, as a full path: `~` is the home folder,
+and a relative path starts from the settings file's own folder, so it means
+the same wherever the app is started.
+*/
+export const settingFolder = (
+  value: string,
+  file: string,
+  { home = os.homedir() }: { readonly home?: string } = {}
+): string => {
+  const fromHome =
+    value === '~' || value.startsWith('~/') || value.startsWith('~\\')
+  return fromHome
+    ? path.join(home, value.slice(1))
+    : path.resolve(path.dirname(file), value)
+}
+
+/**
+Why a folder setting can't be used, or undefined: it mustn't be blank.
+*/
+export const folderReason = (value: string): string | undefined =>
+  value.trim() === '' ? 'is empty' : undefined
 
 type ValueOf<T extends SettingType> = T extends 'string'
   ? string
@@ -161,6 +192,15 @@ export type LoadSettingsOptions<S extends SettingsSchema> = {
   before.
   */
   app?: string
+  /**
+  More settings that name a folder, made full paths as `exportFolder` is,
+  such as tDrums's `samples`.
+  */
+  folders?: readonly string[]
+  /**
+  The home folder, for `~` in a folder setting. `os.homedir()` by default.
+  */
+  home?: string
 }
 
 /**
@@ -258,9 +298,9 @@ const commandCheck: SettingCheck<string> = (value) => {
 /**
 Checks for the settings every app shares: `stream` and `player` must be
 commands that can be split into words, `latency` must be from 0 to
-MAX_LATENCY seconds, `playerBuffer` from 1 to MAX_PLAYER_BUFFER, and
+MAX_LATENCY seconds, `playerBuffer` from 1 to MAX_PLAYER_BUFFER,
 `keys` must give each action a key or a list of keys (which keys an app can
-use is `resolveKeyMap`'s to say).
+use is `resolveKeyMap`'s to say), and `exportFolder` mustn't be blank.
 */
 export const SHARED_SETTING_CHECKS = {
   stream: commandCheck,
@@ -268,6 +308,7 @@ export const SHARED_SETTING_CHECKS = {
   latency: latencyReason,
   playerBuffer: playerBufferReason,
   keys: keysSettingReason,
+  exportFolder: folderReason,
 } as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
 
 export type SharedSettingName = keyof typeof ALL_SHARED_SETTINGS
@@ -365,16 +406,32 @@ const unusedShared = (
     )
 
 /**
+A folder setting's value as a full path. A blank one is left for its check
+to turn down.
+*/
+const folderValue = (
+  value: unknown,
+  file: string,
+  home: string | undefined
+): unknown =>
+  typeof value === 'string' && value.trim() !== ''
+    ? settingFolder(value, file, home === undefined ? {} : { home })
+    : value
+
+/**
 Read the settings an app knows from its settings file. A missing file reads
 as empty with no problems; a broken file, a value of the wrong kind or one
 that `checks` turns down is named in `problems` and left out, so the app
-starts with its defaults.
+starts with its defaults. A folder setting (`exportFolder`, and any named
+in `folders`) is made a full path with `settingFolder` before its check
+sees it.
 */
 export const loadSettings = <S extends SettingsSchema>(
   file: string,
   schema: S,
-  { checks = {}, app }: LoadSettingsOptions<S> = {}
+  { checks = {}, app, folders = [], home }: LoadSettingsOptions<S> = {}
 ): LoadedSettings<S> => {
+  const folderNames = new Set<string>([...FOLDER_SETTINGS, ...folders])
   let text: string
   try {
     text = fs.readFileSync(file, 'utf8')
@@ -413,7 +470,7 @@ export const loadSettings = <S extends SettingsSchema>(
   const problems: string[] = []
   const inFile = new Map(Object.entries(raw))
   for (const [name, type] of Object.entries(schema)) {
-    const value = inFile.get(name)
+    let value = inFile.get(name)
     if (value === undefined || value === null) {
       continue
     }
@@ -426,6 +483,10 @@ export const loadSettings = <S extends SettingsSchema>(
         `"${name}" in ${file} ${kindReason[type]}, so it was skipped`
       )
       continue
+    }
+
+    if (folderNames.has(name)) {
+      value = folderValue(value, file, home)
     }
 
     const check = Object.hasOwn(checks, name)

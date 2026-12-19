@@ -16,6 +16,7 @@
     "./click": "./dist/click.js",
     "./confirm": "./dist/confirm.js",
     "./dsp": "./dist/dsp.js",
+    "./export-file": "./dist/export-file.js",
     "./fx": "./dist/fx.js",
     "./fx-link": "./dist/fx-link.js",
     "./header": "./dist/header.js",

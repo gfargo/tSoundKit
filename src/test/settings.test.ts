@@ -16,6 +16,7 @@ import {
   playerBufferReason,
   rangeCheck,
   saveSettings,
+  settingFolder,
   settingsPath,
   sharedSettings,
   SHARED_SETTING_CHECKS,
@@ -525,4 +526,67 @@ test('an app that spreads SHARED_SETTINGS hears the newer ones have no effect', 
     `"playerBuffer" in ${file} has no effect in tDrums, so it was skipped`,
     `"keys" in ${file} has no effect in tDrums, so it was skipped`,
   ])
+})
+
+test('exportFolder is a shared folder setting, made a full path', (t) => {
+  const directory = temporary()
+  const file = path.join(directory, 'settings.json')
+  const shared = sharedSettings(['exportFolder'])
+  const read = (exportFolder: string) => {
+    fs.writeFileSync(file, JSON.stringify({ exportFolder }))
+    return loadSettings(file, shared.schema, {
+      checks: shared.checks,
+      home: '/home/me',
+    })
+  }
+
+  t.is(read('~/Music').values.exportFolder, path.join('/home/me', 'Music'))
+  t.is(read('~').values.exportFolder, '/home/me')
+  t.is(read('exports').values.exportFolder, path.join(directory, 'exports'))
+  t.is(read('/music/out').values.exportFolder, path.resolve('/music/out'))
+  t.deepEqual(read('  ').problems, [
+    `"exportFolder" in ${file} is empty, so it was skipped`,
+  ])
+})
+
+test('a check that wants a full path takes ~ in exportFolder', (t) => {
+  // Apps such as tBand and tPiano turned down `~/Music`; their checks now see the full path.
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ exportFolder: '~/Music' }))
+  const { values, problems } = loadSettings(
+    file,
+    { exportFolder: 'string' },
+    {
+      checks: {
+        exportFolder: (value) =>
+          path.isAbsolute(value) ? undefined : 'must be a full path',
+      },
+      home: '/home/me',
+    }
+  )
+  t.deepEqual(problems, [])
+  t.is(values.exportFolder, path.join('/home/me', 'Music'))
+})
+
+test('folders names more folder settings', (t) => {
+  const directory = temporary()
+  const file = path.join(directory, 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ samples: 'kits', other: 'kits' }))
+  t.deepEqual(
+    loadSettings(
+      file,
+      { samples: 'string', other: 'string' },
+      { folders: ['samples'] }
+    ).values,
+    { samples: path.join(directory, 'kits'), other: 'kits' }
+  )
+})
+
+test('SHARED_SETTINGS stays as it was without exportFolder', (t) => {
+  t.false(Object.hasOwn(SHARED_SETTINGS, 'exportFolder'))
+  t.is(ALL_SHARED_SETTINGS.exportFolder, 'string')
+  t.is(
+    settingFolder('~/a', '/x/settings.json', { home: '/h' }),
+    path.join('/h', 'a')
+  )
 })

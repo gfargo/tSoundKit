@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
+import { fileStamp } from './midi.js'
 
 /**
 Save as you go: write a file a moment after the work changes, and once more
@@ -532,5 +533,274 @@ export class Autosaver {
     } catch {
       // Saving went fine or failed already; the listener's own trouble is its own.
     }
+  }
+}
+
+/**
+Copy a file aside before anything is saved over it, under a name that is
+never used twice: `bank.json` goes to `bank.broken-20261218-093005.json`
+(local time), then `bank.broken-20261218-093005-2.json` and so on, so a
+second broken file never replaces the copy of the first. Returns the
+copy's path. Throws when the copy can't be made, such as on a full disk or
+in a folder that can't be written.
+*/
+export const keepAside = (file: string, now: Date = new Date()): string => {
+  const extension = path.extname(file)
+  const stem = file.slice(0, file.length - extension.length)
+  const stamp = fileStamp(now)
+  for (let count = 1; ; count++) {
+    const aside = `${stem}.broken-${stamp}${count === 1 ? '' : `-${count}`}${extension}`
+    try {
+      fs.copyFileSync(file, aside, fs.constants.COPYFILE_EXCL)
+      return aside
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+    }
+  }
+}
+
+export type LoadSavedFileOptions<T> = {
+  /**
+  Read the work from the file's text, which comes without a byte order
+  mark. Throws, with the reason as its message, when the text isn't work
+  this app can read.
+  */
+  parse: (text: string) => T
+  /**
+  The work to start with when there's no file, or one that can't be used.
+  */
+  fresh: () => T
+  /**
+  The work as the app saves it, so `saved` can be given to `Autosaver` and
+  opening a file and changing nothing doesn't write it again.
+  */
+  serialize?: (value: T) => string
+  /**
+  Whether the text was saved by a newer version of the app. Such a file is
+  left as it is and never saved over, since saving would lose what this
+  version doesn't know.
+  */
+  newer?: (text: string) => boolean
+  /**
+  What the file holds, for the problem's wording: `patterns` gives
+  "Couldn't read the patterns in bank.json".
+  */
+  what: string
+  /**
+  The app's name, such as `tBass`, for the problem's wording.
+  */
+  app: string
+  /**
+  The clock, for the name of the copy kept aside. `new Date()` by default.
+  */
+  now?: () => Date
+}
+
+export type LoadedFile<T> = {
+  /**
+  The work in the file, or `fresh()` when there was none that could be used.
+  */
+  value: T
+  /**
+  The work didn't come from the file: there was none, or it couldn't be used.
+  */
+  isNew: boolean
+  /**
+  What went wrong, as a line to show, when something did.
+  */
+  problem?: string
+  /**
+  Never write over the file: it is there but couldn't be read, couldn't be
+  copied aside, or is from a newer version. Have `Autosaver`'s `content`
+  return undefined while this is set.
+  */
+  keep: boolean
+  /**
+  The file was saved by a newer version of the app (see `newer`).
+  */
+  newer?: boolean
+  /**
+  Where the unreadable file was copied, when it was.
+  */
+  backup?: string
+  /**
+  The work as `serialize` writes it, for `Autosaver`'s `saved`, when it came
+  from the file and `serialize` was given.
+  */
+  saved?: string
+}
+
+/**
+Read the work an app saves as it goes, such as tBass's patterns or tSynth's
+patches, and never lose a file it can't use:
+
+- No file: fresh work, nothing to say.
+- A file that can't be read (no permission, a folder, a disk error): fresh
+  work, and `keep`, so it isn't saved over.
+- A file from a newer version (`newer`): fresh work, and `keep`.
+- A file `parse` turns down: it is copied aside with `keepAside` first, so
+  saving over it loses nothing. If the copy fails, `keep` is set instead.
+
+A byte order mark, as Notepad and PowerShell 5 write, is taken off first.
+
+```ts
+const loaded = loadSavedFile(bankFile, {
+  parse: parseBank,
+  fresh: createBank,
+  serialize: serializeBank,
+  what: 'patterns',
+  app: 'tBass',
+})
+const saver = new Autosaver({
+  file: bankFile,
+  content: () => (loaded.keep ? undefined : serializeBank(latest)),
+  saved: loaded.saved,
+})
+```
+*/
+export const loadSavedFile = <T>(
+  file: string,
+  {
+    parse,
+    fresh,
+    serialize,
+    newer,
+    what,
+    app,
+    now = () => new Date(),
+  }: LoadSavedFileOptions<T>
+): LoadedFile<T> => {
+  let text: string
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { value: fresh(), isNew: true, keep: false }
+    }
+
+    return {
+      value: fresh(),
+      isNew: true,
+      keep: true,
+      problem: `Couldn't read ${file} (${(error as Error).message}), so ${app} started fresh and won't save over it.`,
+    }
+  }
+
+  text = text.replace(/^\u{FEFF}/v, '')
+  if (newer?.(text)) {
+    return {
+      value: fresh(),
+      isNew: true,
+      keep: true,
+      newer: true,
+      problem: `${file} was saved by a newer ${app}, so ${app} started fresh and won't save over it. Update ${app} to open it.`,
+    }
+  }
+
+  let reason: string
+  try {
+    const value = parse(text)
+    return {
+      value,
+      isNew: false,
+      keep: false,
+      ...(serialize !== undefined && { saved: serialize(value) }),
+    }
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error)
+  }
+
+  let backup: string
+  try {
+    backup = keepAside(file, now())
+  } catch (error) {
+    return {
+      value: fresh(),
+      isNew: true,
+      keep: true,
+      problem: `Couldn't read the ${what} in ${file} (${reason}) or copy it aside (${(error as Error).message}), so ${app} started fresh and won't save over it.`,
+    }
+  }
+
+  return {
+    value: fresh(),
+    isNew: true,
+    keep: false,
+    backup,
+    problem: `Couldn't read the ${what} in ${file} (${reason}), so ${app} started fresh. The old file is kept as ${path.basename(backup)}.`,
+  }
+}
+
+/**
+Where a save problem is shown: a `MessageBoard`, or anything with its
+`problem` and `resolve`.
+*/
+export type SaveProblemBoard = {
+  problem: (text: string, options?: { id?: string; short?: string }) => void
+  resolve: (id: string) => void
+}
+
+export type SaveProblemsOptions = {
+  /**
+  The problem's id on the board. `save` by default.
+  */
+  id?: string
+  /**
+  The problem's line, such as `Couldn't save patterns to bank.json: …`.
+  */
+  text: (error: Error, file: string | undefined) => string
+  /**
+  A shorter line for a narrow window.
+  */
+  short?: string | ((error: Error) => string)
+  /**
+  Told of each save as well, such as to take "not saved" off a header.
+  */
+  onSave?: (file: string, saves: number) => void
+  /**
+  Told of each failure as well.
+  */
+  onError?: (error: Error, file: string | undefined) => void
+}
+
+/**
+The `onError` and `onSave` for an `Autosaver` that shows a failed save as a
+problem until a save works, then resolves it. The saver keeps trying on
+each change, so a disk that comes back is saved to again. `board` can be a
+function, for a board made after the saver, such as one inside the app's
+machine; a failure before it exists isn't shown.
+
+```ts
+const saver = new Autosaver({
+  file: bankFile,
+  content: () => serializeBank(latest),
+  ...saveProblems(() => machine.messages, {
+    text: (error) => `Couldn't save patterns to ${bankFile}: ${error.message}`,
+    short: "Couldn't save the patterns",
+  }),
+})
+```
+*/
+export const saveProblems = (
+  board: SaveProblemBoard | (() => SaveProblemBoard | undefined),
+  { id = 'save', text, short, onSave, onError }: SaveProblemsOptions
+): Required<Pick<AutosaveOptions, 'onError' | 'onSave'>> => {
+  const target = (): SaveProblemBoard | undefined =>
+    typeof board === 'function' ? board() : board
+  return {
+    onError(error, file) {
+      const shortText = typeof short === 'function' ? short(error) : short
+      target()?.problem(text(error, file), {
+        id,
+        ...(shortText !== undefined && { short: shortText }),
+      })
+      onError?.(error, file)
+    },
+    onSave(file, saves) {
+      target()?.resolve(id)
+      onSave?.(file, saves)
+    },
   }
 }

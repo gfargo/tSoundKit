@@ -53,6 +53,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
 | `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                         |
+| `@gfargo/tsoundkit/export-file` | Where an export goes and what it is called: the export folder, a free stamped name for the WAV and MIDI, and the line that says it was saved                    |
 | `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                      |
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
@@ -656,7 +657,7 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, and `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)), and `exportFolder` (where exports go, see [Saved files and exports](#saved-files-and-exports)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
 
 `playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
 
@@ -693,6 +694,8 @@ const { values, problems } = loadSettings(
 `sharedSettings` picks from `ALL_SHARED_SETTINGS`, the newer ones included, and `app` checks the file for all of them. Without `app`, `loadSettings` says nothing about settings the schema doesn't read, as before.
 
 `checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own), and `keys` must give each action a key or a list of keys (`keysSettingReason`; which keys an app can use is `resolveKeyMap`'s to say, one action at a time). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
+
+`exportFolder` is a folder setting: `loadSettings` makes it a full path before its check sees it, with `~` for the home folder and a relative path starting from the settings file's own folder, so `"exportFolder": "~/Music/exports"` means the same in every app and wherever it is started. Its shared check turns down a blank one. `folders: ['samples']` reads more of an app's own settings that way, and `settingFolder(value, file)` is the rule on its own.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 
@@ -953,6 +956,81 @@ saver.markSaved(serializeSong(song))
 Saves from the timer are written in the background: everything but the final rename, a quick change to the folder kept on the main thread so a save from `flush()` or `close()` can't be overwritten by an older one. `await saver.save()` saves at once the same way, for a save key that shouldn't hold up the sound, and resolves with the file written. `flush()` and `close()` finish before they return, for quitting.
 
 `writeFileAtomic(file, data)` is the one-step write on its own, and `await writeFileAtomicAsync(file, data)` the same in the background, rename and all, keeping links and the file's permissions as it does. Let one finish before starting another to the same file.
+
+## Saved files and exports
+
+### Opening the file an app saves as it goes
+
+`loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
+
+```ts
+import {
+  Autosaver,
+  loadSavedFile,
+  saveProblems,
+} from '@gfargo/tsoundkit/autosave'
+
+const loaded = loadSavedFile(bankFile, {
+  parse: parseBank, // throws with the reason
+  fresh: createBank,
+  serialize: serializeBank,
+  what: 'patterns',
+  app: 'tBass',
+})
+// loaded.problem: "Couldn't read the patterns in bank.json (…), so tBass
+// started fresh. The old file is kept as bank.broken-20261218-093005.json."
+const saver = new Autosaver({
+  file: bankFile,
+  content: () => (loaded.keep ? undefined : serializeBank(latest)),
+  saved: loaded.saved,
+  ...saveProblems(() => machine.messages, {
+    text: (error) => `Couldn't save patterns to ${bankFile}: ${error.message}`,
+  }),
+})
+```
+
+`keepAside(file)` is the copy on its own, for a file the app reads some other way.
+
+### When a save fails
+
+`saveProblems(board, {text, short, id})` gives an `Autosaver` its `onError` and `onSave`: a failed save shows as a problem with the id `save` until a save works, then it is resolved. The saver keeps trying on each change, so a disk that comes back is saved to again. The board can be a function, for one made after the saver; `onSave` and `onError` passed to it are told as well, such as to take "not saved" off a header.
+
+### Exports
+
+`@gfargo/tsoundkit/export-file` names and places the WAV and MIDI files an export writes; each app keeps its own names and makes its own bytes. The export key:
+
+```ts
+import fs from 'node:fs'
+import { newExport, savedText } from '@gfargo/tsoundkit/export-file'
+
+const target = await newExport({
+  folder: settings.exportFolder, // else the folder the app started in
+  name: `tbass-pattern-${bank.current + 1}`,
+})
+await fs.promises.writeFile(target.file('.wav'), wav, { flag: 'wx' })
+await fs.promises.writeFile(target.file('.mid'), mid, { flag: 'wx' })
+say(savedText(target)) // Saved tbass-pattern-1-20261218-093005.wav and .mid in ~/Music/exports
+```
+
+`newExport` makes the folder and picks a name no file has for any of the extensions (`.wav` and `.mid` by default): the name, `fileStamp()` in local time (`stamp: false` for none), and `-2` and so on for a second export in the same second. `savedText` names the folder rather than the whole path, shortened in the middle to fit the window. `freeBase(folder, base, extensions)` is the name rule on its own, and `newExportSync` the same on the main thread.
+
+An `export` command works the same in every app with `exportTarget`. A file named on the command line starts from the folder it was run in, and one that's there already is refused without `--force`. With no file named, the export goes in the export folder, made if it's missing, under a stamped name that is never refused, since it wasn't the user's:
+
+```ts
+import { exportTarget, writeExportFile } from '@gfargo/tsoundkit/export-file'
+
+const target = exportTarget({
+  named: cli.input[1],
+  force: cli.flags.force,
+  folder: settings.exportFolder,
+  name: 'tsynth-loop',
+})
+if ('problem' in target) {
+  fail(target.problem) // "/work/take.wav already exists. Add --force to replace it."
+}
+
+writeExportFile(target, bytes)
+```
 
 ## Snapping to the grid
 
