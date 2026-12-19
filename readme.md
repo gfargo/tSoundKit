@@ -872,7 +872,23 @@ const bpm = taps.tap(output.now()) // undefined after the first tap, then the te
 
 `Looper` from `@gfargo/tsoundkit/looper` is the loop recorder tPiano plays with, for any app that plays notes from a keyboard. Enter arms it and a click counts in, the first note starts the loop, Enter again closes it on a whole number of bars, and every pass after that can add a layer on top. Backspace-style undo takes back the newest note or the newest layer, and `bringBack` brings back what was taken back.
 
-It needs a `LoopEngine` from the app's sound output: the next frame to render, a hook called before each block, and a way to play a note or a click at an exact frame:
+It needs a `LoopEngine` from the app's sound output: the next frame to render, a hook called before each block, and a way to play a note or a click at an exact frame. Write `scheduleNote` in the object form, `scheduleNote({ midi, on, off, velocity, sound })` (a `ScheduledNote`). The positional form, `scheduleNote(midi, on, off, velocity, sound)`, still works for engines written before it: the looper gives the object to a `scheduleNote` that declares exactly one parameter, and the five values to any other. `scheduleLoopNote(engine, note)` does the same for code outside the looper.
+
+```ts
+const engine: LoopEngine<PianoSound> = {
+  sampleRate: 48_000,
+  get frame() {
+    return renderer.frame
+  },
+  onBlock: undefined,
+  scheduleNote({ midi, on, off, velocity, sound }) {
+    renderer.noteAt(midi, on, off, velocity, sound)
+  },
+  scheduleClick: (frame, accent) => renderer.clickAt(frame, accent),
+  silenceLoop: () => renderer.fadeLoop(),
+  silenceLoopNote: (midi, sound) => renderer.fadeLoopNote(midi, sound),
+}
+```
 
 ```ts
 import { Looper } from '@gfargo/tsoundkit/looper'
@@ -903,7 +919,7 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 Three things an app can turn on, each off by default, so an app that doesn't ask for them works as before:
 
 - **Time signatures.** `beatsPerBar` in the settings gives a new loop that many beats to a bar (`MIN_BEATS_PER_BAR` 2 to `MAX_BEATS_PER_BAR` 7; 6/8 is 6 beats at twice the tempo): the click's accent, the bars the first take closes on, `bars`, `beatAt` and `barTicks` all follow it. A kept loop opens with its own, and `clear` goes back to the start's.
-- **A sound on each note.** `Looper<Sound>` keeps whatever the app calls a sound on each note: `noteStart(midi, velocity, heard, sound)` records it, and the engine gets it back as the fifth argument of `scheduleNote` and the second of `silenceLoopNote`. A note without one plays on whatever the keys play. tPiano keeps its sounds and sample sets this way, so changing the sound never changes the notes already in the loop.
+- **A sound on each note.** `Looper<Sound>` keeps whatever the app calls a sound on each note: `noteStart(midi, velocity, heard, sound)` records it, and the engine gets it back as `sound` in `scheduleNote` and the second argument of `silenceLoopNote`. A note without one plays on whatever the keys play. tPiano keeps its sounds and sample sets this way, so changing the sound never changes the notes already in the loop.
 - **Ringing notes.** `letRing(held)` says a recorded note's key is up but it still rings, as an estimated release does for a piano note: closing the loop or ending an overdub leaves it recording until `noteEnd`, when it has died away, so the loop plays it as long as it was heard. Stopping ends it.
 
 `barWait()` says, in time with other apps, how long until the loop starts on the grid's next bar (`{ startsAt, now, tempo }`), for `barWait` and `BarWaitText` from `@gfargo/tsoundkit/sync` to count down. It is undefined once the loop has started, without a grid, and while counting in.
@@ -1031,7 +1047,7 @@ const { follower } = await followSync({ ...sync, messages }) // no say, news, pr
 
 `SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
 
-`appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself.
+`appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself. `syncMessages.unreachable` takes the app's name, or `{ subject, plural }` for something that isn't an app: `{ subject: 'the demo band' }` gives "…so the demo band plays on its own".
 
 ### Waiting for the bar
 
@@ -1659,7 +1675,7 @@ ${keysHelpText(helpSections())}
 ```
 
 - `soundHelpText(app, { verb, more, files, install })`: how the app streams its sound, naming the players from `streamPlayers` ("pacat or aplay on Linux, SoX (play) or ffplay anywhere"), and how to install SoX. `files: { each: 'hit', after: ', with looser timing' }` adds the file players from `filePlayers`, for an app that falls back to them.
-- `settingsHelpText({ file, flags, example, more, theme, playerBuffer, keys })`: which flags the settings file gives defaults for, the app's own settings, the shared `theme`, `playerBuffer` and `keys` settings (each can be left out), and that flags typed on the command line win.
+- `settingsHelpText({ file, flags, example, more, theme, playerBuffer, keys, keysExample })`: which flags the settings file gives defaults for, the app's own settings, the shared `theme`, `playerBuffer` and `keys` settings (each can be left out), and that flags typed on the command line win. The `keys` sentence reads `"keys" changes which key does a shared action, e.g. {"keys": {"record": "Ctrl+R"}}. This help lists the default keys.` Give `keysExample: { action: 'loop', key: 'Ctrl+L' }` for an example that suits the app, when it doesn't record.
 - `syncHelpText(app, { starts, more })`: start the apps with `--sync`, naming the app first and then every other app that syncs (`SYNC_APPS`).
 - `keyReleaseHelpText(title, lead, more)`: `lead`, then the terminals that report key releases (`KEY_RELEASE_TERMINALS`), then that they are estimated elsewhere.
 - `keysHelpText(sections, { keyWidth })`: a "Keys: play" paragraph for each group of the help screen's sections, after a blank line each. Keys as wide as the column (17 by default) go on a line of their own.
