@@ -36,6 +36,7 @@
     "./midi": "./dist/midi.js",
     "./output": "./dist/output.js",
     "./patches": "./dist/patches.js",
+    "./piano-roll": "./dist/piano-roll.js",
     "./players": "./dist/players.js",
     "./quantize": "./dist/quantize.js",
     "./record": "./dist/record.js",

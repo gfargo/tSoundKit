@@ -73,6 +73,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/fx-protocol` | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`      | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`    | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
+| `@gfargo/tsoundkit/piano-roll`  | The loop on a piano roll, as tPiano and tBand draw it: a row a note or pad, the bars and beats, the playhead, and marks for each layer and accents              |
 | `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
 | `@gfargo/tsoundkit/theme`       | One dark and one light palette of colours by meaning, and the terminal's background read at start-up (OSC 11, then `COLORFGBG`)                                 |
 | Import                          | What it does                                                                                                                                                    |
@@ -1255,6 +1256,52 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 ```
 
 `snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `placeInLoop` is the pass of the loop a tick falls in and where in that pass, as the loopers in tPiano and tBand work it out for each note. No app uses `snapNote` or `snapTime` (the apps snap ticks with `snapTick`), so those two are marked deprecated and may go in a later release. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
+
+## The piano roll
+
+`@gfargo/tsoundkit/piano-roll` draws a recorded loop on a time grid, as tPiano and tBand show it: a row per note (or drum pad), the bar numbers along the top, `│` at each bar, `┊` at each beat and `·` on the snap grid. A note of the newest layer starts with ● and holds with ━, an older one with • and ─, and a louder note starts with ◆ (♦ in an older layer). The notes the loop is playing show in inverse video, the names of held notes light up, and the playhead is ▼ over the bar numbers, red while recording.
+
+The roll fits itself to the room it's given. It spreads whole bars over the width as finely as they go, lined up with the snap grid, and never draws past the width. In the height it gives every note from a semitone below the lowest to one above the highest when they fit, then only the notes the loop uses, then lets neighbouring notes share a row (`C4+`). `rollHeight` says how many rows that is, so the app can give it no more than it needs.
+
+```tsx
+import {
+  PianoRoll,
+  rollHeight,
+  ROLL_LEGEND,
+  type RollLook,
+} from '@gfargo/tsoundkit/piano-roll'
+
+// How this app's roll looks, set once.
+const LOOK: RollLook = {
+  labelWidth: 5, // "C#4+ "
+  gridColor: 'gray',
+  playheadLine: true, // ┃ down the rows as well
+  noteColor: { newest: 'yellow', older: 'cyan' },
+}
+
+const PIANO = { lowest: 21, highest: 108 }
+
+;<PianoRoll
+  {...LOOK}
+  notes={notes} // [{ row: 60, tick: 0, length: 96, accent: false, newest: true }]
+  label={(row) => `${noteLabel(row.low)}${row.high > row.low ? '+' : ''}`}
+  labelDim={(row) => row.low === row.high && isBlackKey(row.low)}
+  span={PIANO} // leave it out for drum pads: a row each for the pads used
+  loopTicks={loopTicks}
+  position={running ? position : undefined}
+  recording={recording}
+  quantize={quantize}
+  held={heldNotes}
+  width={width}
+  height={rollHeight(notes, height, 4, PIANO)}
+  beatsPerBar={3}
+  hint={['Press Enter to record a loop', 'Enter records']}
+/>
+```
+
+A row stands for whatever number the app puts in `row`: a MIDI note, or a pad's place in the kit, and `label` names it. The look holds what differs between the apps. tPiano draws its grid gray, the playhead down the rows, and its layers yellow and cyan. tBand draws in the track's colour with older layers dimmed (`dimOlder`), keeps the playhead on the bar numbers so the rows redraw only as notes start and stop, lights a drum hit for a whole cell as the playhead passes (`lightShortNotes`), and cuts a hint that doesn't fit (`cutHint`) where tPiano leaves it out. Colours go through the theme and drop out under `NO_COLOR`. The marks, bold and inverse stay, so the roll reads the same without colour. A wide character in a name or a hint takes two columns and leaves the grid lined up.
+
+`layoutRoll` gives the same roll as rows of cells (`{ char, color, bold, dim, inverse }`) for tests, `rowRuns` joins a row into runs of one style, `ROLL_GLYPHS` holds the marks, and `ROLL_LEGEND` is the line a help screen shows for them.
 
 ## Loading samples
 
