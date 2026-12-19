@@ -31,6 +31,7 @@
     "./looper": "./dist/looper.js",
     "./messages": "./dist/messages.js",
     "./midi": "./dist/midi.js",
+    "./output": "./dist/output.js",
     "./patches": "./dist/patches.js",
     "./players": "./dist/players.js",
     "./quantize": "./dist/quantize.js",
