@@ -52,6 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
 | `@gfargo/tsoundkit/autosave`    | Save as you go: a moment after each change and on quit, in one step so a crash never leaves half a file                                                         |
+| `@gfargo/tsoundkit/export-file` | Where an export goes and what it is called: the export folder, a free stamped name for the WAV and MIDI, and the line that says it was saved                    |
 | `@gfargo/tsoundkit/quantize`    | Snap notes to a grid of quarter, eighth, sixteenth or thirty-second notes, all the way or part of the way, and the `--quantize` flag check                      |
 | `@gfargo/tsoundkit/record`      | Record from the microphone with parecord, arecord, SoX or FFmpeg, tried in order or picked by name, with a level for a meter                                    |
 | `@gfargo/tsoundkit/slices`      | Trim a take, find where each hit starts, cut it into slices, and save and load slice sets in a folder every app shares                                          |
@@ -904,6 +905,43 @@ const saver = new Autosaver({
 ### When a save fails
 
 `saveProblems(board, {text, short, id})` gives an `Autosaver` its `onError` and `onSave`: a failed save shows as a problem with the id `save` until a save works, then it is resolved. The saver keeps trying on each change, so a disk that comes back is saved to again. The board can be a function, for one made after the saver; `onSave` and `onError` passed to it are told as well, such as to take "not saved" off a header.
+
+### Exports
+
+`@gfargo/tsoundkit/export-file` names and places the WAV and MIDI files an export writes; each app keeps its own names and makes its own bytes. The export key:
+
+```ts
+import fs from 'node:fs'
+import { newExport, savedText } from '@gfargo/tsoundkit/export-file'
+
+const target = await newExport({
+  folder: settings.exportFolder, // else the folder the app started in
+  name: `tbass-pattern-${bank.current + 1}`,
+})
+await fs.promises.writeFile(target.file('.wav'), wav, { flag: 'wx' })
+await fs.promises.writeFile(target.file('.mid'), mid, { flag: 'wx' })
+say(savedText(target)) // Saved tbass-pattern-1-20261218-093005.wav and .mid in ~/Music/exports
+```
+
+`newExport` makes the folder and picks a name no file has for any of the extensions (`.wav` and `.mid` by default): the name, `fileStamp()` in local time (`stamp: false` for none), and `-2` and so on for a second export in the same second. `savedText` names the folder rather than the whole path, shortened in the middle to fit the window. `freeBase(folder, base, extensions)` is the name rule on its own, and `newExportSync` the same on the main thread.
+
+An `export` command works the same in every app with `exportTarget`. A file named on the command line starts from the folder it was run in, and one that's there already is refused without `--force`. With no file named, the export goes in the export folder, made if it's missing, under a stamped name that is never refused, since it wasn't the user's:
+
+```ts
+import { exportTarget, writeExportFile } from '@gfargo/tsoundkit/export-file'
+
+const target = exportTarget({
+  named: cli.input[1],
+  force: cli.flags.force,
+  folder: settings.exportFolder,
+  name: 'tsynth-loop',
+})
+if ('problem' in target) {
+  fail(target.problem) // "/work/take.wav already exists. Add --force to replace it."
+}
+
+writeExportFile(target, bytes)
+```
 
 ## Snapping to the grid
 
