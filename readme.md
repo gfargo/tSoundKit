@@ -43,6 +43,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, a help screen that fits any window in columns and pages, and the header and message lines         |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/cli`         | Read the flags with meow: a flag typed twice or unknown is one line and exit code 2, then the terminal check, and the shared bin.ts                             |
+| `@gfargo/tsoundkit/testing`     | For the apps' tests: run the built bin with its own home and config folders and get the exit code, stdout and stderr                                            |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
@@ -313,6 +314,8 @@ helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the 
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
 
+Alt+key does what the key does without Alt in every app, unless the map has that Alt+key itself (`Alt+Backspace` takes back a layer). Some Mac terminals send Alt with each key while Option is set to act as Meta, and the shared keys should still work there. `actionFor` does this; `matchesBinding` matches one binding exactly, so an app that loops over its map with it should call `actionFor` instead. An app with Alt+key bindings of its own checks them before `actionFor`.
+
 ### Letting users move the shared keys
 
 The shared `keys` setting moves shared actions to other keys, in each app's `settings.json`. It maps action names, as `SHARED_KEYS` has them, to a key or a list of keys, written the way help screens write them:
@@ -321,9 +324,9 @@ The shared `keys` setting moves shared actions to other keys, in each app's `set
 { "keys": { "record": "Ctrl+R", "playStop": ["Space", "p"], "help": "h" } }
 ```
 
-A key is `Enter`, `Space`, `Esc`, `Tab`, `Backspace`, `Delete`, an arrow (`Up` or `↑`), or a letter, digit or symbol, with `Ctrl+`, `Alt+` or `Shift+` in front. Names and letters are read in any case, so `R` and `r` are both the R key and `Shift+R` needs Shift. A symbol typed with Shift on a US keyboard, such as `?` or `*`, is its key with Shift. A key without `Shift+` matches only without Shift, except on `tempoDown` and `tempoUp`, which keep stepping by 5 with Shift on any key. Function keys, Home, End and Insert can't be used, as the terminal library the apps read keys through doesn't tell them apart, and PgUp and PgDn turn the help pages. `quit` and `suspend` always stay on Ctrl+C and Ctrl+Z, and no other action can have those.
+A key is `Enter`, `Space`, `Esc`, `Tab`, `Backspace`, `Delete`, an arrow (`Up` or `↑`), or a letter, digit or symbol, with `Ctrl+`, `Alt+` or `Shift+` in front. Names and letters are read in any case, so `R` and `r` are both the R key and `Shift+R` needs Shift. A symbol typed with Shift on a US keyboard, such as `?` or `*`, is its key with Shift. A key without `Shift+` matches only without Shift, except on `tempoDown` and `tempoUp`, which keep stepping by 5 with Shift on any key. So a tempo key can't need Shift: `"tempoUp": "]"` steps by 1 on `]` and by 5 on `Shift`+`]`, and `"Shift+]"` or `"+"` is turned down, as it would only ever step by 5. Function keys, Home, End and Insert can't be used, as the terminal library the apps read keys through doesn't tell them apart, and PgUp and PgDn turn the help pages. `quit` and `suspend` always stay on Ctrl+C and Ctrl+Z, and no other action can have those.
 
-`resolveKeyMap(map, keys, { own, app, source })` gives the effective map: the app's shared map (its `keyMap` with its own changes) with the user's keys on top. `own` is the app's own keys, its note or play keys among them, as for `keyClashes`. A binding is turned down, and the action keeps its keys, when the name isn't an action (with a guess, `"play-stop" (did you mean "playStop"?)`), the app doesn't have the action, a key can't be read, or a key is already another action's, shared or the app's own. Each one is a line in `problems`, naming both actions: `"keys" in settings.json: playStop can't be on P, which is already tDrums's pasteRow (paste the row), so playStop stays on Space`. Two actions can swap keys. Where two moved actions want the same key, the later one in the map gets it.
+`resolveKeyMap(map, keys, { own, app, source })` gives the effective map: the app's shared map (its `keyMap` with its own changes) with the user's keys on top. `own` is the app's own keys, its note or play keys among them, as for `keyClashes`. A binding is turned down, and the action keeps its keys, when the name isn't an action (with a guess, `"play-stop" (did you mean "playStop"?)`), the app doesn't have the action, a key can't be read, or a key is already another action's, shared or the app's own. Each one is a line in `problems`: the action by its name in the setting, and what the key already does by its help label, as people see it on the help screen, with the app's name for one of its own keys: `"keys" in settings.json: playStop can't be on P: P already does "paste the row" in tDrums, so playStop stays on Space`, or `record can't be on Space: Space already does "Play / stop", so record stays on Enter`. Two actions can swap keys. Where two moved actions want the same key, the later one in the map gets it.
 
 With a keyboard layout, set the layout first and pass `own` as the app's keys in that layout (such as tBand's `appKeysFor(layout)` or tPiano's `appKeys(layout)`), so a key the layout moved is checked where it is now.
 
@@ -1272,11 +1275,29 @@ checkTerminal(LAUNCH)
 // ...then open the sound, ask for the theme and render.
 ```
 
-`readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line, where meow alone reads it only when it's the only word.
+`readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line before `--`, where meow alone reads it only when it's the only word, and the help wins over every mistake on the line: `tbass --tmepo 1 --help` and `tbass -t 1 -t 2 --help` print the help. Where meow throws, `readFlags` calls `parse` again for `--help` alone, passing it `['--help']` and holding those words in `process.argv` for the call, so a `parse` that leaves `argv` to meow works as it is. `--version` works the same way.
 
 `checkTerminal(LAUNCH)` prints `tbass needs an interactive terminal` and exits with 1 when the words open the full-screen app without a terminal on stdin and stdout. Call it after the app's own flag checks and before anything that draws, plays or asks the terminal a question. `runBin` sets `NODE_ENV` to `production` before the app loads React. Given `LAUNCH` as a second argument, it checks the terminal before loading, the old order.
 
 The value checks word their problems the way the settings file does: `flagProblem('countIn', value, reason)` gives `--count-in` and the reason, `wholeNumberProblem('pattern', value, 1, 8)` gives `--pattern must be a whole number from 1 to 8`, and `wholeNumberReason(value, 0, 2, 'bars')` gives `must be a whole number of bars from 0 to 2`. `flagName('sliceMode')` is `--slice-mode`. `repeatedFlagProblem`, `parseProblem`, `unknownFlagsOf` and `unknownFlagProblem` are the pieces `readFlags` is made of.
+
+### Testing the command line
+
+`runCli(binPath, words, options)` from `@gfargo/tsoundkit/testing` runs an app's built `bin.js` with Node, as a script would, and gives back `{ code, stdout, stderr }`. Each run gets a home folder of its own in the temp folder: `HOME`, the XDG folders (`XDG_RUNTIME_DIR` among them, so it never links to a running app) and `TSOUNDKIT_CONFIG_DIR` point inside it, so the run never reads the user's settings, and the folder is removed afterwards. stdin and stdout aren't a terminal. `env` adds variables (`undefined` removes one), `home` gives a folder of your own that stays, `cwd` starts somewhere else (default the home folder), `input` goes to stdin and `timeout` stops a run that hangs (default 30 s; `code` is then undefined). It is for an app's tests, as a dev dependency: it imports no test runner and runs nothing on import.
+
+```ts
+import { fileURLToPath } from 'node:url'
+import test from 'ava'
+import { runCli } from '@gfargo/tsoundkit/testing'
+
+const bin = fileURLToPath(new URL('../bin.js', import.meta.url))
+
+test('a flag typed twice exits 2 with one line', (t) => {
+  const { code, stderr } = runCli(bin, ['-t', '1', '-t', '2'])
+  t.is(code, 2)
+  t.is(stderr.trim(), '--tempo can be given only once')
+})
+```
 
 ## Starting without a terminal
 
@@ -1304,7 +1325,7 @@ if (problem !== undefined) {
 
 ## A window too small
 
-When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
+When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends. Give both the app's shared key map, after the `keys` setting, and the silence key is the one the user bound, wherever it is: the screen names it and `tooSmallAllows` lets it through (`tooSmallKeys(map)` is the line on its own). Without a map, Esc silences, as before:
 
 ```tsx
 import {
@@ -1318,7 +1339,7 @@ const tooSmall = isTooSmall({ columns, rows }, MINIMUM)
 
 useInput((input, key) => {
   for (const [each, eachKey] of splitKeys(input, key)) {
-    if (!tooSmall || tooSmallAllows(each, eachKey)) {
+    if (!tooSmall || tooSmallAllows(each, eachKey, KEYS)) {
       handle(normalizeKey(each, eachKey))
     }
   }
@@ -1332,6 +1353,7 @@ if (tooSmall) {
       rows={rows}
       minimum={MINIMUM}
       keepsGoing={playing ? 'The beat keeps playing.' : undefined}
+      keys={KEYS}
     />
   )
 }

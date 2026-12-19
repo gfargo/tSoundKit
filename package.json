@@ -43,6 +43,7 @@
     "./synth": "./dist/synth.js",
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
+    "./testing": "./dist/testing.js",
     "./text": "./dist/text.js",
     "./theme": "./dist/theme.js",
     "./too-small": "./dist/too-small.js",
