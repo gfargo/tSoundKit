@@ -4,6 +4,7 @@ import {
   filePlayersText,
   HELP_TEXT_WIDTH,
   helpParagraph,
+  keepWhole,
   keyHelpLine,
   keyReleaseHelpText,
   keysHelpText,
@@ -12,6 +13,7 @@ import {
   soundHelpText,
   streamPlayersText,
   SYNC_APPS,
+  syncPartnersText,
   syncHelpText,
   wrapWords,
 } from '../help-text.js'
@@ -167,4 +169,22 @@ test('the keys, as the apps wrote them, and long keys on their own line', (t) =>
     '    Shift+1 to Shift+4\n                     keep the patch'
   )
   t.is(keyHelpLine('S', 'save', 20), `    S${' '.repeat(19)}save`)
+})
+
+test('a path with spaces stays on one line', (t) => {
+  const file = '~/Library/Application Support/tbass/settings.json'
+  const text = settingsHelpText({
+    file,
+    flags: ['output', 'stream', 'latency', 'undo', 'count-in', 'tempo'],
+  })
+  t.true(text.split('\n').some((line) => line.includes(file)))
+  t.false(text.includes('\u{A0}'))
+  t.is(
+    helpParagraph('P', `aaa ${keepWhole('b c d')}`, 10),
+    '  P\n    aaa\n    b c d'
+  )
+})
+
+test('the other apps that sync, for the --sync flag', (t) => {
+  t.is(syncPartnersText('tBass'), 'tPiano, tDrums, tBand or tSynth')
 })

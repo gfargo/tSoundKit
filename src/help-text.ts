@@ -41,7 +41,9 @@ than that on a line of its own.
 export const wrapWords = (text: string, width: number): string[] => {
   const lines: string[] = []
   let line = ''
-  for (const word of text.split(/\s+/v)) {
+  // Only plain spaces and line breaks break: text kept whole with
+  // `keepWhole` has no-break spaces.
+  for (const word of text.split(/[\t\n ]+/v)) {
     if (word === '') {
       continue
     }
@@ -63,8 +65,19 @@ export const wrapWords = (text: string, width: number): string[] => {
   return lines
 }
 
+const NO_BREAK = '\u{A0}'
+
 /**
-A `--help` paragraph: its title, then its text wrapped under it.
+Text a paragraph never breaks, such as a path with spaces in it ("~/Library/
+Application Support/tbass/settings.json"): its spaces become no-break
+spaces, which `helpParagraph` writes as plain spaces again.
+*/
+export const keepWhole = (text: string): string =>
+  text.replaceAll(' ', () => NO_BREAK)
+
+/**
+A `--help` paragraph: its title, then its text wrapped under it. Text passed
+through `keepWhole` stays on one line.
 
 ```ts
 helpParagraph('Recording', 'tSampler records through a program on your PATH.')
@@ -79,7 +92,7 @@ export const helpParagraph = (
   [
     `${TITLE_INDENT}${title}`,
     ...wrapWords(text, width - TEXT_INDENT.length).map(
-      (line) => `${TEXT_INDENT}${line}`
+      (line) => `${TEXT_INDENT}${line.replaceAll(NO_BREAK, ' ')}`
     ),
   ].join('\n')
 
@@ -216,6 +229,13 @@ export const SYNC_APPS: readonly string[] = [
   'tSynth',
 ]
 
+/**
+The other apps that sync, for an app's `--sync` flag: "tPiano, tDrums,
+tBand or tSynth" for tBass.
+*/
+export const syncPartnersText = (app: string): string =>
+  orList(SYNC_APPS.filter((each) => each !== app))
+
 export type SyncHelpOptions = {
   /**
   What happens on the leader's next bar. "play starts on the next bar" by
@@ -293,7 +313,7 @@ export const settingsHelpText = ({
   helpParagraph(
     'Settings',
     [
-      `Defaults for ${andList(flags.map((flag) => `--${flag}`))} can be kept in ${file} as JSON, e.g. ${example}.`,
+      `Defaults for ${andList(flags.map((flag) => `--${flag}`))} can be kept in ${keepWhole(file)} as JSON, e.g. ${example}.`,
       more,
       theme &&
         '"theme" is auto (read the terminal\'s background), dark or light.',

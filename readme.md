@@ -1663,7 +1663,8 @@ ${keysHelpText(helpSections())}
 - `syncHelpText(app, { starts, more })`: start the apps with `--sync`, naming the app first and then every other app that syncs (`SYNC_APPS`).
 - `keyReleaseHelpText(title, lead, more)`: `lead`, then the terminals that report key releases (`KEY_RELEASE_TERMINALS`), then that they are estimated elsewhere.
 - `keysHelpText(sections, { keyWidth })`: a "Keys: play" paragraph for each group of the help screen's sections, after a blank line each. Keys as wide as the column (17 by default) go on a line of their own.
-- `helpParagraph(title, text)` wraps any paragraph the same way, for the app's own.
+- `helpParagraph(title, text)` wraps any paragraph the same way, for the app's own. Wrap a path or anything else that mustn't break in `keepWhole`; `settingsHelpText` does that for its `file`, so "Application Support" stays on one line.
+- `syncPartnersText(app)` is the other apps that sync, for the app's `--sync` flag: "tPiano, tDrums, tBand or tSynth" for tBass.
 
 ### Testing the command line
 
@@ -1769,7 +1770,7 @@ await startApp(<App machine={machine} />, () => {
 })
 ```
 
-Any of Ink's render options go after `shutDown` and win over the shared ones: `{ maxFps: 20 }`, or `{ exitOnCtrlC: true }` for an app that leaves Ctrl+C to Ink. `renderApp(element, options)` does the first half and returns Ink's handle, for an app that needs it before it waits; `rawModeEarly()` is the raw-mode step alone, for a screen of its own before the app, such as a latency check.
+Any of Ink's render options go after `shutDown` and win over the shared ones: `{ maxFps: 20 }`, or `{ exitOnCtrlC: true }` for an app that leaves Ctrl+C to Ink. `renderApp(element, options)` does the first half and returns Ink's handle, for an app that needs it before it waits, or that sets up its `shutDown` after drawing: pass the handle to `runUntilExit` itself; `rawModeEarly()` is the raw-mode step alone, for a screen of its own before the app, such as a latency check.
 
 ## Quitting cleanly
 
