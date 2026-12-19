@@ -20,6 +20,7 @@
     "./export-file": "./dist/export-file.js",
     "./fx": "./dist/fx.js",
     "./fx-link": "./dist/fx-link.js",
+    "./fx-protocol": "./dist/fx-protocol.js",
     "./header": "./dist/header.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",

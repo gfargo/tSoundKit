@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import test from 'ava'
 import type { HubState as FromLink } from '../fx-link.js'
 import { fxPart, type HubState, type ThemeToken } from '../header.js'
@@ -81,4 +82,25 @@ test('a looper of an app’s own, not the Looper class, can be kept on the grid'
   t.is(looper.tempo, 120)
   sync.dispose()
   t.is(looper.grid, undefined)
+})
+
+test('every module the exported declarations name the protocol from is exported', (t) => {
+  const { exports } = JSON.parse(
+    fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  ) as { exports: Record<string, string> }
+  t.is(exports['./fx-protocol'], './dist/fx-protocol.js')
+  for (const entry of ['./header', './ink', './fx-link']) {
+    const declarations = fs.readFileSync(
+      new URL(
+        `../../${exports[entry]!.replace(/\.js$/v, '.d.ts')}`,
+        import.meta.url
+      ),
+      'utf8'
+    )
+    for (const { groups } of declarations.matchAll(
+      /from '\.\/(?<module>fx-protocol)\.js'/gv
+    )) {
+      t.truthy(exports[`./${groups!['module']!}`], `${entry} names it`)
+    }
+  }
 })

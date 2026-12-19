@@ -67,6 +67,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
 | `@gfargo/tsoundkit/fx`          | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | `@gfargo/tsoundkit/fx-link`     | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
+| `@gfargo/tsoundkit/fx-protocol` | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`      | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`    | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
 | `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
@@ -544,7 +545,7 @@ return <HeaderLine parts={parts} width={columns} />
 
 `soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") when no player started, "sound: sox failed" ("no sound") when the player that was playing gave up, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
 
-`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/header` or `/ink`.
+`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/fx-protocol`, `/header` or `/ink`.
 
 ### Messages
 
