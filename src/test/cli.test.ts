@@ -203,6 +203,90 @@ test('--help among other words prints the help', (t) => {
   t.deepEqual(codes, [0])
 })
 
+/**
+Read these words as an app does, with meow's own help and version stopped
+before they exit, and say what was shown.
+*/
+const shown = (words: readonly string[]) => {
+  const io = fakeIo(words)
+  const seen: string[] = []
+  const quiet = (argv: readonly string[] = words) => {
+    const cli = meow('Usage\n  $ tbass', {
+      importMeta: import.meta,
+      argv: [...argv],
+      flags: FLAGS,
+      autoHelp: false,
+      autoVersion: false,
+    })
+    return {
+      ...cli,
+      showHelp(code?: number) {
+        seen.push(`help ${code}`)
+      },
+      showVersion() {
+        seen.push('version')
+      },
+    }
+  }
+
+  try {
+    readFlags(quiet, LAUNCH, io)
+  } catch (error) {
+    if (!(error instanceof Exit)) {
+      throw error
+    }
+
+    seen.push(`exit ${error.code}`, ...io.errors)
+  }
+
+  return seen
+}
+
+test('--help anywhere wins over an unknown or repeated flag', (t) => {
+  t.deepEqual(shown(['--tmepo', '1', '--help']), ['help 0'])
+  t.deepEqual(shown(['--help', '--tmepo', '1']), ['help 0'])
+  t.deepEqual(shown(['-t', '1', '-t', '2', '--help']), ['help 0'])
+  t.deepEqual(shown(['--view', 'bogus', '--help']), ['help 0'])
+  t.deepEqual(shown(['-t', '1', '-t', '2', '--version']), ['version'])
+  t.deepEqual(shown(['--tmepo', '--version']), ['version'])
+  // After --, --help is a plain word.
+  t.deepEqual(shown(['-t', '1', '-t', '2', '--', '--help']), [
+    'exit 2',
+    '--tempo can be given only once',
+  ])
+  t.deepEqual(shown(['--tmepo', '--', '--help']), [
+    'exit 2',
+    'Unknown flag --tmepo. Run tbass --help',
+  ])
+})
+
+test.serial(
+  'a parse that leaves argv to meow gets --help in process.argv',
+  (t) => {
+    const before = process.argv
+    const seen: Array<readonly string[]> = []
+    readFlags(
+      () => {
+        seen.push(process.argv.slice(2))
+        if (seen.length === 1) {
+          throw new Error('The flag --tempo can only be set once.')
+        }
+
+        return {
+          flags: { help: true },
+          showHelp() {
+            seen.push(['shown'])
+          },
+        }
+      },
+      LAUNCH,
+      fakeIo(['-t', '1', '-t', '2', '--help'])
+    )
+    t.deepEqual(seen.slice(1), [['--help'], ['shown']])
+    t.is(process.argv, before)
+  }
+)
+
 test('checkTerminal stops the full-screen app in a pipe, with exit code 1', (t) => {
   const pipe = fakeIo(['-t', '90'], false)
   t.throws(() => {
