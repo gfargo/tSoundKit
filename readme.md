@@ -77,6 +77,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/piano-roll`  | The loop on a piano roll, as tPiano and tBand draw it: a row a note or pad, the bars and beats, the playhead, and marks for each layer and accents              |
 | `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
 | `@gfargo/tsoundkit/theme`       | One dark and one light palette of colours by meaning, and the terminal's background read at start-up (OSC 11, then `COLORFGBG`)                                 |
+| `@gfargo/tsoundkit/worker`      | Heavy audio work on worker threads: decode WAV files and sample sets, resample, find pitches and hits, with results moved back rather than copied               |
+| `@gfargo/tsoundkit/worker-pool` | The thread pool under `worker`, for an app's own jobs: cancelling, crashes and errors as values, and running in process where there are no threads              |
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------  |
 | `@gfargo/tsoundkit/stream`      | Stream a renderer to a player in time with it, through a limiter, and move to another player when one stops, without a gap in the music                         |
@@ -1379,6 +1381,67 @@ const { seconds } = readWavInfo(head, fileSize)
 ```
 
 `loadOneShot` reads the header first, so a long file, or one in an encoding it can't play (like ADPCM), is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
+
+## Heavy work off the main thread
+
+Decoding a long WAV file, loading a sample set or listening to a recording can hold the main thread for a tenth of a second or more. While it does, no audio block is mixed and no key is read, so the beat stutters. `@gfargo/tsoundkit/worker` runs that work on a `worker_threads` thread, and the main thread only awaits the result:
+
+```ts
+import { createAudioWorker } from '@gfargo/tsoundkit/worker'
+
+const worker = createAudioWorker()
+worker.warm() // start the thread now, not on the first key press
+
+// `,` and `.` step through the sets: each pick cancels the one still loading.
+const sets = worker.lane()
+const loaded = await sets.run('loadSliceSet', { folder, sampleRate: 48_000 })
+if (loaded.ok) {
+  play(loaded.value.slices)
+} else if (loaded.reason !== 'cancelled') {
+  say(`Couldn't load it: ${loaded.error}`)
+}
+```
+
+| Job               | Input                                  | Gives back                                           |
+| ----------------- | -------------------------------------- | ---------------------------------------------------- |
+| `decodeWav`       | `{ bytes }`                            | `decodeWav(bytes)`                                   |
+| `readWav`         | `{ file }`                             | the file decoded, mixed to mono at its own rate      |
+| `loadOneShot`     | `{ file, sampleRate, options? }`       | `loadOneShot(file, sampleRate, options)`             |
+| `loadDrumSample`  | `{ file }`                             | `loadSample(file)` from `drums`, ready for a pad     |
+| `loadDrumSamples` | `{ files }`                            | each file's `{ file, sound }` or `{ file, error }`   |
+| `loadTake`        | `{ file, options? }`                   | `loadTake(file, options)`                            |
+| `loadSliceSet`    | `{ folder, sampleRate, level? }`       | `loadSliceSet(folder, sampleRate)`, levelled, `gain` |
+| `resample`        | `{ data, from, to }`                   | `resample(data, from, to)`                           |
+| `detectPitch`     | `{ data, sampleRate, options? }`       | `detectPitch(data, sampleRate, options)`             |
+| `detectPitches`   | `{ data: [take], sampleRate, ranges }` | `detectPitch` for each range of the take             |
+| `detectOnsets`    | `{ data, options? }`                   | `detectOnsets(data, options)`                        |
+
+Each job gives the same result as the function of the same name. `loadSliceSet` with a `level` (`{ level, maxGain }`, as `setGain` takes) turns the slices up or down together, as tPiano levels a set, and fails with `it is silent` for a set with no sound.
+
+- **Results, not crashes.** `run` never rejects. It resolves `{ ok: true, value }` or `{ ok: false, reason, error }`, where `reason` is `failed` (the job threw), `cancelled`, `crashed` (the thread died, as out of memory; the next job gets a new thread) or `closed`.
+- **Cancelling.** Pass `{ signal }`, or run on a `lane()`, where each job cancels the one before it. A waiting job is dropped. A running job resolves as `cancelled` at once. Its thread is stopped after `cancelGraceMs` (50 ms) and replaced, unless the job sees its signal and stops first.
+- **No copies of the audio.** Audio comes back moved, not copied. Input is copied unless you pass `{ transfer: [data.buffer] }`, which leaves `data` empty here. Posting a `subarray` sends the whole buffer under it, so send a slice of a long take through `ownBuffer(slice)`, or send the take once with `detectPitches` and `ranges`.
+- **Quitting.** Idle threads don't keep the process alive. `runUntilExit` closes every pool after the app's `shutDown`, so Ctrl+C never waits on a job. `closeWorkerPools()` does the same by hand, and `worker.close()` closes one pool.
+- **No threads.** Where threads can't start, as in a browser, the jobs run in this thread, one per timer tick, with the same results. `worker.mode` is `'inline'` then, or you can ask for it with `{ inline: true }`. `worker-pool` imports nothing from Node, so a browser bundle can use it with its own jobs. `worker` reads files, so it is for Node only.
+
+An app's own heavy work, such as tBand's pitch tracking, goes in a job module of its own. The pool's threads import the module from the app's built `dist`, next to the code that uses it:
+
+```ts
+// src/convert/jobs.ts, built to dist/convert/jobs.js
+import { defineJobs, jobModule } from '@gfargo/tsoundkit/worker-pool'
+import { analyse } from './analyse.js'
+
+export const jobs = defineJobs({
+  analyse: ({ audio, rate, what }: AnalyseInput) => analyse(audio, rate, what),
+})
+export const convertJobs = jobModule(new URL('jobs.js', import.meta.url), jobs)
+
+// Anywhere: the shared jobs and the app's own, on one thread.
+const worker = createAudioWorker({ modules: [convertJobs] })
+const analysis = await worker.run('analyse', { audio, rate, what: 'notes' })
+```
+
+The module must export its table as `jobs`. The thread entry is `dist/worker-thread.js` in the installed package, found from `worker-pool`'s own URL, so it works from the published package and from an app's `node_modules`. `size` sets how many threads run at once (default 1). `startThread` lets a test stand in for the thread.
 
 ## Drum kits
 
