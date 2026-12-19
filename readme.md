@@ -149,6 +149,63 @@ The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from 
 
 On Windows, SoX's installer ships `sox.exe` without `play.exe`, so where `play` isn't on PATH but `sox` is, the SoX player runs `sox … - -d`, which plays to the sound device the same way. Where `play` is there it is used, as on the other platforms. `installHint` on Windows suggests FFmpeg first (`winget install ffmpeg`), as its `ffplay.exe` needs nothing else. Pass `isInstalled` to `streamPlayers` to choose the SoX command against something other than PATH, as tests do.
 
+### Opening an app's sound
+
+`openOutput` from `@gfargo/tsoundkit/output` does what each app's start-up used to do around `openStream`: it reads `--output`, `--stream`, `latency` and `playerBuffer`, tries the players, falls back to a file player if the app has one, wraps the renderer in the send to tFx, and says how the sound stands in the same words in every app.
+
+```ts
+import { soundPart } from '@gfargo/tsoundkit/header'
+import { openOutput } from '@gfargo/tsoundkit/output'
+
+const { output, problems } = await openOutput(engine, {
+  appName: 'tBass',
+  sampleRate: 44_100,
+  channels: 2,
+  prefer: options.output, // a player by name, or "none"
+  stream: options.stream, // a custom command
+  latency: options.latency,
+  playerBuffer: options.playerBuffer,
+  fx: cli.flags.fx && { app: 'tbass' },
+})
+if (output.kind !== 'stream' && problems.length > 0) {
+  notices.push(`Sound: ${problems.join('; ')}`)
+}
+
+output.onProblem = (message) => machine.problem(message, 'sound')
+output.onNotice = (message) => machine.say(message)
+
+// In the header, every time it is drawn:
+soundPart(output.sound)
+```
+
+`output` is an `AppOutput`: one `AudioStream` (as `output.stream`) that plays through the player, or, with no player, writes nowhere but keeps time, so loops still play and the screen still moves. It has `name`, `latency`, `heardFrame()`, `playFrame()`, `sentTime()` (for a latency check) and `close()`, which also closes the send to tFx (`output.fxSend`). `onProblem` hears once when every player has stopped, `onNotice` when sound moves to another player, and `onChange` hears both, with the new player's name or `undefined`.
+
+`output.sound` follows the output as it changes, and is what `soundPart` takes. The result's `sound` is the same, read when you read it (destructuring it keeps the state at that moment), and it is the only one for a file output:
+
+| What happened                                       | `sound`                                 | The header                   |
+| --------------------------------------------------- | --------------------------------------- | ---------------------------- |
+| A player plays                                      | `{player: 'sox'}`                       | nothing                      |
+| `--output none` or `off`                            | `{off: true}`                           | sound: off                   |
+| No player installed, or the one asked for isn't     | `{noPlayer: true}`                      | sound: no player             |
+| Players were tried and none started                 | `{failed: true}`                        | sound: failed                |
+| The player stopped later and none would start again | `{player: 'sox', failed: true}`         | sound: failed                |
+| A file player plays (see `files`)                   | `{player: 'afplay', looseTiming: true}` | sound: afplay (loose timing) |
+
+Add the app's own states to it, such as `{...output.sound, muted}`.
+
+`problems` says why players that were tried didn't start, as "sox didn't start: no audio device". When none could be tried, it says why instead: what to install (`installHint`), "Couldn't find mpv" for a `--stream` or `--player` command that isn't there, or why the player `--output` names can't be used ("sox isn't installed. Installed here: ffplay."). An empty or blank `--stream ""` is the same as none given, so it clears a `stream` setting rather than failing.
+
+The options apps differ in:
+
+- `fx: {app, name?, wrap?}` sends the sound to tFx through an `FxSend`, also with `--output none` or no player, so tFx still hears the app. `wrap(send)` gives what the stream plays instead of the send itself: tDrums adds its clicks after the send, so tFx never hears them, and tPiano holds the send during its latency check.
+- `files: {command?, open(player)}` falls back to a file player when no stream player starts. `command` is a `--player` command; given alone, the stream players are left out. `open` makes the app's own file output, which comes back as `output` with `kind: 'file'` and the `player`. A file player never sends to tFx, and when no stream player could be tried, `problems` says that sounds start late and what to install.
+- `lead` and `limiter` go to the stream: tFx keeps 30 ms ahead, and tBand passes `limiter: false` because its engine limits itself.
+- `available` or `isInstalled`, `launch`, `settleMs`, `clock` and `timers` are for tests.
+
+`outputNames({platform, files})` lists the names `--output` takes, and `outputNameReason` and `outputNameProblem` check one, for a setting check or a flag.
+
+tFx uses `openOutput` for its own player, without `fx`: it is the hub the others send to.
+
 ## Held keys in a terminal
 
 Most terminals send a key's character when it's pressed, then a stream of repeats, and nothing when it's let go. Terminals with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2, foot and others) can report the release. `KeyTracker` uses real releases when they arrive and estimates them from the auto-repeat timing when they don't:
