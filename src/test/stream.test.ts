@@ -227,6 +227,61 @@ test('a player that starts reading late does not leave every sound late', (t) =>
   t.true(ahead <= READ_HEADROOM + LEAD + 0.006, `${ahead}`)
 })
 
+/**
+The least audio written past what a player reported having read, over
+`seconds` of a player that reads `readBlock` seconds at a time and reports
+every tenth of a second, as SoX does: its count jumps a block at a time.
+*/
+const leastAheadOfBlocks = (readBlock: number, seconds = 5): number => {
+  const { stream, out, advance } = setUp()
+  const start = out.frames()
+  stream.replacePlayer(out.sink, 'sox', 0, readBlock)
+  let elapsed = 0
+  let reported = 0
+  let read = 0
+  let least = Infinity
+  advance(seconds, () => {
+    // What the last pump wrote, past the last report.
+    if (elapsed > 0.5) {
+      least = Math.min(least, (out.frames() - start) / RATE - read)
+    }
+
+    elapsed += 0.005
+    if (elapsed - reported < 0.1) {
+      return
+    }
+
+    reported = elapsed
+    // Read whole blocks, a block ahead of where it is playing.
+    read = (Math.floor(elapsed / readBlock) + 1) * readBlock
+    stream.syncToPlayer({ readSeconds: read })
+  })
+  return least
+}
+
+test('a player that reads in blocks always finds its next block written', (t) => {
+  // SoX on macOS reads 93 ms at a time at 22,050 Hz, and waits for all of
+  // it with its sound device running dry: the next block must always be
+  // there on top of the headroom, even as the clock pulls back.
+  for (const block of [0.046, 0.093, 0.186]) {
+    const least = leastAheadOfBlocks(block)
+    t.true(least >= READ_HEADROOM + block, `${block}: ${least}`)
+  }
+})
+
+test('a player that reads in blocks gets the block on top of the headroom', (t) => {
+  const { stream, out, advance } = setUp()
+  // The player counts from what was written before it started.
+  const start = out.frames()
+  stream.replacePlayer(out.sink, 'sox', 0, 0.2)
+  advance(1)
+  stream.syncToPlayer({ readSeconds: 0.5 })
+  advance(0.5)
+  // It has read a second by now, and the next block is there too.
+  const ahead = (out.frames() - start) / RATE - 1
+  t.true(Math.abs(ahead - (READ_HEADROOM + 0.2 + LEAD)) <= 0.006, `${ahead}`)
+})
+
 test('small differences from the player leave the clock alone', (t) => {
   const { stream, out, advance } = setUp()
   advance(1)

@@ -787,6 +787,8 @@ const players = streamPlayers(platform, 'tDrums', {
 
 An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
 
+SoX reads its input a block at a time (`StreamPlayer.readBlock`, from `soxReadBlock`): twice `--buffer` samples when it converts the rate for the sound device, which `play` does whenever the device runs at another rate. It waits for a whole block before it plays any of it, and its sound device runs dry while it waits, so the stream keeps that block written ahead on top of `READ_HEADROOM`, and counts it in SoX's delay. On macOS that is 46 ms at 44.1 kHz and 93 ms at 22,050 Hz, twice as much with `playerBuffer` 2. A custom player that reads in blocks of its own can say so with `readBlock`.
+
 An app that doesn't use every shared setting says which it takes, so the rest aren't passed over in silence. `sharedSettings(takes)` gives those settings and their checks, and `app` makes `loadSettings` name each other shared setting in the file as a problem, the way it names a bad value:
 
 ```ts

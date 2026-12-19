@@ -23,6 +23,13 @@ export type StreamPlayer = {
   */
   progress?: (line: string) => PlayerProgress | undefined
   /**
+  Seconds of input the player reads in one go, for a player that reports
+  how much it has read. It waits on its input until a whole block is there,
+  and while it waits its sound device runs dry, so the stream keeps that
+  much more written ahead of it. Left out, the player reads what is there.
+  */
+  readBlock?: (sampleRate: number, channels: number) => number
+  /**
   What it most likely means when the player quits at once without a useful
   word, to follow its name: `no audio device?` for SoX, which prints only
   "Done." then. Left out, the reason is its exit code.
@@ -57,6 +64,18 @@ export const soxProgress = (line: string): PlayerProgress | undefined => {
     readSeconds: Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds),
   }
 }
+
+/**
+Seconds of input SoX reads in one go with `--buffer size`: `size` samples
+per read, and two reads back to back when it converts the rate for the
+sound device, as `play` does whenever the device runs at another rate.
+With 2048, that is 46 ms of stereo audio at 44.1 kHz and 93 ms at 22,050 Hz.
+*/
+export const soxReadBlock = (
+  size: number,
+  sampleRate: number,
+  channels: number
+): number => (2 * size) / channels / sampleRate
 
 /**
 The `-stats` line of ffplay, for instance
@@ -170,16 +189,17 @@ export const streamPlayers = (
   // as on every other platform.
   const soxAlone =
     platform === 'win32' && !installed('play') && installed('sox')
+  // A small buffer: SoX's default holds tens of milliseconds of audio
+  // before it reaches the speakers. On macOS the same number also sizes
+  // SoX's ring of audio for the sound device, and 512 leaves room for only
+  // 256 frames, less than some devices take at a time.
+  const soxBuffer = scaled(platform === 'darwin' ? 2048 : 512)
   const sox: StreamPlayer = {
     name: 'sox',
     command: soxAlone ? 'sox' : 'play',
     args: (rate, channels) => [
-      // A small read buffer: SoX's default holds tens of milliseconds of
-      // audio before it reaches the speakers. On macOS the same number also
-      // sizes SoX's ring of audio for the sound device, and 512 bytes leaves
-      // room for only 256 frames, less than some devices take at a time.
       '--buffer',
-      String(scaled(platform === 'darwin' ? 2048 : 512)),
+      String(soxBuffer),
       // Report progress (and only failures besides), so the clock can follow
       // how far the player has really got.
       '-V1',
@@ -205,6 +225,7 @@ export const streamPlayers = (
     ],
     latency: 0.05 * scale,
     progress: soxProgress,
+    readBlock: (rate, channels) => soxReadBlock(soxBuffer, rate, channels),
     quietExit: NO_DEVICE,
   }
   const ffplay: StreamPlayer = {
