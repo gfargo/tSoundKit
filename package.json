@@ -48,6 +48,7 @@
     "./too-small": "./dist/too-small.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
+    "./wav-export": "./dist/wav-export.js",
     "./package.json": "./package.json"
   },
   "bin": {
