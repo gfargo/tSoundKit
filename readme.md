@@ -1264,7 +1264,7 @@ if (problem !== undefined) {
 
 ## A window too small
 
-When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends:
+When the window is smaller than the app can draw, `TooSmallScreen` from `@gfargo/tsoundkit/too-small` says what it needs, what it has and the keys that still act (`TOO_SMALL_KEYS`: Esc, Ctrl+Z and Ctrl+C), and `tooSmallAllows` keeps the keys behind it from acting on a screen the player can't see. Only Ctrl+C, Ctrl+Z and Esc get through, and key releases, so a note held when the window shrank still ends. Give both the app's shared key map, after the `keys` setting, and the silence key is the one the user bound, wherever it is: the screen names it and `tooSmallAllows` lets it through (`tooSmallKeys(map)` is the line on its own). Without a map, Esc silences, as before:
 
 ```tsx
 import {
@@ -1278,7 +1278,7 @@ const tooSmall = isTooSmall({ columns, rows }, MINIMUM)
 
 useInput((input, key) => {
   for (const [each, eachKey] of splitKeys(input, key)) {
-    if (!tooSmall || tooSmallAllows(each, eachKey)) {
+    if (!tooSmall || tooSmallAllows(each, eachKey, KEYS)) {
       handle(normalizeKey(each, eachKey))
     }
   }
@@ -1292,6 +1292,7 @@ if (tooSmall) {
       rows={rows}
       minimum={MINIMUM}
       keepsGoing={playing ? 'The beat keeps playing.' : undefined}
+      keys={KEYS}
     />
   )
 }
