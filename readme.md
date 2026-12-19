@@ -312,6 +312,56 @@ helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the 
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
 
+### Letting users move the shared keys
+
+The shared `keys` setting moves shared actions to other keys, in each app's `settings.json`. It maps action names, as `SHARED_KEYS` has them, to a key or a list of keys, written the way help screens write them:
+
+```json
+{ "keys": { "record": "Ctrl+R", "playStop": ["Space", "p"], "help": "h" } }
+```
+
+A key is `Enter`, `Space`, `Esc`, `Tab`, `Backspace`, `Delete`, an arrow (`Up` or `↑`), or a letter, digit or symbol, with `Ctrl+`, `Alt+` or `Shift+` in front. Names and letters are read in any case, so `R` and `r` are both the R key and `Shift+R` needs Shift. A symbol typed with Shift on a US keyboard, such as `?` or `*`, is its key with Shift. A key without `Shift+` matches only without Shift, except on `tempoDown` and `tempoUp`, which keep stepping by 5 with Shift on any key. Function keys, Home, End and Insert can't be used, as the terminal library the apps read keys through doesn't tell them apart, and PgUp and PgDn turn the help pages. `quit` and `suspend` always stay on Ctrl+C and Ctrl+Z, and no other action can have those.
+
+`resolveKeyMap(map, keys, { own, app, source })` gives the effective map: the app's shared map (its `keyMap` with its own changes) with the user's keys on top. `own` is the app's own keys, its note or play keys among them, as for `keyClashes`. A binding is turned down, and the action keeps its keys, when the name isn't an action (with a guess, `"play-stop" (did you mean "playStop"?)`), the app doesn't have the action, a key can't be read, or a key is already another action's, shared or the app's own. Each one is a line in `problems`, naming both actions: `"keys" in settings.json: playStop can't be on P, which is already tDrums's pasteRow (paste the row), so playStop stays on Space`. Two actions can swap keys. Where two moved actions want the same key, the later one in the map gets it.
+
+With a keyboard layout, set the layout first and pass `own` as the app's keys in that layout (such as tBand's `appKeysFor(layout)` or tPiano's `appKeys(layout)`), so a key the layout moved is checked where it is now.
+
+Everything that takes a map then follows the user's keys: `actionFor`, `helpRows`, `actionKeyLabel` and `helpFooterText(pages, width, map)`. `actionKeyLabel(map, action, { first, separator })` writes an action's keys for a footer or a help line, so the footer's "Enter rec" names the key the user bound:
+
+```ts
+import {
+  actionFor,
+  actionKeyLabel,
+  applyKeysSetting,
+  keyMap,
+  resolveKeyMap,
+} from '@gfargo/tsoundkit/keymap'
+
+const KEYS = keyMap({ click: { keys: [{ char: 'b' }] }, quantize: undefined })
+
+// Either a new map:
+const { map, problems } = resolveKeyMap(KEYS, settings.keys, {
+  own: APP_KEYS,
+  app: 'tDrums',
+  source: file,
+})
+actionFor(map, input, key)
+
+// Or the app's own map changed in place, on start (after any layout is
+// set), so its sharedAction, help and footers follow with no other change:
+startupProblems.push(
+  ...applyKeysSetting(KEYS, settings.keys, {
+    own: APP_KEYS,
+    app: 'tDrums',
+    source: file,
+  })
+)
+
+const footer = `${actionKeyLabel(KEYS, 'record', { first: true })} rec` // 'Ctrl+R rec'
+```
+
+`parseKey(text)` reads one key on its own, giving `{ binding }` or `{ problem }`. An app that never reads `keys` works as before.
+
 ### Where the apps differ
 
 Some differences are kept on purpose, and `KNOWN_KEY_DIFFERENCES` lists them for each app, with the reason. `unexpectedKeyDifferences` checks an app's keys against that list, so a new clash fails the app's tests:
@@ -560,7 +610,7 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones, `playerBuffer` so far. They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`.
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, and `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
 
 `playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
 
@@ -573,7 +623,7 @@ const players = streamPlayers(platform, 'tDrums', {
 
 An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
 
-`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, and `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
+`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own), and `keys` must give each action a key or a list of keys (`keysSettingReason`; which keys an app can use is `resolveKeyMap`'s to say, one action at a time). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 

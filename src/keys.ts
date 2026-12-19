@@ -42,8 +42,10 @@ export type KeyPress<Name extends string = KeyName> = {
   type: KeyEventType | undefined
 }
 
-// US layout: shifted symbol -> key.
-const UNSHIFTED: Record<string, string> = {
+/**
+The key each symbol is on with Shift, on a US keyboard: `?` is Shift+`/`.
+*/
+export const US_UNSHIFTED: Readonly<Record<string, string>> = {
   '!': '1',
   '@': '2',
   '#': '3',
@@ -66,6 +68,8 @@ const UNSHIFTED: Record<string, string> = {
   '?': '/',
   '~': '`',
 }
+
+const UNSHIFTED: Partial<Record<string, string>> = US_UNSHIFTED
 
 /**
 Whether the terminal sends the text each key types along with the key (the

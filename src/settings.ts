@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { writeFileAtomic } from './autosave.js'
+import { keysSettingReason } from './keymap.js'
 import { splitCommand } from './players.js'
 
 /**
@@ -80,7 +81,11 @@ export const settingsPath = (
     : path.posix.join(directory, SETTINGS_FILE)
 }
 
-export type SettingType = 'string' | 'number' | 'boolean'
+/**
+The kinds of value a setting holds. `object` is a JSON object, such as the
+`keys` setting's actions and keys.
+*/
+export type SettingType = 'string' | 'number' | 'boolean' | 'object'
 
 /**
 The settings an app reads, by name, with the kind of value each holds.
@@ -103,21 +108,25 @@ export const SHARED_SETTINGS = {
 } as const satisfies SettingsSchema
 
 /**
-Every shared setting: `SHARED_SETTINGS`, and how much bigger to make the
+Every shared setting: `SHARED_SETTINGS`, how much bigger to make the
 player's buffer (`playerBuffer`, passed to `streamPlayers` as
-`bufferScale`). An app takes the newer ones by name, from here or with
-`sharedSettings`.
+`bufferScale`), and the user's own keys for the shared actions (`keys`,
+read with `resolveKeyMap` from `keymap`). An app takes the newer ones by
+name, from here or with `sharedSettings`.
 */
 export const ALL_SHARED_SETTINGS = {
   ...SHARED_SETTINGS,
   playerBuffer: 'number',
+  keys: 'object',
 } as const satisfies SettingsSchema
 
 type ValueOf<T extends SettingType> = T extends 'string'
   ? string
   : T extends 'number'
     ? number
-    : boolean
+    : T extends 'object'
+      ? Readonly<Record<string, unknown>>
+      : boolean
 
 export type SettingValues<S extends SettingsSchema> = {
   [K in keyof S]?: ValueOf<S[K]>
@@ -240,13 +249,16 @@ const commandCheck: SettingCheck<string> = (value) => {
 /**
 Checks for the settings every app shares: `stream` and `player` must be
 commands that can be split into words, `latency` must be from 0 to
-MAX_LATENCY seconds, and `playerBuffer` from 1 to MAX_PLAYER_BUFFER.
+MAX_LATENCY seconds, `playerBuffer` from 1 to MAX_PLAYER_BUFFER, and
+`keys` must give each action a key or a list of keys (which keys an app can
+use is `resolveKeyMap`'s to say).
 */
 export const SHARED_SETTING_CHECKS = {
   stream: commandCheck,
   player: commandCheck,
   latency: latencyReason,
   playerBuffer: playerBufferReason,
+  keys: keysSettingReason,
 } as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
 
 export type LoadedSettings<S extends SettingsSchema> = {
@@ -268,6 +280,7 @@ const kindReason: Record<SettingType, string> = {
   number: 'must be a number',
   string: 'must be a string',
   boolean: 'must be true or false',
+  object: 'must be a JSON object',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -328,7 +341,7 @@ export const loadSettings = <S extends SettingsSchema>(
     }
 
     if (
-      typeof value !== type ||
+      (type === 'object' ? !isObject(value) : typeof value !== type) ||
       (type === 'number' && !Number.isFinite(value))
     ) {
       problems.push(
