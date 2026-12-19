@@ -8,9 +8,11 @@ import {
   exportProgressText,
   exportWav,
   ExportCancelled,
+  ExportExists,
   finishSlices,
   isExportCancelled,
   MAX_WAV_SECONDS,
+  nothingSavedText,
   runSlices,
   wavInSlices,
   wavLengthProblem,
@@ -153,6 +155,100 @@ test('exportWav takes the app’s own write', async (t) => {
     },
   })
   t.deepEqual(writes, [['x.wav', 44 + AUDIO.length * 2]])
+})
+
+test('with replace false, a new file is written whole', async (t) => {
+  const file = path.join(folder(), 'new', 'loop.wav')
+  const size = await exportWav(file, render(), {
+    sampleRate: 44_100,
+    replace: false,
+  })
+  t.is(size, fs.statSync(file).size)
+  t.deepEqual(
+    new Uint8Array(fs.readFileSync(file)),
+    encodeWav(AUDIO, 44_100, 2)
+  )
+  t.deepEqual(fs.readdirSync(path.dirname(file)), ['loop.wav'])
+})
+
+test('with replace false, a file that is there is refused before any work', async (t) => {
+  const file = path.join(folder(), 'loop.wav')
+  fs.writeFileSync(file, 'mine')
+  let started = false
+  const work = (function* (): SliceWork<Float32Array> {
+    started = true
+    yield 0.5
+    return AUDIO
+  })()
+  const error = await t.throwsAsync(
+    exportWav(file, work, { sampleRate: 44_100, replace: false })
+  )
+  t.true(error instanceof ExportExists)
+  t.is(error?.message, 'loop.wav is there already')
+  t.false(started)
+  t.is(fs.readFileSync(file, 'utf8'), 'mine')
+})
+
+test('with replace false, a file made during the render is never written over', async (t) => {
+  const directory = folder()
+  const file = path.join(directory, 'loop.wav')
+  const error = await t.throwsAsync(
+    exportWav(file, render(), {
+      sampleRate: 44_100,
+      replace: false,
+      async pause() {
+        // Another app takes the name while this one renders.
+        if (!fs.existsSync(file)) {
+          fs.writeFileSync(file, 'theirs')
+        }
+      },
+    })
+  )
+  t.true(error instanceof ExportExists)
+  t.is((error as ExportExists).code, 'EEXIST')
+  t.is(fs.readFileSync(file, 'utf8'), 'theirs')
+  // No temporary file is left beside it.
+  t.deepEqual(fs.readdirSync(directory), ['loop.wav'])
+})
+
+test('nothingSavedText says why, then that nothing was saved', (t) => {
+  t.is(
+    nothingSavedText(
+      'Too long for a WAV file: 25 minutes, and the most is 20.'
+    ),
+    'Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved'
+  )
+  t.is(
+    nothingSavedText(new ExportCancelled()),
+    'Export cancelled; nothing was saved'
+  )
+  t.is(
+    nothingSavedText(new ExportExists('/music/loop.wav')),
+    'loop.wav is there already; nothing was saved'
+  )
+  const exists = Object.assign(new Error('EEXIST: file already exists'), {
+    code: 'EEXIST',
+  })
+  t.is(
+    nothingSavedText(exists, { file: '/music/take.wav' }),
+    'take.wav is there already; nothing was saved'
+  )
+  t.is(
+    nothingSavedText(
+      new Error('Too long for a WAV file: 25 minutes, and the most is 20')
+    ),
+    'Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved'
+  )
+  t.is(
+    nothingSavedText(new Error('ENOSPC: no space left on device'), {
+      file: '/music/loop.wav',
+    }),
+    "Couldn't write loop.wav: ENOSPC: no space left on device; nothing was saved"
+  )
+  t.is(
+    nothingSavedText(new Error('disk gone')),
+    "Couldn't save: disk gone; nothing was saved"
+  )
 })
 
 test('a cancelled export writes nothing', async (t) => {

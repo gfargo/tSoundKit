@@ -596,7 +596,7 @@ The render is a generator that yields between slices of its work and returns the
 import {
   exportProgressText,
   exportWav,
-  isExportCancelled,
+  nothingSavedText,
   type SliceWork,
 } from '@gfargo/tsoundkit/wav-export'
 
@@ -620,11 +620,15 @@ try {
   })
   say('Saved loop.wav')
 } catch (error) {
-  say(isExportCancelled(error) ? 'Export cancelled' : (error as Error).message)
+  say(nothingSavedText(error, { file })) // "Export cancelled; nothing was saved"
 }
 ```
 
-`seconds` is how long the audio plays, when the app knows before it renders: one longer than `MAX_WAV_SECONDS` (20 minutes, as the whole file is held in memory) is refused with `wavLengthProblem`'s wording, "Too long for a WAV file: 25 minutes, and the most is 20", before any work is done. `most` sets another limit. An aborted `signal` stops the export at the next slice and nothing is written; it rejects with `ExportCancelled`, an `AbortError`. `exportWav` resolves with the file's size in bytes. Pick a free name first (`freeExportBase`, with `fileStamp`); `write` takes the app's own writer instead of `writeFileAtomicAsync`.
+`seconds` is how long the audio plays, when the app knows before it renders: one longer than `MAX_WAV_SECONDS` (20 minutes, as the whole file is held in memory) is refused with `wavLengthProblem`'s wording, "Too long for a WAV file: 25 minutes, and the most is 20", before any work is done. `most` sets another limit. An aborted `signal` stops the export at the next slice and nothing is written; it rejects with `ExportCancelled`, an `AbortError`, which `isExportCancelled` tells apart. `exportWav` resolves with the file's size in bytes. Pick a free name first (`newExport`, or `exportTarget` for an `export` command); `write` takes the app's own writer instead of `writeFileAtomicAsync`.
+
+`exportWav` writes over a file that's there, in one step, as it always has. `replace: false` refuses one instead, with `ExportExists` ("loop.wav is there already", `code` `EEXIST`): it is checked before any work is done, and again as the file is written, without a race: the audio goes to a temporary file that is then hard-linked into place, which fails if the name has been taken meanwhile (`writeFileNewAsync` from `@gfargo/tsoundkit/autosave`; a disk without hard links gets an exclusive copy). Use it for a name the app picked itself, and leave `replace` as it is for an `export` command's `--force`.
+
+`nothingSavedText(reason, { file })` words an export that didn't happen, the same in every app: the reason, then "; nothing was saved". It takes the reason, or what the export rejected with: "Export cancelled; nothing was saved", "loop.wav is there already; nothing was saved", "Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved", or "Couldn't write loop.wav: …; nothing was saved".
 
 The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices, and `finishSlices(work)` runs it at once, for the command line and tests.
 
@@ -1028,12 +1032,23 @@ const saver = new Autosaver({
 ```ts
 import fs from 'node:fs'
 import { newExport, savedText } from '@gfargo/tsoundkit/export-file'
+import { exportWav, nothingSavedText } from '@gfargo/tsoundkit/wav-export'
 
 const target = await newExport({
   folder: settings.exportFolder, // else the folder the app started in
   name: `tbass-pattern-${bank.current + 1}`,
 })
-await fs.promises.writeFile(target.file('.wav'), wav, { flag: 'wx' })
+const wav = target.file('.wav')
+try {
+  // replace: false, so a file made since the name was picked is never written over
+  await exportWav(wav, renderPattern(bank), {
+    sampleRate: 44_100,
+    replace: false,
+  })
+} catch (error) {
+  return say(nothingSavedText(error, { file: wav })) // "… is there already; nothing was saved"
+}
+
 await fs.promises.writeFile(target.file('.mid'), mid, { flag: 'wx' })
 say(savedText(target)) // Saved tbass-pattern-1-20261218-093005.wav and .mid in ~/Music/exports
 ```

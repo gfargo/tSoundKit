@@ -140,6 +140,43 @@ export const writeFileAtomicAsync = async (
 }
 
 /**
+Error codes of a disk that can't make hard links (FAT, exFAT, some network
+shares), where `writeFileNewAsync` copies instead.
+*/
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'])
+
+/**
+Write a new file, in the background, and never write over one that's
+there: the content goes to a temporary file beside it and is flushed to
+disk, then hard-linked into place, which fails if the name is taken, even
+by a file made a moment ago by another app. The file appears whole or not
+at all, and the temporary file is removed either way. On a disk without
+hard links it is copied into place instead, which still refuses a file
+that's there. Rejects with an `EEXIST` error when the file is there.
+*/
+export const writeFileNewAsync = async (
+  file: string,
+  data: string | Uint8Array
+): Promise<void> => {
+  const temporary = temporaryFor(file)
+  await writeTemporary(temporary, data, file)
+  try {
+    try {
+      await fs.promises.link(temporary, file)
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException
+      if (code === undefined || !NO_LINKS.has(code)) {
+        throw error
+      }
+
+      await fs.promises.copyFile(temporary, file, fs.constants.COPYFILE_EXCL)
+    }
+  } finally {
+    await fs.promises.rm(temporary, { force: true })
+  }
+}
+
+/**
 A temporary file of its own for a save written in the background.
 */
 const temporaryFor = (file: string): string =>
