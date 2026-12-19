@@ -444,3 +444,18 @@ test('followSync joins and follows, or says it plays on its own', async (t) => {
   )
   t.is(alone.notice, syncMessages.unreachable('tBass'))
 })
+
+test('unreachable words a subject that is not an app name', (t) => {
+  t.is(
+    syncMessages.unreachable({ subject: 'the demo band' }),
+    "Couldn't reach the other apps to sync, so the demo band plays on its own"
+  )
+  t.is(
+    syncMessages.unreachable({ subject: 'the demo drums', plural: true }),
+    "Couldn't reach the other apps to sync, so the demo drums play on their own"
+  )
+  t.is(
+    syncMessages.unreachable({ subject: 'tBass' }),
+    syncMessages.unreachable('tBass')
+  )
+})

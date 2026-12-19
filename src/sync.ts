@@ -1161,10 +1161,32 @@ export const syncMessages = {
   ): string =>
     `The others play at ${tempoText(tempo)} BPM; ${name} goes from ${min} to ${max}, so it can't keep in time`,
   /**
-  "Couldn't reach the other apps to sync, so tBass plays on its own"
+  "Couldn't reach the other apps to sync, so tBass plays on its own". For
+  something that isn't an app, give a `subject` written as it should read
+  in the sentence: `{ subject: 'the demo band' }` gives "…so the demo band
+  plays on its own", and `{ subject: 'the demo drums', plural: true }`
+  "…so the demo drums play on their own".
   */
-  unreachable: (name: string): string =>
-    `Couldn't reach the other apps to sync, so ${name} plays on its own`,
+  unreachable(who: string | UnreachableSubject): string {
+    const { subject, plural = false } =
+      typeof who === 'string' ? { subject: who } : who
+    return `Couldn't reach the other apps to sync, so ${subject} ${plural ? 'play on their own' : 'plays on its own'}`
+  },
+}
+
+/**
+Who plays alone in `syncMessages.unreachable`, when it isn't an app's name.
+*/
+export type UnreachableSubject = {
+  /**
+  As it reads mid-sentence, such as "the demo band".
+  */
+  subject: string
+  /**
+  Whether the subject is plural ("the demo drums play on their own").
+  Default false.
+  */
+  plural?: boolean
 }
 
 /**
