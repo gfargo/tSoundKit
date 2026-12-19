@@ -17,6 +17,7 @@ import {
   rangeCheck,
   saveSettings,
   settingsPath,
+  sharedSettings,
   SHARED_SETTING_CHECKS,
   ALL_SHARED_SETTINGS,
   SHARED_SETTINGS,
@@ -446,4 +447,82 @@ test('playerBuffer goes to streamPlayers as bufferScale', (t) => {
     streamPlayers('linux', 'tTest', { bufferScale: undefined })[0]?.latency,
     0.03
   )
+})
+
+test('an app takes some shared settings, and hears about the rest', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      output: 'sox',
+      player: 'mpv {file}',
+      latency: 0.1,
+      tempo: 90,
+    })
+  )
+  const shared = sharedSettings(['output', 'stream', 'latency', 'keys'])
+  t.deepEqual(Object.keys(shared.schema), [
+    'output',
+    'stream',
+    'latency',
+    'keys',
+  ])
+  t.deepEqual(Object.keys(shared.checks), ['stream', 'latency', 'keys'])
+  const loaded = loadSettings(
+    file,
+    { ...shared.schema, tempo: 'number' },
+    { checks: shared.checks, app: 'tSynth' }
+  )
+  t.deepEqual(loaded.values, { output: 'sox', latency: 0.1, tempo: 90 })
+  t.deepEqual(loaded.problems, [
+    `"player" in ${file} has no effect in tSynth, so it was skipped`,
+  ])
+  // Without the app's name nothing is said, as before.
+  t.deepEqual(
+    loadSettings(file, { ...shared.schema, tempo: 'number' }).problems,
+    []
+  )
+})
+
+test('shared settings an app takes are checked as before', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ latency: 5, playerBuffer: 2 }))
+  const shared = sharedSettings(['latency'])
+  t.deepEqual(
+    loadSettings(file, shared.schema, { checks: shared.checks, app: 'tFx' })
+      .problems,
+    [
+      `"latency" in ${file} must be a number of seconds from 0 to 2, so it was skipped`,
+      `"playerBuffer" in ${file} has no effect in tFx, so it was skipped`,
+    ]
+  )
+})
+
+test('an app that takes every shared setting hears nothing new', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ player: 'mpv', keys: {} }))
+  t.deepEqual(
+    loadSettings(file, ALL_SHARED_SETTINGS, {
+      checks: SHARED_SETTING_CHECKS,
+      app: 'tPiano',
+    }).problems,
+    []
+  )
+  t.deepEqual(
+    sharedSettings(
+      Object.keys(ALL_SHARED_SETTINGS) as Array<
+        keyof typeof ALL_SHARED_SETTINGS
+      >
+    ).schema,
+    ALL_SHARED_SETTINGS
+  )
+})
+
+test('an app that spreads SHARED_SETTINGS hears the newer ones have no effect', (t) => {
+  const file = path.join(temporary(), 'settings.json')
+  fs.writeFileSync(file, JSON.stringify({ playerBuffer: 2, keys: {} }))
+  t.deepEqual(loadSettings(file, SHARED_SETTINGS, { app: 'tDrums' }).problems, [
+    `"playerBuffer" in ${file} has no effect in tDrums, so it was skipped`,
+    `"keys" in ${file} has no effect in tDrums, so it was skipped`,
+  ])
 })

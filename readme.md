@@ -623,6 +623,29 @@ const players = streamPlayers(platform, 'tDrums', {
 
 An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
 
+An app that doesn't use every shared setting says which it takes, so the rest aren't passed over in silence. `sharedSettings(takes)` gives those settings and their checks, and `app` makes `loadSettings` name each other shared setting in the file as a problem, the way it names a bad value:
+
+```ts
+import { loadSettings, sharedSettings } from '@gfargo/tsoundkit/settings'
+
+// tSynth only streams, so it has no file player.
+const shared = sharedSettings([
+  'output',
+  'stream',
+  'latency',
+  'playerBuffer',
+  'keys',
+])
+const { values, problems } = loadSettings(
+  file,
+  { ...shared.schema, tempo: 'number' },
+  { checks: { ...shared.checks, tempo: rangeCheck(40, 240) }, app: 'tSynth' }
+)
+// problems: ['"player" in settings.json has no effect in tSynth, so it was skipped']
+```
+
+`sharedSettings` picks from `ALL_SHARED_SETTINGS`, the newer ones included, and `app` checks the file for all of them. Without `app`, `loadSettings` says nothing about settings the schema doesn't read, as before.
+
 `checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own), and `keys` must give each action a key or a list of keys (`keysSettingReason`; which keys an app can use is `resolveKeyMap`'s to say, one action at a time). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.

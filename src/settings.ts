@@ -152,6 +152,15 @@ export type LoadSettingsOptions<S extends SettingsSchema> = {
   is named in `problems` and left out, like one of the wrong kind.
   */
   checks?: SettingChecks<S>
+  /**
+  The app's name, such as `tSynth`. Given it, a shared setting in the file
+  that the schema doesn't read is named in `problems` instead of being
+  passed over in silence: `"player" in settings.json has no effect in
+  tSynth, so it was skipped`. Build the schema from `sharedSettings` with
+  the shared settings the app takes. Default none: nothing is said, as
+  before.
+  */
+  app?: string
 }
 
 /**
@@ -261,6 +270,53 @@ export const SHARED_SETTING_CHECKS = {
   keys: keysSettingReason,
 } as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
 
+export type SharedSettingName = keyof typeof ALL_SHARED_SETTINGS
+
+export type SharedSettings<N extends SharedSettingName> = {
+  /**
+  The shared settings the app takes, for its schema.
+  */
+  schema: Pick<typeof ALL_SHARED_SETTINGS, N>
+  /**
+  Their checks, for its `checks`.
+  */
+  checks: Pick<
+    typeof SHARED_SETTING_CHECKS,
+    N & keyof typeof SHARED_SETTING_CHECKS
+  >
+}
+
+/**
+The shared settings an app takes, with their checks, so it reads only
+those. With `app` given to `loadSettings`, the other shared settings get a
+problem saying they have no effect there.
+
+```ts
+const shared = sharedSettings(['output', 'stream', 'latency', 'playerBuffer', 'keys'])
+loadSettings(
+  file,
+  { ...shared.schema, tempo: 'number' },
+  { checks: { ...shared.checks, tempo: rangeCheck(40, 240) }, app: 'tSynth' }
+)
+```
+*/
+export const sharedSettings = <N extends SharedSettingName>(
+  takes: readonly N[]
+): SharedSettings<N> => {
+  const schema: Record<string, SettingType> = {}
+  const checks: Record<string, unknown> = {}
+  for (const name of takes) {
+    schema[name] = ALL_SHARED_SETTINGS[name]
+    if (Object.hasOwn(SHARED_SETTING_CHECKS, name)) {
+      checks[name] =
+        SHARED_SETTING_CHECKS[name as keyof typeof SHARED_SETTING_CHECKS]
+    }
+  }
+
+  const picked: Record<'schema' | 'checks', unknown> = { schema, checks }
+  return picked as SharedSettings<N>
+}
+
 export type LoadedSettings<S extends SettingsSchema> = {
   values: SettingValues<S>
   /**
@@ -287,6 +343,28 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
+The shared settings in the file that the app's schema doesn't read, as
+problems.
+*/
+const unusedShared = (
+  inFile: ReadonlyMap<string, unknown>,
+  schema: SettingsSchema,
+  file: string,
+  app: string
+): string[] =>
+  Object.keys(ALL_SHARED_SETTINGS)
+    .filter(
+      (name) =>
+        inFile.get(name) !== undefined &&
+        inFile.get(name) !== null &&
+        !Object.hasOwn(schema, name)
+    )
+    .map(
+      (name) =>
+        `"${name}" in ${file} has no effect in ${app}, so it was skipped`
+    )
+
+/**
 Read the settings an app knows from its settings file. A missing file reads
 as empty with no problems; a broken file, a value of the wrong kind or one
 that `checks` turns down is named in `problems` and left out, so the app
@@ -295,7 +373,7 @@ starts with its defaults.
 export const loadSettings = <S extends SettingsSchema>(
   file: string,
   schema: S,
-  { checks = {} }: LoadSettingsOptions<S> = {}
+  { checks = {}, app }: LoadSettingsOptions<S> = {}
 ): LoadedSettings<S> => {
   let text: string
   try {
@@ -359,6 +437,10 @@ export const loadSettings = <S extends SettingsSchema>(
     } else {
       problems.push(`"${name}" in ${file} ${reason}, so it was skipped`)
     }
+  }
+
+  if (app !== undefined) {
+    problems.push(...unusedShared(inFile, schema, file, app))
   }
 
   return { values: values as SettingValues<S>, raw, problems }
