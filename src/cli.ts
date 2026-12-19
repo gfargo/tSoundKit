@@ -211,6 +211,61 @@ export type ParsedCli = {
 }
 
 /**
+`--help` or `--version` if either is among the words before `--`, `--help`
+first.
+*/
+const helpOrVersion = (
+  words: readonly string[]
+): '--help' | '--version' | undefined => {
+  const end = words.indexOf('--')
+  const before = end === -1 ? words : words.slice(0, end)
+  return (['--help', '--version'] as const).find((word) =>
+    before.includes(word)
+  )
+}
+
+/**
+Show the help or the version for `word`, as meow does for a command line
+that is that word alone. True when it was shown.
+*/
+const showOnly = <T extends ParsedCli>(
+  cli: T,
+  word: '--help' | '--version'
+): boolean => {
+  if (word === '--help' && cli.showHelp !== undefined) {
+    cli.showHelp(0)
+    return true
+  }
+
+  if (word === '--version' && cli.showVersion !== undefined) {
+    cli.showVersion()
+    return true
+  }
+
+  return false
+}
+
+/**
+Read the command line again as `word` alone, for the help or the version
+when the whole line can't be read. `parse` gets the words; one that leaves
+them to meow reads `process.argv`, which holds them for the call.
+*/
+const parseOnly = <T extends ParsedCli>(
+  parse: (argv?: readonly string[]) => T,
+  word: '--help' | '--version'
+): T | undefined => {
+  const saved = process.argv
+  process.argv = [...saved.slice(0, 2), word]
+  try {
+    return parse([word])
+  } catch {
+    return undefined
+  } finally {
+    process.argv = saved
+  }
+}
+
+/**
 Read the command line with `parse`, which calls meow, so that a mistake in
 it ends in one line and exit code 2 rather than a stack trace:
 
@@ -222,16 +277,21 @@ it ends in one line and exit code 2 rather than a stack trace:
 
 With `launch` given, `--help` or `--version` anywhere before `--` prints
 the help or the version, as `launchProblem` expects; meow on its own reads
-them only when they're the only word.
+them only when they're the only word. They win over every mistake above:
+`tbass --tmepo 1 --help` prints the help. Where meow can't read the line
+at all, `parse` is called again for `--help` (or `--version`) alone: it is
+given those words, and `process.argv` holds them for the call, so a `parse`
+that leaves `argv` to meow works too.
 
 Call `checkTerminal(launch)` after the app's own flag checks, so that a
 mistyped flag in a script is named as such and not as a missing terminal.
 */
 export const readFlags = <T extends ParsedCli>(
-  parse: () => T,
+  parse: (argv?: readonly string[]) => T,
   launch?: AppLaunch,
   io: CliIo = processIo()
 ): T => {
+  const word = launch === undefined ? undefined : helpOrVersion(io.words)
   let cli: T
   try {
     cli = parse()
@@ -241,11 +301,23 @@ export const readFlags = <T extends ParsedCli>(
       throw error
     }
 
+    const only = word === undefined ? undefined : parseOnly(parse, word)
+    if (only !== undefined && word !== undefined && showOnly(only, word)) {
+      return only
+    }
+
     io.error(problem)
     return io.exit(USAGE_EXIT_CODE)
   }
 
   if (launch === undefined) {
+    return cli
+  }
+
+  if (
+    (cli.flags['help'] === true && showOnly(cli, '--help')) ||
+    (cli.flags['version'] === true && showOnly(cli, '--version'))
+  ) {
     return cli
   }
 
@@ -260,12 +332,6 @@ export const readFlags = <T extends ParsedCli>(
   if (unknown !== undefined) {
     io.error(unknown)
     return io.exit(USAGE_EXIT_CODE)
-  }
-
-  if (cli.flags['help'] === true && cli.showHelp !== undefined) {
-    cli.showHelp(0)
-  } else if (cli.flags['version'] === true && cli.showVersion !== undefined) {
-    cli.showVersion()
   }
 
   return cli
