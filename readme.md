@@ -43,6 +43,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, a help screen that fits any window in columns and pages, and the header and message lines         |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/cli`         | Read the flags with meow: a flag typed twice or unknown is one line and exit code 2, then the terminal check, and the shared bin.ts                             |
+| `@gfargo/tsoundkit/testing`     | For the apps' tests: run the built bin with its own home and config folders and get the exit code, stdout and stderr                                            |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
@@ -1237,6 +1238,24 @@ checkTerminal(LAUNCH)
 `checkTerminal(LAUNCH)` prints `tbass needs an interactive terminal` and exits with 1 when the words open the full-screen app without a terminal on stdin and stdout. Call it after the app's own flag checks and before anything that draws, plays or asks the terminal a question. `runBin` sets `NODE_ENV` to `production` before the app loads React. Given `LAUNCH` as a second argument, it checks the terminal before loading, the old order.
 
 The value checks word their problems the way the settings file does: `flagProblem('countIn', value, reason)` gives `--count-in` and the reason, `wholeNumberProblem('pattern', value, 1, 8)` gives `--pattern must be a whole number from 1 to 8`, and `wholeNumberReason(value, 0, 2, 'bars')` gives `must be a whole number of bars from 0 to 2`. `flagName('sliceMode')` is `--slice-mode`. `repeatedFlagProblem`, `parseProblem`, `unknownFlagsOf` and `unknownFlagProblem` are the pieces `readFlags` is made of.
+
+### Testing the command line
+
+`runCli(binPath, words, options)` from `@gfargo/tsoundkit/testing` runs an app's built `bin.js` with Node, as a script would, and gives back `{ code, stdout, stderr }`. Each run gets a home folder of its own in the temp folder: `HOME`, the XDG folders (`XDG_RUNTIME_DIR` among them, so it never links to a running app) and `TSOUNDKIT_CONFIG_DIR` point inside it, so the run never reads the user's settings, and the folder is removed afterwards. stdin and stdout aren't a terminal. `env` adds variables (`undefined` removes one), `home` gives a folder of your own that stays, `cwd` starts somewhere else (default the home folder), `input` goes to stdin and `timeout` stops a run that hangs (default 30 s; `code` is then undefined). It is for an app's tests, as a dev dependency: it imports no test runner and runs nothing on import.
+
+```ts
+import { fileURLToPath } from 'node:url'
+import test from 'ava'
+import { runCli } from '@gfargo/tsoundkit/testing'
+
+const bin = fileURLToPath(new URL('../bin.js', import.meta.url))
+
+test('a flag typed twice exits 2 with one line', (t) => {
+  const { code, stderr } = runCli(bin, ['-t', '1', '-t', '2'])
+  t.is(code, 2)
+  t.is(stderr.trim(), '--tempo can be given only once')
+})
+```
 
 ## Starting without a terminal
 
