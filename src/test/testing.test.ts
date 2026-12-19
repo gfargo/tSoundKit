@@ -52,12 +52,18 @@ test('the run has a home, XDG folders and config folder of its own', (t) => {
   const home = seen['home']!
   t.not(home, os.homedir())
   t.true(seen['cwd']!.endsWith(path.basename(home)))
-  for (const name of ['config', 'runtime', 'tsoundkit']) {
+  for (const name of ['config', 'tsoundkit']) {
     t.true(seen[name]!.startsWith(home), `${name} is in the home folder`)
   }
 
-  // The folder is removed after the run.
+  // The runtime folder is its own, short enough for a socket on macOS
+  // (103 bytes) with the apps' socket names in it.
+  const runtime = seen['runtime']!
+  t.not(runtime, process.env['XDG_RUNTIME_DIR'])
+  t.true(path.join(runtime, 'tsoundkit-sync.sock').length <= 103)
+  // The folders are removed after the run.
   t.false(fs.existsSync(home))
+  t.false(fs.existsSync(runtime))
   t.is(CONFIG_DIR_VARIABLE, 'TSOUNDKIT_CONFIG_DIR')
 })
 
@@ -90,4 +96,32 @@ test('a run past the timeout ends with no code', (t) => {
   const slow = path.join(folder, 'slow.js')
   fs.writeFileSync(slow, 'setTimeout(() => {}, 60_000)\n')
   t.is(runCli(slow, [], { timeout: 200 }).code, undefined)
+})
+
+test('an XDG_CONFIG_HOME given in env is the one the app reads', (t) => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-config-'))
+  process.env['TSOUNDKIT_CONFIG_DIR'] = '/somewhere/of/the/users'
+  const seen = JSON.parse(
+    runCli(bin, [], { env: Object.fromEntries([['XDG_CONFIG_HOME', config]]) })
+      .stdout
+  ) as Record<string, string | undefined>
+  delete process.env['TSOUNDKIT_CONFIG_DIR']
+  t.is(seen['config'], config)
+  t.is(seen['tsoundkit'], undefined)
+  const own = JSON.parse(
+    runCli(bin, [], { env: { [CONFIG_DIR_VARIABLE]: config } }).stdout
+  ) as Record<string, string | undefined>
+  t.is(own['tsoundkit'], config)
+})
+
+test('a home of the caller’s own keeps a short runtime folder', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-home-'))
+  const home = path.join(parent, 'a-rather-long-folder-name-for-a-test-home')
+  fs.mkdirSync(home)
+  const seen = JSON.parse(runCli(bin, [], { home }).stdout) as Record<
+    string,
+    string
+  >
+  t.false(seen['runtime']!.startsWith(home))
+  t.true(path.join(seen['runtime']!, 'tsoundkit-sync.sock').length <= 103)
 })
