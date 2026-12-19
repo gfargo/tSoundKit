@@ -704,6 +704,13 @@ export type NewerFileWords = {
   How to open another file, such as `--bank`.
   */
   other?: string
+  /**
+  The app stops rather than starting fresh, as a command or an app that
+  won't run without its file would: the long text then ends "tDrums
+  stopped and left /home/me/bank.json as it is." in place of "started
+  fresh and won't save over". The short text is the same either way.
+  */
+  stops?: boolean
 }
 
 /**
@@ -712,18 +719,22 @@ every app, long and short: "A newer tDrums saved the patterns; update
 tDrums to open the file, or use --bank to open another file. tDrums
 started fresh and won't save over /home/me/bank.json." and "A newer tDrums
 saved the patterns; update tDrums to open the file". `loadSavedFile` says
-this when `newer` is true; an app that stops instead, as a command would,
-can say it too.
+this when `newer` is true. An app that stops instead, as a command would,
+passes `stops: true`: "… tDrums stopped and left /home/me/bank.json as it
+is."
 */
 export const newerFileText = (
   file: string,
-  { what, app, other }: NewerFileWords
+  { what, app, other, stops = false }: NewerFileWords
 ): { text: string; short: string } => {
   const short = `A newer ${app} saved the ${what}; update ${app} to open the file`
   const another =
     other === undefined ? '' : `, or use ${other} to open another file`
+  const then = stops
+    ? `${app} stopped and left ${file} as it is.`
+    : `${app} started fresh and won't save over ${file}.`
   return {
-    text: `${short}${another}. ${app} started fresh and won't save over ${file}.`,
+    text: `${short}${another}. ${then}`,
     short,
   }
 }
