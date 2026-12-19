@@ -867,6 +867,33 @@ Saves from the timer are written in the background: everything but the final ren
 
 `writeFileAtomic(file, data)` is the one-step write on its own, and `await writeFileAtomicAsync(file, data)` the same in the background, rename and all, keeping links and the file's permissions as it does. Let one finish before starting another to the same file.
 
+## Saved files and exports
+
+### Opening the file an app saves as it goes
+
+`loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
+
+```ts
+import { Autosaver, loadSavedFile } from '@gfargo/tsoundkit/autosave'
+
+const loaded = loadSavedFile(bankFile, {
+  parse: parseBank, // throws with the reason
+  fresh: createBank,
+  serialize: serializeBank,
+  what: 'patterns',
+  app: 'tBass',
+})
+// loaded.problem: "Couldn't read the patterns in bank.json (…), so tBass
+// started fresh. The old file is kept as bank.broken-20261218-093005.json."
+const saver = new Autosaver({
+  file: bankFile,
+  content: () => (loaded.keep ? undefined : serializeBank(latest)),
+  saved: loaded.saved,
+})
+```
+
+`keepAside(file)` is the copy on its own, for a file the app reads some other way.
+
 ## Snapping to the grid
 
 `QUANTIZE_STEPS` is the grids every app offers, in the order a key cycles through them: `off`, `1/4`, `1/8`, `1/16` and `1/32`. `gridTicks` and `gridSeconds` give the distance between grid lines, and `snapTick` moves a tick to the nearest one, rounded to a whole tick, as tPiano and tBand did on their own. A `strength` below 1 moves it only part of the way, and with a `loop` length a note snapped onto the loop's end wraps round to its start. `snapLoopNotes` does it for every note of a recorded loop: it lists each note that would move with where it was and where it goes, and moves nothing, so the app can move them and keep the list to put them back.
