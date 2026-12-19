@@ -1246,7 +1246,7 @@ const TMUX_NAMES: Record<NamedKey, string> = {
 
 /**
 The bytes the kitty keyboard protocol sends for a key: event 1 is a press,
-3 a release.
+2 a repeat, 3 a release.
 */
 export const kittySequence = (
   {
@@ -1255,7 +1255,7 @@ export const kittySequence = (
     alt,
     ctrl,
   }: Pick<ParsedKey, 'name' | 'shift' | 'alt' | 'ctrl'>,
-  event: 1 | 3
+  event: 1 | 2 | 3
 ): string => {
   const modifiers = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0)
   const functional = isNamedKey(name) ? KITTY_FUNCTIONAL[name] : undefined
