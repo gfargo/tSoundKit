@@ -1049,6 +1049,12 @@ export class PlayerSwitcher {
       return `${player.name}: ${this.appName} closed before it started`
     }
 
+    if (sink === undefined) {
+      // A launcher that streams some other way, as a test's may, never
+      // attached: name the stream after the player all the same.
+      stream.replacePlayer(undefined, player.name, latency)
+    }
+
     this.current = player
     this.child = result
     result.once('exit', (code, signal) => {

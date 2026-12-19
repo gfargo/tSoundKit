@@ -162,6 +162,17 @@ test('the first player that starts plays, and the header says nothing', async (t
   output.close()
 })
 
+test('the output is named after the player even when the launcher never attaches', async (t) => {
+  const launch: LaunchPlayer = async () => fakeProcess()
+  const opened = await openOutput(new Counter(), linux(['play'], { launch }))
+  t.is(opened.kind, 'stream')
+  t.deepEqual(opened.sound, { player: 'sox' })
+  const { output } = opened
+  t.is(output.name, 'sox')
+  t.is(output.stream.name, 'sox')
+  close(opened)
+})
+
 test('--output none turns the sound off and keeps time', async (t) => {
   const renderer = new Counter()
   const opened = await openOutput(

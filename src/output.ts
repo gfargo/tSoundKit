@@ -83,7 +83,9 @@ export class AppOutput {
 
   /**
   The player the sound goes to, or `off` when there is none: turned off,
-  none found, or every player stopped.
+  none found, or every player stopped. It is the player's name once it has
+  started, also with a launcher that never attaches a sink (as tests'
+  launchers may), never the stream's `none` from before.
   */
   get name(): string {
     return this.kind === 'silent' || this.gaveUp ? 'off' : this.stream.name
