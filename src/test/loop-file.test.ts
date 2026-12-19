@@ -120,6 +120,11 @@ test('reading: a broken file names itself and what is wrong', (t) => {
     read.problem,
     `Couldn't open the last loop (${file}): it isn't JSON. It's copied to loop.json.bak before a new loop is kept`
   )
+  t.is(
+    read.short,
+    "Couldn't open the last loop; it's copied aside before a new one is kept"
+  )
+  t.true(read.short!.length < 80)
   t.true(read.broken)
   t.is(backupPath(file), `${file}.bak`)
 })

@@ -216,6 +216,12 @@ export type ReadLoop = {
   text?: string
   problem?: string
   /**
+  `problem` in a few words that fit a narrow line, without the path, for a
+  `MessageBoard` problem's `short`, as `loadSavedFile` gives: "Couldn't
+  open the last loop; it's copied aside before a new one is kept".
+  */
+  short?: string
+  /**
   The file is there but isn't a loop the app can open: copy it to
   `backupPath(file)` before writing over it.
   */
@@ -248,6 +254,7 @@ export const readLoop = (file: string): ReadLoop => {
 
     return {
       problem: `Couldn't read the last loop (${file}): ${(error as Error).message}`,
+      short: "Couldn't read the last loop",
       broken: true,
     }
   }
@@ -258,6 +265,8 @@ export const readLoop = (file: string): ReadLoop => {
   } catch (error) {
     return {
       problem: `Couldn't open the last loop (${file}): ${(error as Error).message}${keptAside(file)}`,
+      short:
+        "Couldn't open the last loop; it's copied aside before a new one is kept",
       broken: true,
     }
   }

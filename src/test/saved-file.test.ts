@@ -226,6 +226,22 @@ test('a file from a newer version names the way to open another', (t) => {
   )
 })
 
+test('an app that stops on a newer file says so in the same words', (t) => {
+  t.deepEqual(
+    newerFileText('/home/me/bank.json', {
+      what: 'patterns',
+      app: 'tDrums',
+      other: '--bank',
+      stops: true,
+    }),
+    {
+      text: 'A newer tDrums saved the patterns; update tDrums to open the file, or use --bank to open another file. tDrums stopped and left /home/me/bank.json as it is.',
+      short:
+        'A newer tDrums saved the patterns; update tDrums to open the file',
+    }
+  )
+})
+
 test('a save problem shows until a save works, and saving keeps trying', async (t) => {
   const directory = folder()
   // A folder in the way: the save fails until it goes.

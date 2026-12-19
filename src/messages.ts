@@ -67,6 +67,15 @@ export type NoticeOptions = {
   it.
   */
   readonly lasting?: boolean
+  /**
+  News that can wait its turn, such as "tpiano joined in time": while
+  another notice shows, it waits until that one has faded, been hidden with
+  Esc or been cleared, then shows for its own few seconds. Notices that wait
+  show in the order given, and one the same as a notice showing or waiting
+  isn't added again. A problem never holds it back: a notice shows over a
+  problem as always. `SyncFollower` gives its news this way.
+  */
+  readonly wait?: boolean
 }
 
 export type ProblemOptions = {
@@ -103,6 +112,10 @@ messages.dismiss() // on Esc
 */
 export class MessageBoard {
   private notes: Notice | undefined
+  /**
+  Notices given with `wait`, waiting for the one showing to go.
+  */
+  private readonly waiting: Array<{ text: string; short?: string }> = []
   private readonly problemList: Problem[] = []
   /**
   When each problem was given, in the order of `problemList`.
@@ -123,12 +136,13 @@ export class MessageBoard {
   }
 
   /**
-  Show a notice for a few seconds, in place of any notice before it.
-  Returns whether it was shown: a `once` notice already given isn't.
+  Show a notice for a few seconds, in place of any notice before it, or,
+  with `wait`, after it. Returns whether it was shown or will be: a `once`
+  notice already given isn't, nor a `wait` one already showing or waiting.
   */
   notice(
     text: string,
-    { short, once, lasting = false }: NoticeOptions = {}
+    { short, once, lasting = false, wait = false }: NoticeOptions = {}
   ): boolean {
     if (once !== undefined) {
       if (this.onceKeys.has(once)) {
@@ -138,15 +152,31 @@ export class MessageBoard {
       this.onceKeys.add(once)
     }
 
-    this.notes = {
-      kind: 'notice',
-      text,
-      ...(short !== undefined && { short }),
-      until: lasting ? Infinity : this.now() + this.noticeMs,
-      given: ++this.given,
+    if (wait) {
+      this.advance()
+      if (this.noticeLive()) {
+        if (
+          this.notes?.text === text ||
+          this.waiting.some((each) => each.text === text)
+        ) {
+          return false
+        }
+
+        this.waiting.push({ text, ...(short !== undefined && { short }) })
+        return true
+      }
     }
+
+    this.show(text, short, lasting)
     this.changed()
     return true
+  }
+
+  /**
+  How many notices wait for the one showing to go.
+  */
+  get waitingNotices(): number {
+    return this.waiting.length
   }
 
   /**
@@ -219,6 +249,8 @@ export class MessageBoard {
     ) {
       this.notes = undefined
       hid = true
+      // The notice was read: the next waiting one takes its place.
+      this.advance()
     }
 
     if (hid) {
@@ -237,6 +269,7 @@ export class MessageBoard {
     }
 
     this.notes = undefined
+    this.advance()
     this.changed()
   }
 
@@ -246,6 +279,7 @@ export class MessageBoard {
   problems, else the notice while it lasts, else nothing.
   */
   current(): ShownMessage | undefined {
+    this.advance()
     const shown = this.problemList.findLastIndex((each) => !each.dismissed)
     const { notes } = this
     const live = notes !== undefined && notes.until > this.now()
@@ -286,6 +320,7 @@ export class MessageBoard {
   has faded already.
   */
   nextChange(): number | undefined {
+    this.advance()
     const { notes } = this
     if (notes === undefined || notes.until === Infinity) {
       return undefined
@@ -302,6 +337,36 @@ export class MessageBoard {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
+    }
+  }
+
+  private show(text: string, short: string | undefined, lasting = false): void {
+    this.notes = {
+      kind: 'notice',
+      text,
+      ...(short !== undefined && { short }),
+      until: lasting ? Infinity : this.now() + this.noticeMs,
+      given: ++this.given,
+    }
+  }
+
+  private noticeLive(): boolean {
+    return this.notes !== undefined && this.notes.until > this.now()
+  }
+
+  /**
+  Once no notice shows, the first one waiting takes the line, for its own
+  few seconds from now. Read lazily, as fading is, so no timer is needed:
+  `nextChange` then says when that one fades.
+  */
+  private advance(): void {
+    if (this.noticeLive()) {
+      return
+    }
+
+    const next = this.waiting.shift()
+    if (next !== undefined) {
+      this.show(next.text, next.short)
     }
   }
 

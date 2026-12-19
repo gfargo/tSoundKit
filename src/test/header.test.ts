@@ -53,6 +53,11 @@ test('sound problems have a short form and are never dropped', (t) => {
     short: 'no sound',
     problem: true,
   })
+  t.like(soundPart({ player: 'sox', failed: true }), {
+    text: 'sound: sox failed',
+    short: 'no sound',
+    problem: true,
+  })
   t.like(soundPart({ player: 'powershell', looseTiming: true }), {
     text: 'sound: powershell (loose timing)',
     short: 'loose timing',

@@ -1504,20 +1504,48 @@ export type BeatLink = {
   close(): void
 }
 
+/**
+What `LoopSync` needs of a looper: tSoundKit's `Looper`, or an app's own
+looper (a fork, or a stand-in in tests) with the same few members.
+*/
+export type SyncedLooper = {
+  /**
+  Set to the `LoopSync` while it keeps the looper on the grid, and back to
+  `undefined` by `dispose`.
+  */
+  grid: LoopGrid | undefined
+  /**
+  Set by `LoopSync` to hear tempo changes made in the app.
+  */
+  onTempo: ((tempo: number) => void) | undefined
+  readonly tempo: number
+  /**
+  Take another app's tempo without passing it back.
+  */
+  followTempo(tempo: number): void
+}
+
 export type LoopSyncOptions = {
   link: BeatLink
   /**
   When the output's frames are heard, on the link's clock.
   */
   clock: FrameClock
-  looper: Looper
+  /**
+  The looper to keep on the grid: a `Looper`, or any looper with the
+  members of `SyncedLooper`.
+  */
+  looper: SyncedLooper
   /**
   The app's `SyncFollower` on the same link, made first, with a `setTempo`
   that gives the looper the tempo (`looper.followTempo`). The follower then
   takes the grid's tempo for the looper, only within its `range`, and says
   what changed; the looper's own tempo goes to it, and `LoopSync` only lines
   the bars up. One tempo follower, so the looper never follows past the
-  app's range.
+  app's range: while the grid's tempo is out of it (`follower.inTime`
+  false), the follower holds the looper at the nearest end of the range,
+  so it plays slower or faster than the others until the grid's tempo
+  comes back in range, and then takes it again.
   */
   follower?: SyncFollower
   /**
@@ -1542,7 +1570,7 @@ grid's tempo itself, within `range`.
 export class LoopSync implements LoopGrid {
   private readonly link: BeatLink
   private readonly clock: FrameClock
-  private readonly looper: Looper
+  private readonly looper: SyncedLooper
   private readonly stopListening: () => void
 
   constructor({

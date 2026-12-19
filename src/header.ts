@@ -191,6 +191,9 @@ export type SoundState = {
   readonly noPlayer?: boolean
   /**
   The player was found but stopped working, and the app gave up on it.
+  With `player`, the one that played last and gave up ("sound: sox
+  failed"); without it, players were tried and none started ("sound:
+  failed").
   */
   readonly failed?: boolean
   /**
@@ -204,11 +207,12 @@ The sound part of the header: nothing while a player works as it should,
 or is still starting. When the player turned the sound off, "sound: off"
 (short "no sound"), and when they muted it, "muted": plain, never dropped,
 not problems. When something is wrong, a problem, never dropped and drawn
-in the error colour: "sound: no player", "sound: failed" or "sound:
-powershell (loose timing)", each with a short form.
+in the error colour: "sound: no player", "sound: failed" ("sound: sox
+failed" when `player` names the one that gave up) or "sound: powershell
+(loose timing)", each with a short form.
 */
 export const soundPart = ({
-  player = 'player',
+  player,
   off = false,
   muted = false,
   noPlayer = false,
@@ -224,12 +228,16 @@ export const soundPart = ({
   }
 
   if (failed) {
-    return { text: 'sound: failed', short: 'no sound', problem: true }
+    return {
+      text: player === undefined ? 'sound: failed' : `sound: ${player} failed`,
+      short: 'no sound',
+      problem: true,
+    }
   }
 
   if (looseTiming) {
     return {
-      text: `sound: ${player} (loose timing)`,
+      text: `sound: ${player ?? 'player'} (loose timing)`,
       short: 'loose timing',
       problem: true,
     }

@@ -83,7 +83,9 @@ export class AppOutput {
 
   /**
   The player the sound goes to, or `off` when there is none: turned off,
-  none found, or every player stopped.
+  none found, or every player stopped. It is the player's name once it has
+  started, also with a launcher that never attaches a sink (as tests'
+  launchers may), never the stream's `none` from before.
   */
   get name(): string {
     return this.kind === 'silent' || this.gaveUp ? 'off' : this.stream.name
@@ -106,8 +108,9 @@ export class AppOutput {
   /**
   How the sound stands, for `soundPart` from `@gfargo/tsoundkit/header`:
   `off` when it was turned off, `noPlayer` when none was found, `failed`
-  when none started or the player gave up, and the player's name while it
-  plays.
+  when none started, `failed` with the player's name when the one playing
+  gave up ("sound: sox failed": the name says which player to look at), and
+  the player's name while it plays.
   */
   get sound(): SoundState {
     if (this.silence !== undefined) {

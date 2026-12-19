@@ -97,7 +97,9 @@ rejected with:
 
 - a cancelled export: "Export cancelled; nothing was saved"
 - a file that's there (`ExportExists`, or any `EEXIST`): "loop.wav is there
-  already; nothing was saved"
+  already; nothing was saved". The file is the error's own, else `file`,
+  else the `path` the file system's error names, as a plain `wx` open's
+  does"
 - too long (`wavLengthProblem`'s wording): "Too long for a WAV file: 25
   minutes, and the most is 20; nothing was saved"
 - any other error, with `file`: "Couldn't write loop.wav: ENOSPC: no space
@@ -119,7 +121,10 @@ export const nothingSavedText = (
   const error = reason instanceof Error ? reason : new Error(String(reason))
   const { code } = error as NodeJS.ErrnoException
   if (code === 'EEXIST') {
-    const named = error instanceof ExportExists ? error.file : file
+    const named =
+      error instanceof ExportExists
+        ? error.file
+        : (file ?? (error as NodeJS.ErrnoException).path)
     return named === undefined
       ? `The file is there already${end}`
       : `${path.basename(named)} is there already${end}`

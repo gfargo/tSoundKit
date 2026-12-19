@@ -67,6 +67,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/chords`      | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
 | `@gfargo/tsoundkit/fx`          | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | `@gfargo/tsoundkit/fx-link`     | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
+| `@gfargo/tsoundkit/fx-protocol` | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`      | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`    | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
 | `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
@@ -188,12 +189,12 @@ soundPart(output.sound)
 | `--output none` or `off`                            | `{off: true}`                           | sound: off                   |
 | No player installed, or the one asked for isn't     | `{noPlayer: true}`                      | sound: no player             |
 | Players were tried and none started                 | `{failed: true}`                        | sound: failed                |
-| The player stopped later and none would start again | `{player: 'sox', failed: true}`         | sound: failed                |
+| The player stopped later and none would start again | `{player: 'sox', failed: true}`         | sound: sox failed            |
 | A file player plays (see `files`)                   | `{player: 'afplay', looseTiming: true}` | sound: afplay (loose timing) |
 
-Add the app's own states to it, such as `{...output.sound, muted}`.
+Add the app's own states to it, such as `{...output.sound, muted}`. After a give-up, `player` stays in `sound` on purpose: it names the player that played and stopped, so the header says which one to look at ("sound: sox failed"), where "sound: failed" alone means several were tried and none started. Both shorten to "no sound".
 
-`problems` says why players that were tried didn't start, as "sox didn't start: no audio device". When none could be tried, it says why instead: what to install (`installHint`), "Couldn't find mpv" for a `--stream` or `--player` command that isn't there, or why the player `--output` names can't be used ("sox isn't installed. Installed here: ffplay."). An empty or blank `--stream ""` is the same as none given, so it clears a `stream` setting rather than failing.
+`problems` says why players that were tried didn't start, as "sox didn't start: no audio device?": the player's own words when it named a failure, or, when it quit at once with nothing useful to say (SoX prints only "Done."), what that most likely means for that player (`StreamPlayer.quietExit`). When none could be tried, it says why instead: what to install (`installHint`), "Couldn't find mpv" for a `--stream` or `--player` command that isn't there, or why the player `--output` names can't be used ("sox isn't installed. Installed here: ffplay."). An empty or blank `--stream ""` is the same as none given, so it clears a `stream` setting rather than failing.
 
 The options apps differ in:
 
@@ -542,9 +543,9 @@ const parts = headerParts([
 return <HeaderLine parts={parts} width={columns} />
 ```
 
-`soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") for a player that stopped working, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
+`soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") when no player started, "sound: sox failed" ("no sound") when the player that was playing gave up, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
 
-`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/header` or `/ink`.
+`FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/fx-protocol`, `/header` or `/ink`.
 
 ### Messages
 
@@ -566,6 +567,7 @@ messages.problem('No sound player: install SoX', {
 messages.resolve('player') // once one is found
 messages.notice('Exporting…', { lasting: true }) // until replaced
 messages.notice('Exported song.mid') // replaces it, and fades
+messages.notice('tpiano joined in time', { wait: true }) // after it fades
 if (key.escape && messages.dismiss()) return // Esc hid a message
 
 function Messages({ width }: { width: number }) {
@@ -574,6 +576,8 @@ function Messages({ width }: { width: number }) {
 ```
 
 The line shows whichever is newer: the notice, while it lasts, or the newest problem not dismissed. So a notice given while a problem stands ("Press \\ again to clear") shows for its few seconds, and then the problem comes back. Esc (`dismiss()`) hides the problems and leaves the notice showing; with no problem to hide, it hides the notice, unless that is a lasting one. It returns whether it hid anything. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
+
+News that can wait its turn takes `{ wait: true }`: while another notice shows, it queues until that one has faded, been hidden with Esc (the player has read it) or been cleared with `clearNotice()`, then shows for its own few seconds. Waiting notices show in the order given; one the same as a notice showing or waiting isn't added again (`notice` returns false), and `waitingNotices` counts them. Behind a lasting notice it waits until that is replaced or cleared. Problems never hold it back. `SyncFollower` gives its join, leave and lead news this way when given the board as `messages`, so apps need no wait logic of their own.
 
 ### Text that fits
 
@@ -685,7 +689,7 @@ try {
 
 `exportWav` writes over a file that's there, in one step, as it always has. `replace: false` refuses one instead, with `ExportExists` ("loop.wav is there already", `code` `EEXIST`): it is checked before any work is done, and again as the file is written, without a race: the audio goes to a temporary file that is then hard-linked into place, which fails if the name has been taken meanwhile (`writeFileNewAsync` from `@gfargo/tsoundkit/autosave`; a disk without hard links gets an exclusive copy). Use it for a name the app picked itself, and leave `replace` as it is for an `export` command's `--force`.
 
-`nothingSavedText(reason, { file })` words an export that didn't happen, the same in every app: the reason, then "; nothing was saved". It takes the reason, or what the export rejected with: "Export cancelled; nothing was saved", "loop.wav is there already; nothing was saved", "Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved", or "Couldn't write loop.wav: …; nothing was saved".
+`nothingSavedText(reason, { file })` words an export that didn't happen, the same in every app: the reason, then "; nothing was saved". It takes the reason, or what the export rejected with: "Export cancelled; nothing was saved", "loop.wav is there already; nothing was saved", "Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved", or "Couldn't write loop.wav: …; nothing was saved". For a file that's there, the name comes from an `ExportExists`, else `file`, else the `path` of the file system's own `EEXIST` error, so a plain `{ flag: 'wx' }` write needs no `file`.
 
 The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices (`onProgress` hears each fraction a slice yields, then 1 once the work is done, even when the last slice said 1 already, so a progress line always ends on 100%), and `finishSlices(work)` runs it at once, for the command line and tests.
 
@@ -849,7 +853,7 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
-Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240.
+Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240. While the grid's tempo is out of range, the looper is held at the nearest end of it, playing slower or faster than the others, until the tempo comes back. `looper` is typed by what `LoopSync` uses (`SyncedLooper`: `grid`, `onTempo`, `tempo`, `followTempo`), so an app's own looper works as well as tSoundKit's `Looper`.
 
 ```ts
 const follower = new SyncFollower(link, {
@@ -864,6 +868,8 @@ const loopSync = new LoopSync({ link, clock, looper, follower })
 ```
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
+
+When the kept loop can't be used, `readLoop` gives a `problem` that names the file and the reason, and a `short` without the path that fits a narrow line, as `loadSavedFile` does: `messages.problem(read.problem, { short: read.short, id: 'loop' })`.
 
 ## Playing the apps together
 
@@ -938,6 +944,12 @@ follower?.close() // on quit
 ```
 
 The follower takes the grid's tempo and starts listening as it is made, so its callbacks can run before `followSync` has even returned. To wire the app up first, pass `autoStart: false` and call `follower.start()` once it is ready; `start` does nothing a second time or after `dispose`. Who joined or left and taking the lead are news that can wait: they go to `news` when it is given (`say` otherwise), so an app can hold them while another message shows rather than have them replace it. Tempo changes and problems still go to `say` and `problem` at once.
+
+The simplest wiring is to give the follower the app's `MessageBoard` as `messages`: then `say` is a notice, `news` a notice that waits its turn (`notice(message, { wait: true })`, see above), and being out of time a problem with the id `sync`, resolved when the tempo comes back. A `say` or `news` given as well wins for that one, and so do `problem` and `resolve`, which go together.
+
+```ts
+const { follower } = await followSync({ ...sync, messages }) // no say, news, problem or resolve needed
+```
 
 `SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
 
@@ -1041,7 +1053,7 @@ Saves from the timer are written in the background: everything but the final ren
 
 `loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
 
-`problem` leads with what happened and what became of the file, in a few words, then gives the file's full path and the reason, so a line cut at 80 columns still says what matters; `short` is those few words alone, for a `MessageBoard` problem's `short`. A file from a newer version gets the same wording in every app, from `newerFileText(file, { what, app, other })`: "A newer tDrums saved the patterns; update tDrums to open the file, or use --bank to open another file. tDrums started fresh and won't save over …/bank.json." (`other` names the flag, and is passed to `loadSavedFile` too). An app that stops on such a file, as a command does, can say it the same way.
+`problem` leads with what happened and what became of the file, in a few words, then gives the file's full path and the reason, so a line cut at 80 columns still says what matters; `short` is those few words alone, for a `MessageBoard` problem's `short`. A file from a newer version gets the same wording in every app, from `newerFileText(file, { what, app, other })`: "A newer tDrums saved the patterns; update tDrums to open the file, or use --bank to open another file. tDrums started fresh and won't save over …/bank.json." (`other` names the flag, and is passed to `loadSavedFile` too). An app that stops on such a file, as a command does, passes `stops: true` and says it the same way, ending "tDrums stopped and left …/bank.json as it is." instead; the short form is the same.
 
 ```ts
 import {
