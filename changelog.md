@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/gfargo/tSoundKit/compare/v0.30.1...v0.31.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* **worker:** saveSliceSet job that encodes and writes a set on the worker thread ([#168](https://github.com/gfargo/tSoundKit/issues/168)) ([205f017](https://github.com/gfargo/tSoundKit/commit/205f017099db4b93e62b017863b75b7b9fc1b569))
+
 ## [0.30.1](https://github.com/gfargo/tSoundKit/compare/v0.30.0...v0.30.1) (2026-12-19)
 
 
