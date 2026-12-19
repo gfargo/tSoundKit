@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.30.0](https://github.com/gfargo/tSoundKit/compare/v0.29.0...v0.30.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* **worker:** heavy audio work on worker threads, with cancelling, crashes as values and an in-process fallback ([#165](https://github.com/gfargo/tSoundKit/issues/165)) ([e27846d](https://github.com/gfargo/tSoundKit/commit/e27846d13c1e7059f0db8ea4d9c8d535400b13cd))
+
+
+### 🐞 Bug Fixes
+
+* calibrate footers, unavailable adds to the default text, scheduleNoteForm, syncPartnersText self option ([#163](https://github.com/gfargo/tSoundKit/issues/163)) ([89d2d73](https://github.com/gfargo/tSoundKit/commit/89d2d73573bdcd5aeb39bd7c6b232aa07e04bb96))
+
 ## [0.29.0](https://github.com/gfargo/tSoundKit/compare/v0.28.0...v0.29.0) (2026-12-19)
 
 
