@@ -106,8 +106,9 @@ export class AppOutput {
   /**
   How the sound stands, for `soundPart` from `@gfargo/tsoundkit/header`:
   `off` when it was turned off, `noPlayer` when none was found, `failed`
-  when none started or the player gave up, and the player's name while it
-  plays.
+  when none started, `failed` with the player's name when the one playing
+  gave up ("sound: sox failed": the name says which player to look at), and
+  the player's name while it plays.
   */
   get sound(): SoundState {
     if (this.silence !== undefined) {

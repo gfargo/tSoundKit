@@ -188,12 +188,12 @@ soundPart(output.sound)
 | `--output none` or `off`                            | `{off: true}`                           | sound: off                   |
 | No player installed, or the one asked for isn't     | `{noPlayer: true}`                      | sound: no player             |
 | Players were tried and none started                 | `{failed: true}`                        | sound: failed                |
-| The player stopped later and none would start again | `{player: 'sox', failed: true}`         | sound: failed                |
+| The player stopped later and none would start again | `{player: 'sox', failed: true}`         | sound: sox failed            |
 | A file player plays (see `files`)                   | `{player: 'afplay', looseTiming: true}` | sound: afplay (loose timing) |
 
-Add the app's own states to it, such as `{...output.sound, muted}`.
+Add the app's own states to it, such as `{...output.sound, muted}`. After a give-up, `player` stays in `sound` on purpose: it names the player that played and stopped, so the header says which one to look at ("sound: sox failed"), where "sound: failed" alone means several were tried and none started. Both shorten to "no sound".
 
-`problems` says why players that were tried didn't start, as "sox didn't start: no audio device". When none could be tried, it says why instead: what to install (`installHint`), "Couldn't find mpv" for a `--stream` or `--player` command that isn't there, or why the player `--output` names can't be used ("sox isn't installed. Installed here: ffplay."). An empty or blank `--stream ""` is the same as none given, so it clears a `stream` setting rather than failing.
+`problems` says why players that were tried didn't start, as "sox didn't start: no audio device?": the player's own words when it named a failure, or, when it quit at once with nothing useful to say (SoX prints only "Done."), what that most likely means for that player (`StreamPlayer.quietExit`). When none could be tried, it says why instead: what to install (`installHint`), "Couldn't find mpv" for a `--stream` or `--player` command that isn't there, or why the player `--output` names can't be used ("sox isn't installed. Installed here: ffplay."). An empty or blank `--stream ""` is the same as none given, so it clears a `stream` setting rather than failing.
 
 The options apps differ in:
 
@@ -542,7 +542,7 @@ const parts = headerParts([
 return <HeaderLine parts={parts} width={columns} />
 ```
 
-`soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") for a player that stopped working, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
+`soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") when no player started, "sound: sox failed" ("no sound") when the player that was playing gave up, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
 
 `FxSend.state` is what tFx last said about the app's strip, or `undefined` while it isn't linked, and `send.onStateChange(listener)` hears each change, from anywhere in the app, as `onState` does. `useFxState(send)` keeps a component up to date with it. Sending is unchanged. Its type, `HubState`, can be named from `@gfargo/tsoundkit/fx-link`, `/header` or `/ink`.
 

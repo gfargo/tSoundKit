@@ -275,7 +275,7 @@ test('when the player gives up later, the sound shows failed', async (t) => {
   t.regex(problems[0]!, /no other player started/v)
   // The result follows the output.
   t.deepEqual(opened.sound, { player: 'pacat', failed: true })
-  t.is(soundPart(opened.sound)?.text, 'sound: failed')
+  t.is(soundPart(opened.sound)?.text, 'sound: pacat failed')
   output.close()
 })
 
