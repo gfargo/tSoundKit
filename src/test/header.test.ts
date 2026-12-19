@@ -4,7 +4,11 @@ import {
   fxPart,
   headerParts,
   headerWidth,
+  playPart,
+  recordParts,
+  showWait,
   soundPart,
+  tempoPart,
   unlessDefault,
   type HeaderPart,
 } from '../header.js'
@@ -178,4 +182,64 @@ test('a part with wordings between takes each before its short text', (t) => {
   const fixed = [{ text: 'tBand' }, { ...sync, drop: undefined }]
   t.deepEqual(texts(fitHeader(fixed, 22)), ['tBand', 'sync: following'])
   t.deepEqual(texts(fitHeader(fixed, 20)), ['tBand', 'sync: follow'])
+})
+
+test('playPart, tempoPart and recordParts', (t) => {
+  t.deepEqual(playPart({ playing: false }), { text: '■ stopped', short: '■' })
+  t.deepEqual(playPart({ playing: true }), {
+    text: '▶ playing',
+    short: '▶',
+    bold: true,
+    color: 'playing',
+  })
+  t.deepEqual(tempoPart(120), { text: '120 BPM', strong: '120' })
+  t.deepEqual(tempoPart(92.54), { text: '92.5 BPM', strong: '92.5' })
+  t.deepEqual(recordParts({ armed: false, rolling: true }), [])
+  t.deepEqual(recordParts({ armed: true, rolling: false }), [
+    { text: '● REC', dim: true },
+  ])
+  t.deepEqual(
+    recordParts({
+      armed: true,
+      rolling: false,
+      countingIn: 3,
+      countInDrop: 3.5,
+    }),
+    [
+      { text: '● REC', dim: true, drop: 3.5 },
+      { text: 'count-in 3', bold: true, color: 'wait' },
+    ]
+  )
+  t.deepEqual(recordParts({ armed: true, rolling: true, bar: 2 }), [
+    { text: '● REC bar 2', bold: true, color: 'record' },
+  ])
+  t.deepEqual(recordParts({ armed: true, rolling: true }), [
+    { text: '● REC', bold: true, color: 'record' },
+  ])
+})
+
+test('showWait counts down in the playing part, in the room it and the line’s end have', (t) => {
+  const wait = { startsAt: 2, now: 0, tempo: 120 }
+  const line = [
+    { text: 'tBass', bold: true },
+    playPart({ playing: true, wait }),
+    tempoPart(120),
+  ]
+  t.deepEqual(texts(showWait(line, 80)), [
+    'tBass',
+    'starts on the next bar, in 4 beats',
+    '120 BPM',
+  ])
+  const tight = showWait(line, 30)
+  t.deepEqual(texts(tight), ['tBass', 'in 4 beats', '120 BPM'])
+  t.true(headerWidth(tight) <= 30)
+  t.is(tight[1]!.color, 'wait')
+  t.true(tight[1]!.bold)
+  t.false('wait' in tight[1]!, 'the wait is not passed on')
+  const started = playPart({ playing: true, wait: { ...wait, now: 2 } })
+  t.deepEqual(
+    texts(showWait([started], 80)),
+    ['▶ playing'],
+    'once play has started, it says so'
+  )
 })

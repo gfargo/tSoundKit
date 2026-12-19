@@ -1,4 +1,5 @@
 import type { HubState } from './fx-protocol.js'
+import { barWait, type BarWait } from './sync.js'
 import { cellWidth } from './text.js'
 import type { ThemeToken } from './theme.js'
 
@@ -266,3 +267,140 @@ export const fxPart = (state: HubState | undefined): HeaderPart | undefined =>
         drop: DROP_FIRST,
         color: 'link',
       }
+
+/**
+A header part that can wait for the other apps' next bar: while `wait` is
+set, `showWait` puts the countdown in its place.
+*/
+export type WaitingPart = HeaderPart & {
+  /**
+  When play starts on the shared bar, from `--sync`, or nothing once it has.
+  */
+  readonly wait?: BarWait | undefined
+}
+
+/**
+The play part: "▶ playing", bold in the playing colour, or "■ stopped",
+with "▶" and "■" as their short texts. Give it the wait for the other apps'
+next bar, and `showWait` counts down the beats in its place.
+*/
+export const playPart = ({
+  playing,
+  wait,
+}: {
+  readonly playing: boolean
+  readonly wait?: BarWait | undefined
+}): WaitingPart =>
+  playing
+    ? {
+        text: '▶ playing',
+        short: '▶',
+        bold: true,
+        color: 'playing',
+        ...(wait !== undefined && { wait }),
+      }
+    : { text: '■ stopped', short: '■' }
+
+/**
+The tempo part, "120 BPM" with the number bold. A tempo with a fraction
+shows one decimal place, "92.5 BPM".
+*/
+export const tempoPart = (bpm: number): HeaderPart => {
+  const tempo = String(Math.round(bpm * 10) / 10)
+  return { text: `${tempo} BPM`, strong: tempo }
+}
+
+export type RecordState = {
+  /**
+  Recording is on: REC shows.
+  */
+  readonly armed: boolean
+  /**
+  The beats left to count in, while the count-in runs.
+  */
+  readonly countingIn?: number | undefined
+  /**
+  Notes are going in now: playing, and not waiting for a bar or a count-in.
+  REC is dim until then.
+  */
+  readonly rolling: boolean
+  /**
+  The bar of the take being made, shown after REC while it rolls.
+  */
+  readonly bar?: number | undefined
+  /**
+  The drop step of the dim REC while counting in, so the count, which
+  matters more, keeps its room. It stays by default.
+  */
+  readonly countInDrop?: number | undefined
+}
+
+/**
+The recording parts: nothing while recording is off; "● REC" dim while it
+is armed and waits; dim beside "count-in 3", bold in the waiting colour,
+while counting in; and "● REC bar 2", bold in the recording colour, while
+notes go in.
+*/
+export const recordParts = ({
+  armed,
+  countingIn,
+  rolling,
+  bar,
+  countInDrop,
+}: RecordState): HeaderPart[] => {
+  if (!armed) {
+    return []
+  }
+
+  if (countingIn !== undefined) {
+    return [
+      {
+        text: '● REC',
+        dim: true,
+        ...(countInDrop !== undefined && { drop: countInDrop }),
+      },
+      { text: `count-in ${countingIn}`, bold: true, color: 'wait' },
+    ]
+  }
+
+  if (!rolling) {
+    return [{ text: '● REC', dim: true }]
+  }
+
+  return [
+    {
+      text: `● REC${bar === undefined ? '' : ` bar ${bar}`}`,
+      bold: true,
+      color: 'record',
+    },
+  ]
+}
+
+/**
+The parts that fit in `width`, as `fitHeader` leaves them, with each part
+that waits for the other apps' next bar saying so instead: "starts on the
+next bar, in 3 beats" down to "in 3", bold in the waiting colour, the
+longest that fits in the room the part had and any left at the end of the
+line, so the other parts stay put.
+
+```ts
+<HeaderLine parts={showWait(parts, width)} width={width} />
+```
+*/
+export const showWait = (
+  parts: readonly WaitingPart[],
+  width: number
+): HeaderPart[] => {
+  const shown: readonly WaitingPart[] = fitHeader(parts, width)
+  const spare = Math.max(0, width - headerWidth(shown))
+  return shown.map(({ wait, ...part }) => {
+    if (wait === undefined) {
+      return part
+    }
+
+    const text = barWait({ ...wait, room: cellWidth(part.text) + spare })
+    return text === undefined
+      ? part
+      : { text, bold: part.bold, color: 'wait' as const }
+  })
+}

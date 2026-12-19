@@ -8,6 +8,7 @@
   "author": "Griffen Fargo <ghfargo@gmail.com>",
   "type": "module",
   "exports": {
+    "./app-help": "./dist/app-help.js",
     "./arp": "./dist/arp.js",
     "./autosave": "./dist/autosave.js",
     "./calibrate": "./dist/calibrate.js",
@@ -22,6 +23,7 @@
     "./fx-link": "./dist/fx-link.js",
     "./fx-protocol": "./dist/fx-protocol.js",
     "./header": "./dist/header.js",
+    "./help-text": "./dist/help-text.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",
     "./key-tracker": "./dist/key-tracker.js",
@@ -42,6 +44,7 @@
     "./settings": "./dist/settings.js",
     "./shots": "./dist/shots.js",
     "./slices": "./dist/slices.js",
+    "./start": "./dist/start.js",
     "./stream": "./dist/stream.js",
     "./sync": "./dist/sync.js",
     "./synth": "./dist/synth.js",
