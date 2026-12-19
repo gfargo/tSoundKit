@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { writeFileAtomic } from './autosave.js'
+import { keysSettingReason } from './keymap.js'
 import { splitCommand } from './players.js'
 
 /**
@@ -80,7 +81,11 @@ export const settingsPath = (
     : path.posix.join(directory, SETTINGS_FILE)
 }
 
-export type SettingType = 'string' | 'number' | 'boolean'
+/**
+The kinds of value a setting holds. `object` is a JSON object, such as the
+`keys` setting's actions and keys.
+*/
+export type SettingType = 'string' | 'number' | 'boolean' | 'object'
 
 /**
 The settings an app reads, by name, with the kind of value each holds.
@@ -89,8 +94,11 @@ Anything else in the file is left alone and not read.
 export type SettingsSchema = Record<string, SettingType>
 
 /**
-The settings every app shares: the sound output, the commands that play
-raw audio or a .wav file, and the output latency in seconds.
+The settings every app has shared from the start: the sound output, the
+commands that play raw audio or a .wav file, and the output latency in
+seconds. Newer shared settings are in `ALL_SHARED_SETTINGS` and stay out of
+this one, so an app that spreads it, or checks every name in it, reads and
+builds the same as before.
 */
 export const SHARED_SETTINGS = {
   output: 'string',
@@ -99,11 +107,26 @@ export const SHARED_SETTINGS = {
   latency: 'number',
 } as const satisfies SettingsSchema
 
+/**
+Every shared setting: `SHARED_SETTINGS`, how much bigger to make the
+player's buffer (`playerBuffer`, passed to `streamPlayers` as
+`bufferScale`), and the user's own keys for the shared actions (`keys`,
+read with `resolveKeyMap` from `keymap`). An app takes the newer ones by
+name, from here or with `sharedSettings`.
+*/
+export const ALL_SHARED_SETTINGS = {
+  ...SHARED_SETTINGS,
+  playerBuffer: 'number',
+  keys: 'object',
+} as const satisfies SettingsSchema
+
 type ValueOf<T extends SettingType> = T extends 'string'
   ? string
   : T extends 'number'
     ? number
-    : boolean
+    : T extends 'object'
+      ? Readonly<Record<string, unknown>>
+      : boolean
 
 export type SettingValues<S extends SettingsSchema> = {
   [K in keyof S]?: ValueOf<S[K]>
@@ -129,6 +152,15 @@ export type LoadSettingsOptions<S extends SettingsSchema> = {
   is named in `problems` and left out, like one of the wrong kind.
   */
   checks?: SettingChecks<S>
+  /**
+  The app's name, such as `tSynth`. Given it, a shared setting in the file
+  that the schema doesn't read is named in `problems` instead of being
+  passed over in silence: `"player" in settings.json has no effect in
+  tSynth, so it was skipped`. Build the schema from `sharedSettings` with
+  the shared settings the app takes. Default none: nothing is said, as
+  before.
+  */
+  app?: string
 }
 
 /**
@@ -146,6 +178,26 @@ export const latencyReason = (value: number | undefined): string | undefined =>
   (Number.isFinite(value) && value >= 0 && value <= MAX_LATENCY)
     ? undefined
     : `must be a number of seconds from 0 to ${MAX_LATENCY}`
+
+/**
+Most the `playerBuffer` setting can be: four times each player's own
+buffer. `streamPlayers` takes up to `MAX_BUFFER_SCALE` (8) from code, but
+past 4 the delay is long enough to hear on every key.
+*/
+export const MAX_PLAYER_BUFFER = 4
+
+/**
+Why a `playerBuffer` can't be used, worded to follow its name, or undefined
+when it is fine or not set. It must be a number from 1 (each player's own
+buffer, the default) to `MAX_PLAYER_BUFFER`.
+*/
+export const playerBufferReason = (
+  value: number | undefined
+): string | undefined =>
+  value === undefined ||
+  (Number.isFinite(value) && value >= 1 && value <= MAX_PLAYER_BUFFER)
+    ? undefined
+    : `must be a number from 1 to ${MAX_PLAYER_BUFFER}`
 
 /**
 Checks a latency flag. Returns why it can't be used, such as `--latency
@@ -205,14 +257,65 @@ const commandCheck: SettingCheck<string> = (value) => {
 
 /**
 Checks for the settings every app shares: `stream` and `player` must be
-commands that can be split into words, and `latency` must be from 0 to
-MAX_LATENCY seconds.
+commands that can be split into words, `latency` must be from 0 to
+MAX_LATENCY seconds, `playerBuffer` from 1 to MAX_PLAYER_BUFFER, and
+`keys` must give each action a key or a list of keys (which keys an app can
+use is `resolveKeyMap`'s to say).
 */
 export const SHARED_SETTING_CHECKS = {
   stream: commandCheck,
   player: commandCheck,
   latency: latencyReason,
-} as const satisfies SettingChecks<typeof SHARED_SETTINGS>
+  playerBuffer: playerBufferReason,
+  keys: keysSettingReason,
+} as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
+
+export type SharedSettingName = keyof typeof ALL_SHARED_SETTINGS
+
+export type SharedSettings<N extends SharedSettingName> = {
+  /**
+  The shared settings the app takes, for its schema.
+  */
+  schema: Pick<typeof ALL_SHARED_SETTINGS, N>
+  /**
+  Their checks, for its `checks`.
+  */
+  checks: Pick<
+    typeof SHARED_SETTING_CHECKS,
+    N & keyof typeof SHARED_SETTING_CHECKS
+  >
+}
+
+/**
+The shared settings an app takes, with their checks, so it reads only
+those. With `app` given to `loadSettings`, the other shared settings get a
+problem saying they have no effect there.
+
+```ts
+const shared = sharedSettings(['output', 'stream', 'latency', 'playerBuffer', 'keys'])
+loadSettings(
+  file,
+  { ...shared.schema, tempo: 'number' },
+  { checks: { ...shared.checks, tempo: rangeCheck(40, 240) }, app: 'tSynth' }
+)
+```
+*/
+export const sharedSettings = <N extends SharedSettingName>(
+  takes: readonly N[]
+): SharedSettings<N> => {
+  const schema: Record<string, SettingType> = {}
+  const checks: Record<string, unknown> = {}
+  for (const name of takes) {
+    schema[name] = ALL_SHARED_SETTINGS[name]
+    if (Object.hasOwn(SHARED_SETTING_CHECKS, name)) {
+      checks[name] =
+        SHARED_SETTING_CHECKS[name as keyof typeof SHARED_SETTING_CHECKS]
+    }
+  }
+
+  const picked: Record<'schema' | 'checks', unknown> = { schema, checks }
+  return picked as SharedSettings<N>
+}
 
 export type LoadedSettings<S extends SettingsSchema> = {
   values: SettingValues<S>
@@ -233,10 +336,33 @@ const kindReason: Record<SettingType, string> = {
   number: 'must be a number',
   string: 'must be a string',
   boolean: 'must be true or false',
+  object: 'must be a JSON object',
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+The shared settings in the file that the app's schema doesn't read, as
+problems.
+*/
+const unusedShared = (
+  inFile: ReadonlyMap<string, unknown>,
+  schema: SettingsSchema,
+  file: string,
+  app: string
+): string[] =>
+  Object.keys(ALL_SHARED_SETTINGS)
+    .filter(
+      (name) =>
+        inFile.get(name) !== undefined &&
+        inFile.get(name) !== null &&
+        !Object.hasOwn(schema, name)
+    )
+    .map(
+      (name) =>
+        `"${name}" in ${file} has no effect in ${app}, so it was skipped`
+    )
 
 /**
 Read the settings an app knows from its settings file. A missing file reads
@@ -247,7 +373,7 @@ starts with its defaults.
 export const loadSettings = <S extends SettingsSchema>(
   file: string,
   schema: S,
-  { checks = {} }: LoadSettingsOptions<S> = {}
+  { checks = {}, app }: LoadSettingsOptions<S> = {}
 ): LoadedSettings<S> => {
   let text: string
   try {
@@ -293,7 +419,7 @@ export const loadSettings = <S extends SettingsSchema>(
     }
 
     if (
-      typeof value !== type ||
+      (type === 'object' ? !isObject(value) : typeof value !== type) ||
       (type === 'number' && !Number.isFinite(value))
     ) {
       problems.push(
@@ -311,6 +437,10 @@ export const loadSettings = <S extends SettingsSchema>(
     } else {
       problems.push(`"${name}" in ${file} ${reason}, so it was skipped`)
     }
+  }
+
+  if (app !== undefined) {
+    problems.push(...unusedShared(inFile, schema, file, app))
   }
 
   return { values: values as SettingValues<S>, raw, problems }

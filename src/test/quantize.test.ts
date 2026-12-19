@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover helpers no app uses yet, kept until a release drops them. */
+/* eslint-disable @typescript-eslint/no-deprecated -- These tests cover snapNote and snapTime, which no app uses, kept until a release drops them. */
 import test from 'ava'
 import {
   gridSeconds,
@@ -142,6 +142,17 @@ test('places a position in its pass of the loop', (t) => {
   t.deepEqual(placeInLoop(BAR * 2 + 24, BAR), { position: 24, pass: 2 })
   t.deepEqual(placeInLoop(-24, BAR), { position: BAR - 24, pass: -1 })
   t.deepEqual(placeInLoop(50, 0), { position: 50, pass: 0 })
+})
+
+test('placeInLoop gives what the tPiano and tBand loopers work out', (t) => {
+  // Both do `cycle = Math.floor(tick / loop)` and wrap the tick into the loop.
+  const wrap = (value: number, size: number) => ((value % size) + size) % size
+  for (let tick = -BAR * 2; tick <= BAR * 3; tick += 7) {
+    t.deepEqual(placeInLoop(tick, BAR), {
+      position: wrap(tick, BAR),
+      pass: Math.floor(tick / BAR),
+    })
+  }
 })
 
 test('a loop of no length, or no end, leaves the position as it is', (t) => {

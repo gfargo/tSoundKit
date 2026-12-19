@@ -173,10 +173,13 @@ const loopPlace = (
 
 /**
 Where a position falls in a loop of `loop`: the position from the loop's
-start, and which pass it is in, counting from 0.
+start, and which pass it is in, counting from 0. A position before the
+start is in pass -1 or earlier. A loop of 0 or less leaves the position as
+it is, in pass 0.
 
-@deprecated No app uses it: the loopers in tPiano and tBand place notes
-themselves. It stays for now and may go in a later release.
+The loopers in tPiano and tBand do this for every note they record, fold
+into a new loop, or move when snapping (`cycle = Math.floor(tick / loop)`
+and the tick wrapped), and can use this instead.
 */
 export const placeInLoop = (
   position: number,
