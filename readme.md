@@ -584,6 +584,48 @@ import { fileStamp, writeNewFile } from '@gfargo/tsoundkit/midi'
 writeNewFile(directory, `pattern-a-${fileStamp()}`, '.mid', bytes) // pattern-a-20261214-093005.mid
 ```
 
+## Exporting WAV files
+
+A WAV export from a key has to render minutes of audio while the app keeps playing and drawing. `exportWav` does it a slice at a time: it runs the app's own render, encodes the audio as a 16-bit WAV file, again a slice at a time, and writes it with `writeFileAtomicAsync`, so the sound plays on and a crash never leaves half a file. Between slices it gives the event loop a turn (`breathe`, a `setImmediate`), so the screen never freezes. One encoder carries its dither on from slice to slice, so the file is the same, byte for byte, as `encodeWav` makes in one go.
+
+The render is a generator that yields between slices of its work and returns the whole audio, interleaved. A slice may yield how far it has got, from 0 to 1, for the progress line:
+
+```ts
+import {
+  exportProgressText,
+  exportWav,
+  isExportCancelled,
+  type SliceWork,
+} from '@gfargo/tsoundkit/wav-export'
+
+function* renderLoop(loop: Loop): SliceWork<Float32Array> {
+  const audio = new Float32Array(loop.frames * 2)
+  for (let at = 0; at < loop.frames; at += 44_100) {
+    engine.renderInto(audio, at, Math.min(44_100, loop.frames - at))
+    yield at / loop.frames
+  }
+
+  return audio
+}
+
+const cancel = new AbortController() // abort it from a key
+try {
+  await exportWav(file, renderLoop(loop), {
+    sampleRate: 44_100,
+    seconds: loop.seconds, // over 20 minutes, refused before any work
+    signal: cancel.signal,
+    onProgress: (fraction) => say(exportProgressText('loop.wav', fraction)), // "Writing loop.wav… 40%"
+  })
+  say('Saved loop.wav')
+} catch (error) {
+  say(isExportCancelled(error) ? 'Export cancelled' : (error as Error).message)
+}
+```
+
+`seconds` is how long the audio plays, when the app knows before it renders: one longer than `MAX_WAV_SECONDS` (20 minutes, as the whole file is held in memory) is refused with `wavLengthProblem`'s wording, "Too long for a WAV file: 25 minutes, and the most is 20", before any work is done. `most` sets another limit. An aborted `signal` stops the export at the next slice and nothing is written; it rejects with `ExportCancelled`, an `AbortError`. `exportWav` resolves with the file's size in bytes. Pick a free name first (`freeExportBase`, with `fileStamp`); `write` takes the app's own writer instead of `writeFileAtomicAsync`.
+
+The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices, and `finishSlices(work)` runs it at once, for the command line and tests.
+
 ## Settings
 
 Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
