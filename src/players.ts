@@ -22,6 +22,12 @@ export type StreamPlayer = {
   them, so audio can't pile up in the pipe and play late.
   */
   progress?: (line: string) => PlayerProgress | undefined
+  /**
+  What it most likely means when the player quits at once without a useful
+  word, to follow its name: `no audio device?` for SoX, which prints only
+  "Done." then. Left out, the reason is its exit code.
+  */
+  quietExit?: string
 }
 
 /**
@@ -140,6 +146,12 @@ const clampScale = (scale: number | undefined): number =>
     : Math.min(MAX_BUFFER_SCALE, Math.max(1, scale))
 
 /**
+What a player that plays to the sound device most likely met when it quit
+at once and said nothing useful.
+*/
+const NO_DEVICE = 'no audio device?'
+
+/**
 The stream players worth trying on a platform, best first. `clientName` is
 how PulseAudio and PipeWire list the app in their volume controls.
 */
@@ -189,6 +201,7 @@ export const streamPlayers = (
     ],
     latency: 0.05 * scale,
     progress: soxProgress,
+    quietExit: NO_DEVICE,
   }
   const ffplay: StreamPlayer = {
     name: 'ffplay',
@@ -217,6 +230,7 @@ export const streamPlayers = (
     ],
     latency: 0.1,
     progress: ffplayProgress,
+    quietExit: NO_DEVICE,
   }
 
   if (
@@ -238,6 +252,7 @@ export const streamPlayers = (
           `--client-name=${clientName}`,
         ],
         latency: 0.03 * scale,
+        quietExit: 'no sound server running?',
       },
       {
         name: 'aplay',
@@ -256,6 +271,7 @@ export const streamPlayers = (
           '-',
         ],
         latency: 0.05 * scale,
+        quietExit: NO_DEVICE,
       },
       sox,
       ffplay,

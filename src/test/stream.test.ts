@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'ava'
-import type { StreamPlayer } from '../players.js'
+import { streamPlayers, type StreamPlayer } from '../players.js'
 import {
   AudioStream,
   failureReason,
   installHint,
+  isPlayerNoise,
   launchStreamPlayer,
   openStream,
   PLAY_HEADROOM,
@@ -828,6 +829,82 @@ test('the reason given is the last line that names a failure', (t) => {
   t.is(failureReason('', 3), 'quit with code 3')
 })
 
+// What SoX 14.4 prints with -V1 -S when its input ends at once: its input's
+// details, a progress line, and "Done." (from a run on macOS).
+const soxQuitAtOnce = [
+  '',
+  '-: (raw)',
+  '',
+  ' File Size: 0         ',
+  '  Encoding: Signed PCM    ',
+  '  Channels: 2 @ 16-bit   ',
+  'Samplerate: 44100Hz      ',
+  'Replaygain: off         ',
+  '  Duration: unknown      ',
+  '',
+  '\rIn:0.00% 00:00:00.00 [00:00:00.00] Out:0     [      |      ]        Clip:0    ',
+  'Done.',
+  '',
+].join('\n')
+
+test('a player that says nothing useful is reported by what quitting at once means for it', (t) => {
+  t.is(failureReason(soxQuitAtOnce, 0, 'no audio device?'), 'no audio device?')
+  t.is(failureReason(soxQuitAtOnce, 0), 'quit with code 0')
+  t.is(failureReason('Done.\n', 1, 'no audio device?'), 'no audio device?')
+  t.true(isPlayerNoise('Done.'))
+  t.true(isPlayerNoise('\u{1B}[2K'))
+  t.true(
+    isPlayerNoise(
+      '    nan M-A:    nan fd=   0 aq=    0KB vq=    0KB sq=    0B '
+    )
+  )
+  t.false(
+    isPlayerNoise(
+      'play FAIL sox: Sorry, there is no default audio device configured'
+    )
+  )
+})
+
+test('the failure is found among the real players’ words', (t) => {
+  // SoX with no sound device configured.
+  t.is(
+    failureReason(
+      `${soxQuitAtOnce.replace('Done.', '')}play FAIL sox: Sorry, there is no default audio device configured\n`,
+      2,
+      'no audio device?'
+    ),
+    'play FAIL sox: Sorry, there is no default audio device configured'
+  )
+  // FFplay when SDL has no audio driver (SDL_AUDIODRIVER pointing nowhere).
+  t.is(
+    failureReason(
+      "Could not initialize SDL - Audio target 'nonexistent' not available\n(Did you set the DISPLAY variable?)\n",
+      1,
+      'no audio device?'
+    ),
+    "Could not initialize SDL - Audio target 'nonexistent' not available"
+  )
+  // The aplay of a machine with no sound card.
+  t.is(
+    failureReason(
+      "ALSA lib confmisc.c:855:(parse_card) cannot find card '0'\nALSA lib conf.c:5180:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory\naplay: main:831: audio open error: No such file or directory\n",
+      1,
+      'no audio device?'
+    ),
+    'aplay: main:831: audio open error: No such file or directory'
+  )
+})
+
+test('the shared players say what quitting at once means', (t) => {
+  for (const each of streamPlayers('linux')) {
+    t.is(typeof each.quietExit, 'string', each.name)
+  }
+
+  for (const each of streamPlayers('darwin')) {
+    t.is(each.quietExit, 'no audio device?', each.name)
+  }
+})
+
 test.serial(
   'a player that quits just as it would count as started is reported',
   async (t) => {
@@ -903,6 +980,15 @@ test('a real player that quits at once is reported, and one that runs is used', 
     { settleMs: 2000 }
   )
   t.is(failed, 'node: play FAIL: no default audio device')
+  const quiet = await launchStreamPlayer(
+    {
+      ...node('console.error("Done."); process.exit(0)'),
+      quietExit: 'no audio device?',
+    },
+    callbacks,
+    { settleMs: 2000 }
+  )
+  t.is(quiet, 'node: no audio device?')
   const running = await launchStreamPlayer(
     node('process.stdin.resume(); console.error("warming up")'),
     callbacks,

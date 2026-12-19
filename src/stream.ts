@@ -708,19 +708,62 @@ with no sound device usually quits straight away.
 export const SETTLE_MS = 300
 
 /**
-The reason a player gave for quitting. The last line naming a failure is the
-useful one: ALSA, for one, prints configuration noise first.
+A terminal escape code, such as ffplay's "clear the line".
 */
-export const failureReason = (stderr: string, code: unknown): string => {
+// eslint-disable-next-line no-control-regex, regexp/no-control-character -- the escape is what it finds
+const ESCAPE_CODE = /\u{1B}\[[\d;]*[A-Za-z]/gv
+
+/**
+A line of a player's output without escape codes or spaces around it.
+*/
+const plainLine = (line: string): string =>
+  line.replaceAll(ESCAPE_CODE, '').trim()
+
+/**
+Whether a line of a player's error output says nothing about why it
+stopped: SoX's closing "Done.", the file details SoX prints first, progress
+lines, and escape codes alone.
+*/
+export const isPlayerNoise = (line: string): boolean => {
+  const text = plainLine(line)
+  return (
+    text === '' ||
+    text === 'Done.' ||
+    // SoX's -S progress, and ffplay's -stats.
+    /^In:\S*\s+[\d.:]+/v.test(text) ||
+    /^(?:nan|-?\d+\.\d+)\s+(?:M-A|A-V|M-V|:)/v.test(text) ||
+    // SoX's details of its input: "-: (raw)", "File Size: 0", ...
+    /^\S+: \(\w+\)$/v.test(text) ||
+    /^(?:File Size|Bit Rate|Encoding|Channels|Samplerate|Replaygain|Duration|Comments?):/v.test(
+      text
+    )
+  )
+}
+
+/**
+The reason a player gave for quitting. The last line naming a failure is the
+useful one: ALSA, for one, prints configuration noise first. Lines that say
+nothing (`isPlayerNoise`, such as SoX's "Done.") are passed over. With no
+useful line, `quietExit` says what quitting at once most likely means for
+this player, such as `no audio device?`; without it, the exit code does.
+*/
+export const failureReason = (
+  stderr: string,
+  code: unknown,
+  quietExit?: string
+): string => {
   const lines = stderr
     .trim()
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
+    .split(/[\n\r]/v)
+    .map((line) => plainLine(line))
+    .filter((line) => !isPlayerNoise(line))
   const reason =
-    lines.findLast((line) => /fail|error|cannot|can't|unable/iv.test(line)) ??
-    lines.at(-1)
-  return reason ?? `quit with code ${String(code)}`
+    lines.findLast((line) =>
+      /fail|error|cannot|can't|could ?n(?:o|')t|unable|not available|no such|denied|sorry/iv.test(
+        line
+      )
+    ) ?? lines.at(-1)
+  return reason ?? quietExit ?? `quit with code ${String(code)}`
 }
 
 /**
@@ -770,7 +813,7 @@ export const launchStreamPlayer = async (
       const progress = player.progress?.(line)
       if (progress) {
         onProgress(progress)
-      } else if (line.trim() !== '') {
+      } else if (!isPlayerNoise(line)) {
         lastWord = line.trim()
         if (!settled) {
           errorText += line + '\n'
@@ -820,7 +863,7 @@ export const launchStreamPlayer = async (
       // started may hold that open.
       const report = () => {
         clearTimeout(wait)
-        fail(failureReason(errorText, code))
+        fail(failureReason(errorText, code, player.quietExit))
       }
 
       const wait = setTimeout(report, STDERR_WAIT_MS)
