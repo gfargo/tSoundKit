@@ -864,6 +864,8 @@ header.push(follower?.part({ drop: 2 })) // "sync: leading (tpiano)"
 follower?.close() // on quit
 ```
 
+The follower takes the grid's tempo and starts listening as it is made, so its callbacks can run before `followSync` has even returned. To wire the app up first, pass `autoStart: false` and call `follower.start()` once it is ready; `start` does nothing a second time or after `dispose`. Who joined or left and taking the lead are news that can wait: they go to `news` when it is given (`say` otherwise), so an app can hold them while another message shows rather than have them replace it. Tempo changes and problems still go to `say` and `problem` at once.
+
 `appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself.
 
 ### Waiting for the bar

@@ -294,6 +294,65 @@ test('taking the lead and apps coming and going are said', (t) => {
   )
 })
 
+test('news can go its own way, to wait while another message shows', (t) => {
+  const link = new FakeLink('follower', ['tdrums', 'tbass'])
+  const said: string[] = []
+  const held: string[] = []
+  const follower = new SyncFollower(link, {
+    self: 'tbass',
+    name: 'tBass',
+    appTempo: () => 120,
+    setTempo() {
+      // The tempo stays.
+    },
+    say(message) {
+      said.push(message)
+    },
+    news(message) {
+      held.push(message)
+    },
+  })
+  link.apps = ['tdrums', 'tbass', 'tpiano']
+  link.emit({ reason: 'apps' })
+  link.grid = { ...link.grid, tempo: 100 }
+  link.emit({ reason: 'tempo', app: 'tdrums' })
+  link.role = 'leader'
+  link.apps = ['tbass', 'tpiano']
+  link.emit({ reason: 'leader' })
+  t.deepEqual(said, ['tdrums set the tempo to 100 BPM'])
+  t.deepEqual(held, [
+    'tpiano joined in time',
+    'The leader quit, so tBass leads now',
+  ])
+  follower.dispose()
+})
+
+test('with autoStart false, nothing happens until start', (t) => {
+  const link = new FakeLink('follower', ['tdrums', 'tbass'], 96)
+  const log: string[] = []
+  const follower = new SyncFollower(link, {
+    self: 'tbass',
+    name: 'tBass',
+    appTempo: () => 120,
+    setTempo(tempo) {
+      log.push(`tempo ${tempo}`)
+    },
+    autoStart: false,
+  })
+  t.deepEqual(log, [])
+  t.is(link.listening, 0)
+  // An app that joined before start isn't news: start takes the list as it is.
+  link.apps = ['tdrums', 'tbass', 'tpiano']
+  follower.start()
+  t.deepEqual(log, ['tempo 96'])
+  t.is(link.listening, 1)
+  follower.start()
+  t.is(link.listening, 1)
+  follower.dispose()
+  follower.start()
+  t.is(link.listening, 0)
+})
+
 test('nextBar and nearestLine give the grid’s times', (t) => {
   const link = new FakeLink('leader', ['tbass'], 120)
   const { follower } = app(link)
