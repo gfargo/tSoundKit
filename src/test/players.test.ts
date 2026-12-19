@@ -316,6 +316,7 @@ test('SoX on Windows plays through sox -d where there is no play', (t) => {
     '512',
     '-V1',
     '-S',
+    '--ignore-length',
     '-t',
     'raw',
     '-r',

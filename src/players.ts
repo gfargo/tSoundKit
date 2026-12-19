@@ -184,6 +184,10 @@ export const streamPlayers = (
       // how far the player has really got.
       '-V1',
       '-S',
+      // Node hands the player a socket, and on macOS SoX takes the audio
+      // already waiting in it for the whole input: it played that, said
+      // "Done." and quit. The input has no length; it ends when it closes.
+      '--ignore-length',
       '-t',
       'raw',
       '-r',
