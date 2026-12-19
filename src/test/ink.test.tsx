@@ -19,6 +19,7 @@ import {
 } from '../ink.js'
 import { helpRows, keyMap } from '../keymap.js'
 import { normalizeKey } from '../keys.js'
+import { inkKey } from '../testing.js'
 
 // Groups like tBand's, which lost keys at 60x20 before.
 const SECTIONS: HelpSection[] = [
@@ -69,29 +70,7 @@ const width = (line: string) => [...plain(line)].length
 const DOWN = '\u{1B}[B'
 const UP = '\u{1B}[A'
 
-const key = (changes: Partial<Key> = {}): Key => ({
-  upArrow: false,
-  downArrow: false,
-  leftArrow: false,
-  rightArrow: false,
-  pageDown: false,
-  pageUp: false,
-  home: false,
-  end: false,
-  return: false,
-  escape: false,
-  ctrl: false,
-  shift: false,
-  tab: false,
-  backspace: false,
-  delete: false,
-  meta: false,
-  super: false,
-  hyper: false,
-  capsLock: false,
-  numLock: false,
-  ...changes,
-})
+const key = inkKey
 
 /**
 Every page of the help as the player sees it, turned with ↓.
