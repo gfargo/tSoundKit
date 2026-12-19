@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.29.0](https://github.com/gfargo/tSoundKit/compare/v0.28.0...v0.29.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* **calibrate:** share the latency check screen and its runner ([#161](https://github.com/gfargo/tSoundKit/issues/161)) ([3f0e6b4](https://github.com/gfargo/tSoundKit/commit/3f0e6b4799cfa0668b58c47bcb11ea572bf5833c))
+* **piano-roll:** the piano roll tPiano and tBand draw, with each app's look as options ([#159](https://github.com/gfargo/tSoundKit/issues/159)) ([0043d01](https://github.com/gfargo/tSoundKit/commit/0043d01c7c776f7c8cb2711fec255e515cfbac40))
+* **testing:** the test helpers the apps repeat, and renderSized in testing/ink ([#162](https://github.com/gfargo/tSoundKit/issues/162)) ([84aab09](https://github.com/gfargo/tSoundKit/commit/84aab097605cdcb79ec668b48d08f00bfc424907))
+
+
+### 🐞 Bug Fixes
+
+* the gaps the apps found adopting 0.28.0 (player settle time, scheduleNote object form, unreachable subject, keys help sentence) ([#158](https://github.com/gfargo/tSoundKit/issues/158)) ([deeb8ec](https://github.com/gfargo/tSoundKit/commit/deeb8ec071bdda25e16d76a2710d266c29eca728))
+
 ## [0.28.0](https://github.com/gfargo/tSoundKit/compare/v0.27.0...v0.28.0) (2026-12-19)
 
 
