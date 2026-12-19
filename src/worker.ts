@@ -10,9 +10,13 @@ import {
   detectOnsets,
   loadSliceSet,
   loadTake,
+  saveSliceSetStaged,
   type LoadedSliceSet,
   type LoadedTake,
   type OnsetOptions,
+  type SliceSetTake,
+  type StagedSaveOptions,
+  type StagedSliceSet,
   type TakeOptions,
 } from './slices.js'
 import {
@@ -45,6 +49,15 @@ export type LevelledSliceSet = LoadedSliceSet & { gain: number }
 /**
 One file of `loadDrumSamples`: its sound, or why it can't be used.
 */
+/**
+What the `saveSliceSet` job takes besides the set's name and take: the
+options of `saveSliceSet`, and a `gain` and `sliceGains` to apply on the
+thread rather than before posting the take. Its `signal` is the job's own.
+*/
+export type SaveSliceSetJobOptions = Omit<StagedSaveOptions, 'signal'>
+
+export type { StagedSliceSet } from './slices.js'
+
 export type DrumSampleLoad =
   { file: string; sound: Float32Array } | { file: string; error: string }
 
@@ -143,6 +156,29 @@ export const jobs = defineJobs({
     const levelled: LevelledSliceSet = { ...set, gain }
     return withTransfer(levelled)
   },
+  /**
+  `saveSliceSet`: encode and write a set's `take.wav`, slices and
+  `slices.json` on the thread, byte for byte as `saveSliceSet` does, in a
+  folder named as it names one. Post the take with
+  `{ transfer: [take.data.buffer] }` so it is moved, not copied. The set is
+  written to a hidden folder and put in place at the end, so it appears
+  whole or not at all: cancelled, failed or ended with the process, it
+  leaves no set behind. Gives back the set's name, folder, `slices.json`,
+  every file it wrote and how many samples `gain` clipped.
+  */
+  saveSliceSet: async (
+    {
+      name,
+      take,
+      options,
+    }: {
+      name: string
+      take: SliceSetTake
+      options?: SaveSliceSetJobOptions
+    },
+    { signal }
+  ): Promise<StagedSliceSet> =>
+    saveSliceSetStaged(name, take, { ...options, signal }),
   /**
   `resample`: mono audio from one rate to another.
   */
