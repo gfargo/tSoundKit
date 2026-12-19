@@ -1503,6 +1503,44 @@ test('an engine taking the object form of scheduleNote gets the notes', (t) => {
   t.true(note!.off > note!.on)
 })
 
+test('scheduleNoteForm says which form a scheduleNote takes, whatever it declares', (t) => {
+  const note = { midi: 60, on: 1, off: 2, velocity: 3, sound: 'x' }
+  // A default parameter makes the declared count 0: it would be taken as positional.
+  const given: unknown[][] = []
+  const withDefault = {
+    scheduleNote(first: ScheduledNote<string> = note, ...rest: unknown[]) {
+      given.push([first, ...rest])
+    },
+    scheduleNoteForm: 'object' as const,
+  }
+  t.is(withDefault.scheduleNote.length, 0)
+  scheduleLoopNote<string>(withDefault, note)
+  t.deepEqual(given, [[note]])
+  // One declared parameter, but positional.
+  const positional: unknown[][] = []
+  scheduleLoopNote<string>(
+    {
+      scheduleNote(...positionals: unknown[]) {
+        positional.push(positionals)
+      },
+      scheduleNoteForm: 'positional',
+    },
+    note
+  )
+  t.deepEqual(positional, [[60, 1, 2, 3, 'x']])
+  // Without it, the count still decides.
+  const counted: unknown[][] = []
+  scheduleLoopNote<string>(
+    {
+      scheduleNote(first: unknown) {
+        counted.push([first])
+      },
+    },
+    note
+  )
+  t.deepEqual(counted, [[note]])
+})
+
 test('scheduleLoopNote gives each kind of engine its own form', (t) => {
   const positional = new FakeEngine<string>()
   scheduleLoopNote(positional, {

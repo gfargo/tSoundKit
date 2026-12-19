@@ -380,7 +380,7 @@ test.serial(
         ' Tap along to at least 8 clicks.',
         ' Nothing was saved.',
         '',
-        ' R tries again  Enter plays without it  Ctrl+C q…',
+        ' R tries again  Enter plays  Esc goes on  Ctrl+C…',
       ].join('\n')
     )
     run.app.stdin.write('r')
@@ -460,22 +460,31 @@ test.serial('with no sound output there is nothing to measure', async (t) => {
       ' was saved.',
       ' No sound player found',
       '',
-      ' Enter plays  Ctrl+C quits',
+      ' Enter plays  Esc goes on  Ctrl+C quits',
     ].join('\n')
   )
   run.app.stdin.write(ENTER)
   await until(() => run.outcomes.length > 0)
   t.deepEqual(run.outcomes, [{ quit: false }])
+  const esc = screen(50, { start: undefined })
+  esc.app.stdin.write(ESC)
+  await until(() => esc.outcomes.length > 0)
+  t.deepEqual(esc.outcomes, [{ quit: false }])
   const worded = screen(50, {
     app: 'tPiano',
     goOn: undefined,
     start: undefined,
     unavailable: 'The check needs a player that streams audio.',
   })
+  // Added to the default words, not in place of them.
   t.true(
     worded.frame().includes(' The check needs a player that streams audio.')
   )
-  t.true(worded.frame().includes(' Enter starts tPiano  Ctrl+C quits'))
+  t.true(worded.frame().includes("There's no sound output to measure"))
+  t.true(worded.frame().includes('was saved.'))
+  t.true(
+    worded.frame().includes(' Enter starts tPiano  Esc goes on  Ctrl+C quits')
+  )
   worded.app.unmount()
 })
 

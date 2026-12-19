@@ -198,4 +198,8 @@ test('a path with spaces stays on one line', (t) => {
 
 test('the other apps that sync, for the --sync flag', (t) => {
   t.is(syncPartnersText('tBass'), 'tPiano, tDrums, tBand or tSynth')
+  t.is(
+    syncPartnersText('tBass', { self: true }),
+    'tPiano, tDrums, tBand, tSynth or a second tBass'
+  )
 })

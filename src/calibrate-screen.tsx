@@ -65,8 +65,10 @@ export type CalibrateWording = {
   */
   readonly savedMeans?: string
   /**
-  What to say when there is no sound output to measure, in place of
-  "There's no sound output to measure, so nothing was saved."
+  What to say when there is no sound output to measure, before
+  "There's no sound output to measure, so nothing was saved." (which always
+  shows, so a player is told nothing was saved), as in "The check needs a
+  player that streams audio."
   */
   readonly unavailable?: string
 }
@@ -83,7 +85,7 @@ export type CalibrateScreenProps = CalibrateWording & {
   */
   readonly cancel?: () => void
   /**
-  Why there's no sound output, shown under the `unavailable` line.
+  Why there's no sound output, shown under the "nothing was saved" line.
   */
   readonly problems?: readonly string[]
   /**
@@ -130,7 +132,7 @@ export function CalibrateScreen({
   tapKeys = 'Space',
   isTap = isSpace,
   savedMeans = DEFAULT_SAVED_MEANS,
-  unavailable = NO_OUTPUT,
+  unavailable,
   start,
   cancel,
   problems = NO_PROBLEMS,
@@ -274,7 +276,10 @@ export function CalibrateScreen({
   if (check === undefined) {
     body = (
       <>
-        <Text wrap="wrap">{unavailable}</Text>
+        {unavailable === undefined || unavailable === '' ? null : (
+          <Text wrap="wrap">{unavailable}</Text>
+        )}
+        <Text wrap="wrap">{NO_OUTPUT}</Text>
         {problems.length === 0 ? null : (
           <Text dimColor wrap="wrap">
             {problems.join('; ')}
@@ -282,7 +287,7 @@ export function CalibrateScreen({
         )}
       </>
     )
-    keys = `Enter ${goOn}  Ctrl+C quits`
+    keys = `Enter ${goOn}  Esc goes on  Ctrl+C quits`
   } else if (result === undefined) {
     body = (
       <>
@@ -339,7 +344,7 @@ export function CalibrateScreen({
         <Text dimColor>Nothing was saved.</Text>
       </>
     )
-    keys = `R tries again  Enter ${goOn} without it  Ctrl+C quits`
+    keys = `R tries again  Enter ${goOn}  Esc goes on  Ctrl+C quits`
   }
 
   return (
