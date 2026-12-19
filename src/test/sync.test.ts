@@ -17,6 +17,7 @@ import {
   syncAddress,
   timeOfBeat,
 } from '../sync.js'
+import { delay } from '../testing.js'
 
 const grid = { tempo: 120, beatsPerBar: 4, anchor: 10 }
 
@@ -82,15 +83,10 @@ const address = (name: string): string => {
   return path.join(folder, 's.sock')
 }
 
-const wait = async (ms: number) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms)
-  })
-
 const until = async (check: () => boolean) => {
   for (let tries = 0; tries < 100 && !check(); tries++) {
     // eslint-disable-next-line no-await-in-loop -- polling a socket
-    await wait(10)
+    await delay(10)
   }
 }
 
@@ -260,7 +256,7 @@ posixOnly(
     t.is(band.role, 'leader')
     for (let tries = 0; tries < 40 && band.apps.length < 3; tries++) {
       // eslint-disable-next-line no-await-in-loop -- polling a socket
-      await wait(100)
+      await delay(100)
     }
 
     t.is(drums.role, 'follower')
@@ -270,7 +266,7 @@ posixOnly(
     t.is(piano.grid.tempo, 90)
     // The old leader quitting leaves the new one's socket alone.
     drums.close()
-    await wait(50)
+    await delay(50)
     t.true(fs.lstatSync(where).isSocket())
     close(piano, band)
   }
@@ -294,7 +290,7 @@ posixOnly(
     band.kill('SIGCONT')
     for (let tries = 0; tries < 50 && drums.role !== 'follower'; tries++) {
       // eslint-disable-next-line no-await-in-loop -- polling a socket
-      await wait(100)
+      await delay(100)
     }
 
     t.is(drums.role, 'follower')

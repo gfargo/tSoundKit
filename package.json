@@ -52,6 +52,7 @@
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
     "./testing": "./dist/testing.js",
+    "./testing/ink": "./dist/testing/ink.js",
     "./text": "./dist/text.js",
     "./theme": "./dist/theme.js",
     "./too-small": "./dist/too-small.js",

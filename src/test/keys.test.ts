@@ -6,29 +6,9 @@ import {
   splitKeys,
   type KeyPress,
 } from '../keys.js'
+import { inkKey } from '../testing.js'
 
-const plain: Key = {
-  upArrow: false,
-  downArrow: false,
-  leftArrow: false,
-  rightArrow: false,
-  pageDown: false,
-  pageUp: false,
-  home: false,
-  end: false,
-  return: false,
-  escape: false,
-  ctrl: false,
-  shift: false,
-  tab: false,
-  backspace: false,
-  delete: false,
-  meta: false,
-  super: false,
-  hyper: false,
-  capsLock: false,
-  numLock: false,
-}
+const plain: Key = inkKey()
 
 /**
 Each key of a read as the key a handler sees, in short: `char`, or the key's

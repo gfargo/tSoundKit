@@ -47,7 +47,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/help-text`   | The `--help` paragraphs the apps share: sound, settings, playing together, key releases and the keys                                                            |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/cli`         | Read the flags with meow: a flag typed twice or unknown is one line and exit code 2, then the terminal check, and the shared bin.ts                             |
-| `@gfargo/tsoundkit/testing`     | For the apps' tests: run the built bin with its own home and config folders and get the exit code, stdout and stderr                                            |
+| `@gfargo/tsoundkit/testing`     | For the apps' tests: the CLI runner, waits, key presses, a fake sync link, fake time, a recording sink and temp folders                                         |
+| `@gfargo/tsoundkit/testing/ink` | For the apps' tests: draw with Ink in a terminal of a set size, type keys and resize it                                                                         |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
@@ -1789,6 +1790,35 @@ test('a flag typed twice exits 2 with one line', (t) => {
   t.is(stderr.trim(), '--tempo can be given only once')
 })
 ```
+
+### Test helpers
+
+The rest of `@gfargo/tsoundkit/testing` is what the apps' tests kept writing for themselves. It is for a dev dependency, like `runCli`: no test runner is imported, nothing runs on import, and nothing loads Ink (it uses Ink's `Key` type only). The one helper that draws with Ink, `renderSized`, is in `@gfargo/tsoundkit/testing/ink`, with Ink as a peer.
+
+- **Waiting.** `delay(ms)`, `nextTurn()` (one `setImmediate`), `eventually(check, { ms, every })` and `shows(frame, text, options)`. `eventually` counts time as the waits it asked for, not by the clock, since on a busy machine every timer comes late and a deadline on the clock runs out before the app has had its turn. It resolves to whether `check` came true (default 2 s, polled every 10 ms). `shows(lastFrame, 'Saved')` waits for a frame to include text or match a pattern.
+- **Keys.** `inkKey(flags)` is Ink's `Key` with every flag off but those given. `keyPress(char, change)` and `namedKey(name, change)` are tSoundKit's `KeyPress`, with no event type unless given. `kittyKey(key, event, { shift, alt, ctrl })` is the bytes a kitty-protocol terminal sends for a press, repeat or release of a character or a named key (`Enter`, `Up`, `PageDown`…), for writing to an app's stdin: `stdin.write(kittyKey('a', 'release'))`.
+- **A sync link.** `new FakeSyncLink({ role, grid, apps, self, now, offset, echo })` is a `SyncPort` that keeps what it is told. `tempos` lists every tempo the app set. As the leader, a tempo set here moves the grid and comes back as a change from `self`, as tSoundKit's link does (`echo: false` turns that off). `changeTempo(tempo, app)`, `announce(apps, role)` and `emit(change)` play the other apps. `now` is a number you can set, or a function such as `() => time.time`, plus `offset` (settable, for clocks that drift).
+- **Time.** `new FakeTime(start)` gives a `clock` and `timers` (tSoundKit's `Clock` and `Timers`) that move only on `advance(seconds)`, which runs timers in time order. `stall(seconds)` jumps ahead as a suspended process would, and `count` says how many timers wait.
+- **Sound.** `new RecordingSink(channels)` is a `Sink` that keeps every chunk (`chunks`, `closed`, `finished`) and reads the 16-bit samples back as `samples`, `left`, `right`, `mono`, `channel(index)` and `frames`. `sine(frequency, seconds, sampleRate, level)`, `peakOf(samples)` and `rms(samples, from, to)` make and measure test sounds.
+- **Folders.** `temporaryFolder(prefix, t)` makes an empty folder in the temp folder. Pass a test's `t` and the folder is removed when the test ends.
+- **The terminal.** `plain(text)` strips escape codes. `FakeScreen(columns, rows)` and `FakeKeys` stand in for Ink's stdout and stdin, a raw-mode terminal of a set size, for an app that calls Ink's `render` itself. `resize(stdout, columns, rows)` (rows optional) resizes ink-testing-library's screen, which has no size of its own.
+
+`renderSized(element, columns, rows, { keyMs, settleMs })` from `@gfargo/tsoundkit/testing/ink` draws `element` with Ink in a terminal of that size. A frame never depends on the terminal the tests run in:
+
+```tsx
+import { renderSized } from '@gfargo/tsoundkit/testing/ink'
+import { kittyKey, shows } from '@gfargo/tsoundkit/testing'
+
+const app = renderSized(<App machine={machine} />, 60, 20)
+await app.press('?') // each key 40 ms apart, then 80 ms for the frame
+t.true(app.lines().length <= 20)
+app.stdin.write(kittyKey('z', 'release'))
+t.true(await shows(app.frame, 'Keys'))
+app.resize(100, 30)
+app.unmount()
+```
+
+It gives back `frame()` and `lines()` (plain text, with blank lines at the end left off), `lastFrame()` (with escape codes, as ink-testing-library has it), `stdin`, `stdout` (every frame is in `stdout.frames`), `press(...keys)`, `resize`, `rerender` and `unmount`.
 
 ## Starting without a terminal
 

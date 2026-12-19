@@ -23,30 +23,9 @@ import {
   ALL_SHARED_SETTINGS,
   SHARED_SETTING_CHECKS,
 } from '../settings.js'
+import { inkKey } from '../testing.js'
 
-const key = (changes: Partial<Key> = {}): Key => ({
-  upArrow: false,
-  downArrow: false,
-  leftArrow: false,
-  rightArrow: false,
-  pageDown: false,
-  pageUp: false,
-  home: false,
-  end: false,
-  return: false,
-  escape: false,
-  ctrl: false,
-  shift: false,
-  tab: false,
-  backspace: false,
-  delete: false,
-  meta: false,
-  super: false,
-  hyper: false,
-  capsLock: false,
-  numLock: false,
-  ...changes,
-})
+const key = inkKey
 
 /**
 A tDrums-like app: the click on B, no snap, and its own keys.
