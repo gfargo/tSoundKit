@@ -957,7 +957,8 @@ const readBindings = (
 
     const fixed = fixedKey(parsed.binding)
     if (fixed !== undefined) {
-      return `${action} can't be on ${formatBinding(parsed.binding)}, which always does ${fixed}`
+      const key = formatBinding(parsed.binding)
+      return `${action} can't be on ${key}: ${key} always does "${SHARED_KEYS[fixed].label}"`
     }
 
     if (bindings.every((binding) => !overlap(binding, parsed.binding))) {
@@ -977,7 +978,10 @@ any other key the app uses.
 A binding is turned down, and the action keeps its keys, when the action
 isn't one, the app doesn't have it, it is `quit` or `suspend`, a key can't
 be read or is Ctrl+C or Ctrl+Z, or a key is already another action's,
-shared or the app's own. Each says so in `problems`, naming both actions.
+shared or the app's own. Each says so in `problems`: the action by its
+name in the setting, and what the key already does by its help label, as
+people see it: `record can't be on M: M already does "Cut here (add a
+marker)" in tSampler, so record stays on Enter`.
 Actions can swap keys: `{"record": "Space", "playStop": "Enter"}` works.
 Where two moved actions want the same key, the one later in the map gets
 it.
@@ -1021,7 +1025,7 @@ export const resolveKeyMap = (
 
     if (map[action] === undefined) {
       problems.push(
-        `${prefix}${app ?? 'this app'} has no ${action}, so it was skipped`
+        `${prefix}${app ?? 'this app'} has no ${action} ("${SHARED_KEYS[action].label}"), so it was skipped`
       )
       continue
     }
@@ -1072,14 +1076,16 @@ export const resolveKeyMap = (
     wanted.delete(clash.action)
     clashProblems.set(
       clash.action,
-      `${prefix}${clash.action} can't be on ${clash.key}, which is already ${clash.other}, ${stays(clash.action)}`
+      `${prefix}${clash.action} can't be on ${clash.key}: ${clash.key} already does ${clash.other}, ${stays(clash.action)}`
     )
   }
 }
 
 /**
 A moved action with a key that another action has, with the key and the
-other action as problems name it. Clashes with the app's own keys and with
+other action as problems name it: by its help label, as people see it on
+the help screen, and for one of the app's own keys, the app's name after
+it: `"Play / stop"`, `"Cut here (add a marker)" in tSampler`. Clashes with the app's own keys and with
 actions that didn't move come first, as only the moved action can give way
 there. Of two moved actions on one key, this finds the earlier in the map,
 so the later keeps the key.
@@ -1090,15 +1096,15 @@ const clashFor = (
   own: Readonly<Record<string, ActionKeys>>,
   app: string | undefined
 ): { action: SharedAction; key: string; other: string } | undefined => {
-  const owner = app === undefined ? '' : `${app}'s `
+  const inApp = app === undefined ? '' : ` in ${app}`
   const others = (action: SharedAction, moved: boolean) => [
     ...(Object.entries(current) as Array<[SharedAction, ActionKeys]>)
       .filter(([other]) => other !== action && wanted.has(other) === moved)
-      .map(([other, entry]) => ({ name: other, keys: entry.keys })),
+      .map(([, entry]) => ({ name: `"${entry.label}"`, keys: entry.keys })),
     ...(moved
       ? []
-      : Object.entries(own).map(([name, entry]) => ({
-          name: `${owner}${name} (${entry.label})`,
+      : Object.values(own).map((entry) => ({
+          name: `"${entry.label}"${inApp}`,
           keys: entry.keys,
         }))),
   ]
