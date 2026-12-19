@@ -2,7 +2,13 @@ import test from 'ava'
 import type { HubState as FromLink } from '../fx-link.js'
 import { fxPart, type HubState, type ThemeToken } from '../header.js'
 import type { HeaderPart, HubState as FromInk, ShownMessage } from '../ink.js'
-import type { BeatLink, SyncPort as LooperSyncPort } from '../looper.js'
+import {
+  LoopSync,
+  type BeatLink,
+  type LoopGrid,
+  type SyncedLooper,
+  type SyncPort as LooperSyncPort,
+} from '../looper.js'
 import type { SyncPort } from '../sync.js'
 
 // The types the declarations use can be named from the modules apps
@@ -40,4 +46,39 @@ test('one fake link is a SyncPort and a BeatLink, named from either module', (t)
   const beat: BeatLink = port
   const same: LooperSyncPort = port
   t.is(beat.now, same.now)
+})
+
+test('a looper of an app’s own, not the Looper class, can be kept on the grid', (t) => {
+  // A forked looper: only the members LoopSync uses, nothing of the class.
+  class ForkedLooper {
+    grid: LoopGrid | undefined
+    onTempo: ((tempo: number) => void) | undefined
+    tempo = 96
+    followTempo(tempo: number): void {
+      this.tempo = tempo
+    }
+  }
+
+  const looper = new ForkedLooper()
+  const typed: SyncedLooper = looper
+  const sync = new LoopSync({
+    link: {
+      grid: { tempo: 120, beatsPerBar: 4, anchor: 0 },
+      role: 'follower',
+      apps: ['tpiano', 'tdrums'],
+      setTempo() {
+        // Not used here.
+      },
+      onChange: () => () => undefined,
+      close() {
+        // Not used here.
+      },
+    },
+    clock: { heardAt: (frame) => frame, frameHeardAt: (time) => time },
+    looper: typed,
+  })
+  t.is(looper.grid, sync)
+  t.is(looper.tempo, 120)
+  sync.dispose()
+  t.is(looper.grid, undefined)
 })
