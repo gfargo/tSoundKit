@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/gfargo/tSoundKit/compare/v0.27.0...v0.28.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* shared screen pieces: help wrapper, start-up, header parts and --help paragraphs ([#156](https://github.com/gfargo/tSoundKit/issues/156)) ([992394d](https://github.com/gfargo/tSoundKit/commit/992394dafac1f284538c841cd682916d6897e714))
+
 ## [0.27.0](https://github.com/gfargo/tSoundKit/compare/v0.26.0...v0.27.0) (2026-12-19)
 
 
