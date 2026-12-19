@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import type { HeaderPart } from './header.js'
+import type { MessageBoard } from './messages.js'
 import { cellWidth } from './text.js'
 
 /**
@@ -1255,11 +1256,22 @@ export type SyncFollowOptions = {
   say?: (message: string) => void
   /**
   News that can wait its turn: an app joining or leaving ("tpiano joined
-  in time", "tpiano left") and this app taking the lead. `say` by default.
-  Give it to hold such news while another message shows, as a header line
-  that queues it would, rather than have it replace that message.
+  in time", "tpiano left") and this app taking the lead. With `messages`,
+  it waits on the board (`notice(message, {wait: true})`) until the notice
+  showing has been read or has faded; else `say`. Give it to hold such news
+  some other way.
   */
   news?: (message: string) => void
+  /**
+  The app's `MessageBoard`, or anything with its `notice`, `problem` and
+  `resolve`. With it, the follower says everything there, so the app
+  writes no wait logic of its own: `say` is a notice, `news` a notice that
+  waits its turn, and being out of time a problem with the id `sync`,
+  resolved when the tempo comes back in range. A `say` or `news` given as
+  well is used instead of the board for that one, and so are `problem` and
+  `resolve`, which go together.
+  */
+  messages?: Pick<MessageBoard, 'notice' | 'problem' | 'resolve'>
   /**
   Start following in the constructor: take the grid's tempo and listen to
   the link. True by default. False to wire the app up first (its tempo,
@@ -1277,6 +1289,40 @@ export type SyncFollowOptions = {
   Anything changed: redraw the status.
   */
   changed?: () => void
+}
+
+/**
+The follower's ways of saying things, filled in from `messages` where the
+app gave none of its own.
+*/
+const onBoard = (options: SyncFollowOptions): SyncFollowOptions => {
+  const { messages } = options
+  if (messages === undefined) {
+    return options
+  }
+
+  return {
+    ...options,
+    say:
+      options.say ??
+      ((message) => {
+        messages.notice(message)
+      }),
+    news:
+      options.news ??
+      ((message) => {
+        messages.notice(message, { wait: true })
+      }),
+    ...(options.problem === undefined &&
+      options.resolve === undefined && {
+        problem(message: string) {
+          messages.problem(message, { id: 'sync' })
+        },
+        resolve() {
+          messages.resolve('sync')
+        },
+      }),
+  }
 }
 
 /**
@@ -1303,7 +1349,7 @@ export class SyncFollower {
 
   constructor(link: SyncPort, options: SyncFollowOptions) {
     this.link = link
-    this.options = options
+    this.options = onBoard(options)
     this.range = options.range ?? APP_TEMPOS
     this.apps = [...link.apps]
     this.gridTempo = link.grid.tempo

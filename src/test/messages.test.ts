@@ -147,3 +147,48 @@ test('messageText marks problems with "!"', (t) => {
     '! No sound'
   )
 })
+
+test('a notice that waits shows once the one showing has faded', (t) => {
+  const { messages, wait } = board()
+  t.true(messages.notice('tpiano joined in time', { wait: true }))
+  t.like(messages.current(), { text: 'tpiano joined in time' })
+  messages.notice('Press \\ again to clear')
+  t.true(messages.notice('tbass joined in time', { wait: true }))
+  t.true(messages.notice('tdrums left', { wait: true, short: 'tdrums left' }))
+  // The same news twice waits once.
+  t.false(messages.notice('tbass joined in time', { wait: true }))
+  t.is(messages.waitingNotices, 2)
+  t.like(messages.current(), { text: 'Press \\ again to clear' })
+  wait(NOTICE_MS)
+  t.like(messages.current(), { text: 'tbass joined in time' })
+  // Its own few seconds, from when it took the line.
+  t.is(messages.nextChange(), NOTICE_MS)
+  wait(NOTICE_MS - 1)
+  t.like(messages.current(), { text: 'tbass joined in time' })
+  wait(1)
+  t.like(messages.current(), { text: 'tdrums left', short: 'tdrums left' })
+  wait(NOTICE_MS)
+  t.is(messages.current(), undefined)
+  t.is(messages.waitingNotices, 0)
+})
+
+test('a notice that waits takes the line when the one showing is read or cleared', (t) => {
+  const { messages } = board()
+  messages.notice('Saved')
+  messages.notice('tpiano left', { wait: true })
+  // Esc: the player has read it.
+  t.true(messages.dismiss())
+  t.like(messages.current(), { text: 'tpiano left' })
+  messages.notice('Exporting…', { lasting: true })
+  messages.notice('tbass left', { wait: true })
+  t.like(messages.current(), { text: 'Exporting…' })
+  messages.clearNotice()
+  t.like(messages.current(), { text: 'tbass left' })
+})
+
+test('a problem never holds back a notice that waits', (t) => {
+  const { messages } = board()
+  messages.problem('No sound player: install SoX', { id: 'player' })
+  messages.notice('tpiano joined in time', { wait: true })
+  t.like(messages.current(), { kind: 'notice', text: 'tpiano joined in time' })
+})

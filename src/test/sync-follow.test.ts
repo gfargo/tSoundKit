@@ -1,4 +1,5 @@
 import test from 'ava'
+import { MessageBoard, NOTICE_MS } from '../messages.js'
 import {
   appsNews,
   followSync,
@@ -324,6 +325,39 @@ test('news can go its own way, to wait while another message shows', (t) => {
     'tpiano joined in time',
     'The leader quit, so tBass leads now',
   ])
+  follower.dispose()
+})
+
+test('with a MessageBoard, news waits its turn there and the rest is said there', (t) => {
+  const link = new FakeLink('follower', ['tdrums', 'tbass'])
+  let now = 0
+  const messages = new MessageBoard({ now: () => now })
+  const follower = new SyncFollower(link, {
+    self: 'tbass',
+    name: 'tBass',
+    appTempo: () => 120,
+    setTempo() {
+      // The tempo stays.
+    },
+    messages,
+  })
+  messages.notice('Press \\ again to clear')
+  link.apps = ['tdrums', 'tbass', 'tpiano']
+  link.emit({ reason: 'apps' })
+  // The player is still reading the notice: the news waits.
+  t.like(messages.current(), { text: 'Press \\ again to clear' })
+  now += NOTICE_MS
+  t.like(messages.current(), { text: 'tpiano joined in time' })
+  // A tempo change is said at once.
+  link.grid = { ...link.grid, tempo: 100 }
+  link.emit({ reason: 'tempo', app: 'tdrums' })
+  t.like(messages.current(), { text: 'tdrums set the tempo to 100 BPM' })
+  link.grid = { ...link.grid, tempo: 300 }
+  link.emit({ reason: 'tempo', app: 'tdrums' })
+  t.like(messages.problems, [{ id: 'sync', kind: 'problem' }])
+  link.grid = { ...link.grid, tempo: 120 }
+  link.emit({ reason: 'tempo', app: 'tdrums' })
+  t.deepEqual(messages.problems, [])
   follower.dispose()
 })
 

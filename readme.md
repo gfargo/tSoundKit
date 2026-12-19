@@ -566,6 +566,7 @@ messages.problem('No sound player: install SoX', {
 messages.resolve('player') // once one is found
 messages.notice('Exporting…', { lasting: true }) // until replaced
 messages.notice('Exported song.mid') // replaces it, and fades
+messages.notice('tpiano joined in time', { wait: true }) // after it fades
 if (key.escape && messages.dismiss()) return // Esc hid a message
 
 function Messages({ width }: { width: number }) {
@@ -574,6 +575,8 @@ function Messages({ width }: { width: number }) {
 ```
 
 The line shows whichever is newer: the notice, while it lasts, or the newest problem not dismissed. So a notice given while a problem stands ("Press \\ again to clear") shows for its few seconds, and then the problem comes back. Esc (`dismiss()`) hides the problems and leaves the notice showing; with no problem to hide, it hides the notice, unless that is a lasting one. It returns whether it hid anything. `once` shows a notice only the first time. Giving the same problem again while it shows changes nothing. `messages.recall()` lists the problems still standing, dismissed or not, as "! …" lines: pass them to the help's `notes` so a problem from start-up can be found again. `MessageLine` uses a message's `short` wording when the full one doesn't fit, then cuts it at the end.
+
+News that can wait its turn takes `{ wait: true }`: while another notice shows, it queues until that one has faded, been hidden with Esc (the player has read it) or been cleared with `clearNotice()`, then shows for its own few seconds. Waiting notices show in the order given; one the same as a notice showing or waiting isn't added again (`notice` returns false), and `waitingNotices` counts them. Behind a lasting notice it waits until that is replaced or cleared. Problems never hold it back. `SyncFollower` gives its join, leave and lead news this way when given the board as `messages`, so apps need no wait logic of their own.
 
 ### Text that fits
 
@@ -938,6 +941,12 @@ follower?.close() // on quit
 ```
 
 The follower takes the grid's tempo and starts listening as it is made, so its callbacks can run before `followSync` has even returned. To wire the app up first, pass `autoStart: false` and call `follower.start()` once it is ready; `start` does nothing a second time or after `dispose`. Who joined or left and taking the lead are news that can wait: they go to `news` when it is given (`say` otherwise), so an app can hold them while another message shows rather than have them replace it. Tempo changes and problems still go to `say` and `problem` at once.
+
+The simplest wiring is to give the follower the app's `MessageBoard` as `messages`: then `say` is a notice, `news` a notice that waits its turn (`notice(message, { wait: true })`, see above), and being out of time a problem with the id `sync`, resolved when the tempo comes back. A `say` or `news` given as well wins for that one, and so do `problem` and `resolve`, which go together.
+
+```ts
+const { follower } = await followSync({ ...sync, messages }) // no say, news, problem or resolve needed
+```
 
 `SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
 
