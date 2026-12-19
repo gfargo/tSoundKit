@@ -13,10 +13,20 @@ so nothing is cut mid-word. Parts without one always stay. A part with a
 `short` text and a `shorten` step takes the short text at that step, before
 anything with a lower number goes; parts that always stay take their short
 text, if they have one, only once nothing is left to drop.
+
+A part with `between` texts takes those in turn, longest first, each time
+it would take its short text, and `short` only after them: "sync: following
+tdrums", then "sync: following", then "sync: follow".
 */
 export type HeaderPart = {
   readonly text: string
   readonly short?: string
+  /**
+  Wordings between `text` and `short`, longest first, taken one at a time
+  before `short`. Only used with a `short`; a header that doesn't know them
+  goes from `text` straight to `short`, as before.
+  */
+  readonly between?: readonly string[]
   readonly shorten?: number
   readonly drop?: number
   /**
@@ -92,9 +102,23 @@ export const fitHeader = (
 ): HeaderPart[] => {
   let shown = [...parts]
   const shorten = (part: HeaderPart) => {
-    shown = shown.map((each) =>
-      each === part ? { ...each, text: each.short!, short: undefined } : each
-    )
+    shown = shown.map((each) => {
+      if (each !== part) {
+        return each
+      }
+
+      const [next, ...rest] = each.between ?? []
+      if (next !== undefined) {
+        return { ...each, text: next, between: rest }
+      }
+
+      return {
+        ...each,
+        text: each.short!,
+        short: undefined,
+        between: undefined,
+      }
+    })
   }
 
   while (headerWidth(shown) > width) {

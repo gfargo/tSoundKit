@@ -452,7 +452,7 @@ In a very small window, where a page would hold only a line or two of keys, the 
 
 ### The header
 
-A header says only what is unusual: settings at their usual values, a working sound player and "releases estimated" stay out of it. `@gfargo/tsoundkit/header` builds the parts and `HeaderLine` draws as many as fit. A part with a `drop` goes, whole, when the window is too narrow, highest first; one without stays. A `short` text with a `shorten` step is taken at that step, and parts that always stay take their short text only once nothing is left to drop. Widths are counted in terminal cells.
+A header says only what is unusual: settings at their usual values, a working sound player and "releases estimated" stay out of it. `@gfargo/tsoundkit/header` builds the parts and `HeaderLine` draws as many as fit. A part with a `drop` goes, whole, when the window is too narrow, highest first; one without stays. A `short` text with a `shorten` step is taken at that step, and parts that always stay take their short text only once nothing is left to drop. A part can also have `between` wordings, longest first, which it takes one at a time before its `short` ("sync: following tdrums", "sync: following", "sync: follow"); a header that doesn't know them goes straight to `short`, as before. Widths are counted in terminal cells.
 
 ```tsx
 import {
@@ -833,7 +833,7 @@ Grid times are when a beat is heard, so a sound for a grid line has to be schedu
 | `'joining'`, while `joinSync` hasn't answered | sync: joining                    |                                       |              |
 | `'off'`, when it couldn't link                | sync: off                        |                                       |              |
 
-`syncWords` lists them all, longest first, and `syncPart` gives them as a header part, with the shortest as its `short` and out of time as a problem. `syncStatus` and `syncStatusChoices` keep the older capitalised wording ("Sync: leading (tpiano)") unchanged for apps and tests that match it; new code should use `syncText`.
+`syncWords` lists them all, longest first, and `syncPart` gives them as a header part, with the shortest as its `short`, the ones in between as its `between` (so a narrow header shows "sync: following" before "sync: follow"), and out of time as a problem. `SyncFollower.part` is the same. `syncStatus` and `syncStatusChoices` keep the older capitalised wording ("Sync: leading (tpiano)") unchanged for apps and tests that match it; new code should use `syncText`.
 
 ### Following the others
 

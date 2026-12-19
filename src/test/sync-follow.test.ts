@@ -162,8 +162,17 @@ test('syncPart is a header part, a problem when out of time', (t) => {
   t.deepEqual(syncPart(following, { drop: 3 }), {
     text: 'sync: following tdrums',
     short: 'sync: follow',
+    between: ['sync: following'],
     drop: 3,
   })
+  t.deepEqual(
+    syncPart({ role: 'leader', apps: ['tbass', 'tpiano', 'tdrums'] }),
+    {
+      text: 'sync: leading (tpiano, tdrums)',
+      short: 'sync: lead',
+      between: ['sync: leading (2 apps)', 'sync: leading'],
+    }
+  )
   t.deepEqual(syncPart(following, { inTime: false }), {
     text: 'sync: out of time',
     short: 'sync: drift',

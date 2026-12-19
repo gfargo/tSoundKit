@@ -1095,8 +1095,10 @@ export const syncText = (
 
 /**
 The sync part of the header: the longest wording, with the shortest as
-its short text. Out of time is a problem, drawn in the error colour and
-never dropped. `drop` and `shorten` place it among the app's parts.
+its short text and the ones in between as its `between`, so `fitHeader`
+offers "sync: following" before "sync: follow". Out of time is a problem,
+drawn in the error colour and never dropped. `drop` and `shorten` place it
+among the app's parts.
 */
 export const syncPart = (
   shown: SyncShown,
@@ -1113,9 +1115,11 @@ export const syncPart = (
   }
 
   const short = words.at(-1)
+  const between = words.slice(1, -1)
   return {
     text,
     ...(short !== text && { short }),
+    ...(between.length > 0 && { between }),
     ...(drop !== undefined && { drop }),
     ...(shorten !== undefined && { shorten }),
     ...(options.inTime === false && { problem: true }),
