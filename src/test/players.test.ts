@@ -13,6 +13,7 @@ import {
   parseStreamPlayer,
   splitCommand,
   soxProgress,
+  soxReadBlock,
   streamPlayers,
   unavailablePlayer,
 } from '../players.js'
@@ -242,6 +243,29 @@ test('SoX keeps a bigger buffer on macOS, where it also feeds the device', (t) =
 
   t.is(bufferOf('darwin'), '2048')
   t.is(bufferOf('linux'), '512')
+})
+
+test('SoX says how much input it reads at once, which grows with its buffer', (t) => {
+  const blockOf = (
+    platform: NodeJS.Platform,
+    rate: number,
+    bufferScale?: number
+  ) =>
+    streamPlayers(platform, 'tTest', { bufferScale })
+      .find((player) => player.name === 'sox')
+      ?.readBlock?.(rate, 2)
+  // Two reads of 2048 samples: 2048 stereo frames.
+  t.is(blockOf('darwin', 22_050), 2048 / 22_050)
+  t.is(blockOf('darwin', 44_100), 2048 / 44_100)
+  t.is(blockOf('darwin', 22_050, 2), 4096 / 22_050)
+  t.is(blockOf('linux', 44_100), 512 / 44_100)
+  t.is(soxReadBlock(1000, 1000, 1), 2)
+  // The others read what is there.
+  t.true(
+    streamPlayers('darwin')
+      .filter((player) => player.name !== 'sox')
+      .every((player) => player.readBlock === undefined)
+  )
 })
 
 test('a player asked for by name says why it cannot be used', (t) => {

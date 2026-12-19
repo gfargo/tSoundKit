@@ -126,8 +126,11 @@ clock pulls back to drain it.
 const BACKLOG_TOLERANCE = 0.06
 
 /**
-How much audio, besides the lead, to keep waiting for a player past what it
-says it has read. With less, SoX's sound broke up on a busy machine.
+How much audio, besides the lead and the block the player reads at once
+(`StreamPlayer.readBlock`), to keep waiting for a player past what it says
+it has read. A player reports between blocks, every tenth of a second or so,
+so by the time a report comes it may have read more. With less, SoX's sound
+broke up on a busy machine.
 */
 export const READ_HEADROOM = 0.09
 
@@ -258,6 +261,10 @@ export class AudioStream {
   private readonly encoder = new Pcm16Encoder()
   private readonly lead: number
   private sinkLatency: number
+  /**
+  Seconds of input the current player reads in one go.
+  */
+  private readBlock = 0
   private readonly clock: Clock
   private readonly timers: Timers
   private readonly startupSeconds: number
@@ -439,12 +446,14 @@ export class AudioStream {
   Send the sound to another player from now on, or to none (keep time with
   nowhere to write). The renderer and the clock carry on, so everything
   scheduled stays in time; the new player counts its progress from the frame
-  it starts at.
+  it starts at. `readBlock` is how many seconds of input it reads in one go,
+  if it reports how much it has read.
   */
   replacePlayer(
     sink: Sink | undefined,
     name: string,
-    sinkLatency = this.sinkLatency
+    sinkLatency = this.sinkLatency,
+    readBlock = 0
   ): void {
     if (this.closed) {
       sink?.close()
@@ -454,6 +463,7 @@ export class AudioStream {
     this.sink = sink
     this.playerName = name
     this.sinkLatency = sinkLatency
+    this.readBlock = Math.max(0, readBlock)
     this.blocked = false
     this.blockedSince = undefined
     this.stuckReported = false
@@ -500,7 +510,10 @@ export class AudioStream {
     const start = this.firstFrame / this.sampleRate
     const playerSeconds =
       'readSeconds' in progress
-        ? start + progress.readSeconds + READ_HEADROOM
+        ? // The player waits for a whole block before it plays any of it,
+          // and its sound device runs dry while it waits: keep the next block
+          // there already.
+          start + progress.readSeconds + READ_HEADROOM + this.readBlock
         : 'playingSeconds' in progress
           ? start + progress.playingSeconds + PLAY_HEADROOM
           : (this.renderer.frame - progress.queuedBytes / (this.channels * 2)) /
@@ -1043,14 +1056,17 @@ export class PlayerSwitcher {
   */
   async start(player: StreamPlayer): Promise<string | undefined> {
     const { stream } = this
-    const latency = this.latency ?? player.latency
+    const readBlock =
+      player.readBlock?.(stream.sampleRate, stream.channels) ?? 0
+    // The block written ahead for the player waits in front of it too.
+    const latency = this.latency ?? player.latency + readBlock
     let sink: Sink | undefined
     const result = await this.launch(player, {
       sampleRate: stream.sampleRate,
       channels: stream.channels,
       attach(attached) {
         sink = attached
-        stream.replacePlayer(attached, player.name, latency)
+        stream.replacePlayer(attached, player.name, latency, readBlock)
       },
       onProgress(progress) {
         if (sink && stream.usesSink(sink)) {
@@ -1075,7 +1091,7 @@ export class PlayerSwitcher {
     if (sink === undefined) {
       // A launcher that streams some other way, as a test's may, never
       // attached: name the stream after the player all the same.
-      stream.replacePlayer(undefined, player.name, latency)
+      stream.replacePlayer(undefined, player.name, latency, readBlock)
     }
 
     this.current = player
