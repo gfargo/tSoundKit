@@ -168,6 +168,10 @@ const cancelled = (signal: AbortSignal): Error =>
 /**
 Run slice work to its end, pausing between slices so the event loop gets
 its turn: a long export never freezes the screen or stops the sound.
+`onProgress` hears each fraction a slice yields, held to 0-1, and then 1
+once more when the work is done, even if the last slice said 1 already or
+no slice said anything, so a progress line always ends on 100%. Nothing
+is said for work that is cancelled or throws.
 */
 export const runSlices = async <T>(
   work: Generator<number | void, T, void>,

@@ -630,7 +630,7 @@ try {
 
 `nothingSavedText(reason, { file })` words an export that didn't happen, the same in every app: the reason, then "; nothing was saved". It takes the reason, or what the export rejected with: "Export cancelled; nothing was saved", "loop.wav is there already; nothing was saved", "Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved", or "Couldn't write loop.wav: …; nothing was saved".
 
-The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices, and `finishSlices(work)` runs it at once, for the command line and tests.
+The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices (`onProgress` hears each fraction a slice yields, then 1 once the work is done, even when the last slice said 1 already, so a progress line always ends on 100%), and `finishSlices(work)` runs it at once, for the command line and tests.
 
 ## Settings
 

@@ -106,6 +106,25 @@ test('progress rises from 0 to 1, rendering then encoding', async (t) => {
   t.is(seen[0], 0.25 * 0.9)
 })
 
+test('runSlices says 1 at the end, once more after a slice said 1', async (t) => {
+  const seen: number[] = []
+  const work = (function* (): SliceWork<string> {
+    yield 0.5
+    yield 1
+    return 'done'
+  })()
+  const result = await runSlices(work, {
+    async pause() {
+      // No wait needed here.
+    },
+    onProgress(fraction) {
+      seen.push(fraction)
+    },
+  })
+  t.is(result, 'done')
+  t.deepEqual(seen, [0.5, 1, 1])
+})
+
 test('aborting stops the work and closes the render', async (t) => {
   const controller = new AbortController()
   let closed = false
