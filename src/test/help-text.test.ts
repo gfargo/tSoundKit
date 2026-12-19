@@ -123,7 +123,18 @@ test('Settings names the flags, the file, the app’s own and the shared setting
     )
   )
   t.true(flat.includes('"playerBuffer" (1-4)'))
-  t.true(flat.includes('"keys" moves the shared keys'))
+  t.true(
+    flat.includes(
+      '"keys" changes which key does a shared action, e.g. {"keys": {"record": "Ctrl+R"}}. This help lists the default keys.'
+    )
+  )
+  const own = settingsHelpText({
+    file: 'f',
+    flags: ['output'],
+    keysExample: { action: 'loop', key: 'Ctrl+L' },
+  }).replaceAll(/\n\s+/gv, ' ')
+  t.true(own.includes('e.g. {"keys": {"loop": "Ctrl+L"}}.'))
+  t.false(own.includes('record'))
   t.true(flat.endsWith('Flags typed on the command line win.'))
   const bare = settingsHelpText({
     file: 'f',

@@ -241,6 +241,69 @@ export type Layer<Sound = never> = {
 }
 
 /**
+A note for the engine to play: `midi` from frame `on`, fading out from frame
+`off`, as loud as `velocity` (MIDI, 1-127), on `sound`: the note's own, or
+undefined for whichever sound the keys play.
+*/
+export type ScheduledNote<Sound = never> = {
+  midi: number
+  on: number
+  off: number
+  velocity: number
+  sound?: Sound
+}
+
+/**
+How an engine takes a note to play. The object form, `scheduleNote({ midi,
+on, off, velocity, sound })`, is the one to write. The positional form,
+`scheduleNote(midi, on, off, velocity, sound)`, is how engines were written
+before it and still works. The looper tells them apart by how many
+parameters the function declares: exactly one gets the object form, any
+other number the positional one.
+*/
+/* eslint-disable max-params -- the form engines were written in before the object one */
+export type ScheduleNote<Sound = never> =
+  | ((note: ScheduledNote<Sound>) => void)
+  | ((
+      midi: number,
+      on: number,
+      off: number,
+      velocity: number,
+      sound?: Sound
+    ) => void)
+/* eslint-enable max-params */
+
+/**
+Whether `schedule` takes the object form of `ScheduleNote`.
+*/
+const takesObject = <Sound>(
+  schedule: ScheduleNote<Sound>
+): schedule is (note: ScheduledNote<Sound>) => void => schedule.length === 1
+
+/**
+Give `note` to `engine`, in whichever form its `scheduleNote` takes. For
+code outside the looper that plays notes on a `LoopEngine` it didn't write.
+*/
+export const scheduleLoopNote = <Sound>(
+  engine: Pick<LoopEngine<Sound>, 'scheduleNote'>,
+  note: ScheduledNote<Sound>
+): void => {
+  const schedule = engine.scheduleNote
+  if (takesObject(schedule)) {
+    schedule.call(engine, note)
+  } else {
+    schedule.call(
+      engine,
+      note.midi,
+      note.on,
+      note.off,
+      note.velocity,
+      note.sound
+    )
+  }
+}
+
+/**
 What the looper needs from the sound output: a frame clock and a way to put
 notes and clicks at exact frames.
 */
@@ -256,17 +319,13 @@ export type LoopEngine<Sound = never> = {
   */
   onBlock: ((from: number, to: number) => void) | undefined
   /**
-  Play `midi` from frame `on`, fading out from frame `off`, as loud as
-  `velocity` (MIDI, 1-127), on `sound`: the note's own, or whichever sound
-  the keys play when it has none.
+  Play a note at exact frames (`ScheduledNote`). Write it in the object
+  form, `scheduleNote({ midi, on, off, velocity, sound })`; the positional
+  form, `scheduleNote(midi, on, off, velocity, sound)`, still works for
+  engines written before it (`ScheduleNote` says how the looper tells them
+  apart). To call it from outside the looper, use `scheduleLoopNote`.
   */
-  scheduleNote(
-    midi: number,
-    on: number,
-    off: number,
-    velocity: number,
-    sound?: Sound
-  ): void
+  scheduleNote: ScheduleNote<Sound>
   scheduleClick(frame: number, accent: boolean): void
   /**
   The frame the player is hearing now: behind `frame` by the output's
@@ -1290,13 +1349,13 @@ export class Looper<Sound = never> {
 
       const length = note.length > 0 ? note.length : loop
       const off = this.frameAt(due + Math.max(length, MIN_LENGTH))
-      this.engine.scheduleNote(
-        note.midi,
-        this.engine.frame,
-        Math.round(off),
-        note.velocity,
-        note.sound
-      )
+      scheduleLoopNote(this.engine, {
+        midi: note.midi,
+        on: this.engine.frame,
+        off: Math.round(off),
+        velocity: note.velocity,
+        sound: note.sound,
+      })
     }
   }
 
@@ -1569,7 +1628,7 @@ export class Looper<Sound = never> {
     // In time order, so a note struck again replaces the earlier one.
     due.sort((a, b) => a.on - b.on)
     for (const { midi, on, off, velocity, sound } of due) {
-      this.engine.scheduleNote(midi, on, off, velocity, sound)
+      scheduleLoopNote(this.engine, { midi, on, off, velocity, sound })
     }
   }
 
