@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.24.0](https://github.com/gfargo/tSoundKit/compare/v0.23.1...v0.24.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* playerBuffer and keys settings, shared-settings declaration, SoX on Windows ([#140](https://github.com/gfargo/tSoundKit/issues/140)) ([c1a5d69](https://github.com/gfargo/tSoundKit/commit/c1a5d6990901538020c50fe5d1e43904be6d5bd7)), refs [#132](https://github.com/gfargo/tSoundKit/issues/132)
+* shared CLI flag handling and bin entry (@gfargo/tsoundkit/cli) ([#142](https://github.com/gfargo/tSoundKit/issues/142)) ([d4b477f](https://github.com/gfargo/tSoundKit/commit/d4b477f859ae7e0f7b72cdda3ffa000fc0c4da74))
+* shared screenshot engine, as a tsoundkit-shots bin ([#141](https://github.com/gfargo/tSoundKit/issues/141)) ([3661d91](https://github.com/gfargo/tSoundKit/commit/3661d9102efc6eaed8f2cb0b6521ff4352e5432f))
+
 ## [0.23.1](https://github.com/gfargo/tSoundKit/compare/v0.23.0...v0.23.1) (2026-12-18)
 
 
