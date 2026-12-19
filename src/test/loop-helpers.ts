@@ -88,6 +88,7 @@ export class FakeLink implements BeatLink {
   apps: string[]
   readonly tempos: number[] = []
   closed = false
+  now = LINK_START
   private readonly listeners = new Set<(change: SyncChange) => void>()
 
   constructor(

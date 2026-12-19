@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { writeFileAtomic } from './autosave.js'
+import { keepAside, writeFileAtomic } from './autosave.js'
 import { keysSettingReason } from './keymap.js'
 import { splitCommand } from './players.js'
 
@@ -523,19 +523,22 @@ Change some settings and keep the rest of the file as it was. A value of
 undefined removes that setting.
 
 A file that can't be read as settings, such as one with a typo in its JSON,
-is copied to `settings.json.bak` before it is replaced, so the settings in
-it aren't lost. Returns where the copy went, or undefined when none was
-needed, so the app can say so.
+is copied aside with `keepAside` before it is replaced, as
+`settings.broken-20261218-093005.json` (local time), with `-2` and so on
+rather than replacing an earlier copy, so the settings in it aren't lost.
+Returns where the copy went, or undefined when none was needed, so the app
+can say so. (Earlier versions kept the copy as `settings.json.bak`, written
+over each time; one left from then is never read and does no harm.)
 */
 export const updateSettings = (
   file: string,
-  changes: Record<string, unknown>
+  changes: Record<string, unknown>,
+  { now = new Date() }: { now?: Date } = {}
 ): string | undefined => {
   const { raw, problems } = loadSettings(file, {})
   let backup: string | undefined
   if (problems.length > 0 && fs.existsSync(file)) {
-    backup = `${file}.bak`
-    fs.copyFileSync(file, backup)
+    backup = keepAside(file, now)
   }
 
   const next = Object.fromEntries(

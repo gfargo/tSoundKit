@@ -1,4 +1,6 @@
-import { writeFileAtomicAsync } from './autosave.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { writeFileAtomicAsync, writeFileNewAsync } from './autosave.js'
 import { encodeWav, Pcm16Encoder } from './wav.js'
 
 /**
@@ -70,6 +72,70 @@ export class ExportCancelled extends Error {
 }
 
 /**
+The error `exportWav` rejects with when `replace` is false and the file is
+there already: "loop.wav is there already". Its `code` is `EEXIST`, as
+the file system's own.
+*/
+export class ExportExists extends Error {
+  override name = 'ExportExists'
+  readonly file: string
+
+  constructor(file: string) {
+    super(`${path.basename(file)} is there already`)
+    this.file = file
+  }
+
+  get code(): 'EEXIST' {
+    return 'EEXIST'
+  }
+}
+
+/**
+What an app says when an export didn't happen, the same in every app: the
+reason, then "; nothing was saved". Give it the reason, or what the export
+rejected with:
+
+- a cancelled export: "Export cancelled; nothing was saved"
+- a file that's there (`ExportExists`, or any `EEXIST`): "loop.wav is there
+  already; nothing was saved"
+- too long (`wavLengthProblem`'s wording): "Too long for a WAV file: 25
+  minutes, and the most is 20; nothing was saved"
+- any other error, with `file`: "Couldn't write loop.wav: ENOSPC: no space
+  left on device; nothing was saved"
+*/
+export const nothingSavedText = (
+  reason: unknown,
+  { file }: { file?: string } = {}
+): string => {
+  const end = '; nothing was saved'
+  if (typeof reason === 'string') {
+    return `${reason.trim().replace(/\.$/v, '')}${end}`
+  }
+
+  if (isExportCancelled(reason)) {
+    return `Export cancelled${end}`
+  }
+
+  const error = reason instanceof Error ? reason : new Error(String(reason))
+  const { code } = error as NodeJS.ErrnoException
+  if (code === 'EEXIST') {
+    const named = error instanceof ExportExists ? error.file : file
+    return named === undefined
+      ? `The file is there already${end}`
+      : `${path.basename(named)} is there already${end}`
+  }
+
+  const message = error.message.trim().replace(/\.$/v, '')
+  if (message.startsWith('Too long for a WAV file')) {
+    return `${message}${end}`
+  }
+
+  return file === undefined
+    ? `Couldn't save: ${message}${end}`
+    : `Couldn't write ${path.basename(file)}: ${message}${end}`
+}
+
+/**
 Whether an error is the one a cancelled export rejects with: an
 `ExportCancelled`, or any `AbortError`, such as an aborted signal's own.
 */
@@ -102,6 +168,10 @@ const cancelled = (signal: AbortSignal): Error =>
 /**
 Run slice work to its end, pausing between slices so the event loop gets
 its turn: a long export never freezes the screen or stops the sound.
+`onProgress` hears each fraction a slice yields, held to 0-1, and then 1
+once more when the work is done, even if the last slice said 1 already or
+no slice said anything, so a progress line always ends on 100%. Nothing
+is said for work that is cancelled or throws.
 */
 export const runSlices = async <T>(
   work: Generator<number | void, T, void>,
@@ -220,9 +290,17 @@ export type ExportWavOptions = WavSliceOptions &
     */
     most?: number
     /**
+    Write over a file that's there: true by default, as before. False
+    refuses one, with `ExportExists`: checked before any work is done, and
+    again as the file is written, without a race, so a file another app
+    made meanwhile is never written over either (`writeFileNewAsync`).
+    */
+    replace?: boolean
+    /**
     Writes the file: `writeFileAtomicAsync` by default, so the sound plays
-    on while it's written and a crash never leaves half a file. The app
-    picks a free name first (with `freeExportBase` or its own).
+    on while it's written and a crash never leaves half a file, or
+    `writeFileNewAsync` with `replace: false`. The app picks a free name
+    first (with `newExport` or its own).
     */
     write?: (file: string, data: Uint8Array) => Promise<void>
   }
@@ -231,9 +309,10 @@ export type ExportWavOptions = WavSliceOptions &
 Render, encode and write a WAV file a slice at a time, giving the event
 loop a turn between slices, with progress and cancel. Resolves with the
 size of the file in bytes once it's written. Rejects with
-`ExportCancelled` when `signal` is aborted, and with an error that says
+`ExportCancelled` when `signal` is aborted, with `ExportExists` when
+`replace` is false and the file is there, and with an error that says
 why when the audio is longer than `most` or the write fails; nothing is
-written then.
+written then, and `nothingSavedText` says so.
 */
 export const exportWav = async (
   file: string,
@@ -244,7 +323,8 @@ export const exportWav = async (
     sliceFrames,
     seconds,
     most = MAX_WAV_SECONDS,
-    write = writeFileAtomicAsync,
+    replace = true,
+    write,
     ...run
   }: ExportWavOptions
 ): Promise<number> => {
@@ -252,6 +332,10 @@ export const exportWav = async (
     seconds === undefined ? undefined : wavLengthProblem(seconds, { most })
   if (tooLong !== undefined) {
     throw new Error(tooLong)
+  }
+
+  if (!replace && fs.existsSync(file)) {
+    throw new ExportExists(file)
   }
 
   const bytes = await runSlices(
@@ -262,7 +346,20 @@ export const exportWav = async (
     throw cancelled(run.signal)
   }
 
-  await write(file, bytes)
+  if (write !== undefined) {
+    await write(file, bytes)
+  } else if (replace) {
+    await writeFileAtomicAsync(file, bytes)
+  } else {
+    try {
+      await writeFileNewAsync(file, bytes)
+    } catch (error) {
+      throw (error as NodeJS.ErrnoException).code === 'EEXIST'
+        ? new ExportExists(file)
+        : error
+    }
+  }
+
   return bytes.length
 }
 

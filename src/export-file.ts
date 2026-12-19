@@ -120,16 +120,24 @@ const newExportIn = (
 
 /**
 Get an export key's files ready: the export folder, made if it isn't there,
-and a name in it that no file has for any of the extensions. Write each
-file with `{flag: 'wx'}`, so nothing already there is written over, and
-say so with `savedText`.
+and a name in it that no file has for any of the extensions. The name is
+free when it is picked; write each file so that one made since is still
+never written over: the WAV with `exportWav` and `replace: false`, the
+rest with `{flag: 'wx'}`. Say it worked with `savedText`, or why not with
+`nothingSavedText`.
 
 ```ts
 const target = await newExport({
   folder: settings.exportFolder,
   name: `tbass-pattern-${bank.current + 1}`,
 })
-await fs.promises.writeFile(target.file('.wav'), wav, { flag: 'wx' })
+const wav = target.file('.wav')
+try {
+  await exportWav(wav, render, { sampleRate: 44_100, replace: false })
+} catch (error) {
+  return nothingSavedText(error, { file: wav }) // "… is there already; nothing was saved"
+}
+
 await fs.promises.writeFile(target.file('.mid'), mid, { flag: 'wx' })
 return savedText(target) // "Saved tbass-pattern-1-20261218-093005.wav and .mid in ~/Music"
 ```

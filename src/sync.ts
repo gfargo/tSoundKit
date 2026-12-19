@@ -1095,8 +1095,10 @@ export const syncText = (
 
 /**
 The sync part of the header: the longest wording, with the shortest as
-its short text. Out of time is a problem, drawn in the error colour and
-never dropped. `drop` and `shorten` place it among the app's parts.
+its short text and the ones in between as its `between`, so `fitHeader`
+offers "sync: following" before "sync: follow". Out of time is a problem,
+drawn in the error colour and never dropped. `drop` and `shorten` place it
+among the app's parts.
 */
 export const syncPart = (
   shown: SyncShown,
@@ -1113,9 +1115,11 @@ export const syncPart = (
   }
 
   const short = words.at(-1)
+  const between = words.slice(1, -1)
   return {
     text,
     ...(short !== text && { short }),
+    ...(between.length > 0 && { between }),
     ...(drop !== undefined && { drop }),
     ...(shorten !== undefined && { shorten }),
     ...(options.inTime === false && { problem: true }),
@@ -1123,7 +1127,9 @@ export const syncPart = (
 }
 
 /**
-A tempo for a message: whole, or to a tenth when it has one.
+A tempo for a message: whole, or to a tenth when it has one. Used where a
+whole number could hide the problem, as with 240.4 BPM for an app that goes
+up to 240.
 */
 const tempoText = (tempo: number): string => String(Math.round(tempo * 10) / 10)
 
@@ -1134,10 +1140,11 @@ link lists them.
 */
 export const syncMessages = {
   /**
-  "tdrums set the tempo to 120 BPM"
+  "tdrums set the tempo to 120 BPM": whole, as the header shows a tempo, so
+  124.6 BPM is said as 125.
   */
   tempo: (app: string, tempo: number): string =>
-    `${app} set the tempo to ${tempoText(tempo)} BPM`,
+    `${app} set the tempo to ${Math.round(tempo)} BPM`,
   /**
   "The leader quit, so tBass leads now"
   */
@@ -1194,7 +1201,9 @@ export const appsNews = (
 
 /**
 What following needs of a link: tSoundKit's `SyncLink`, or a stand-in in
-an app's tests.
+an app's tests. Import it rather than write an app's own: `SyncFollower`,
+`followSync` and the looper's `LoopSync` all take it (it is a `BeatLink`
+too), so one fake link serves every test.
 */
 export type SyncPort = {
   readonly grid: SyncGrid
@@ -1240,10 +1249,24 @@ export type SyncFollowOptions = {
   */
   realign?: (change: SyncChange, inTime: boolean) => void
   /**
-  A line worth showing: a tempo change, an app joining or leaving, this
-  app taking the lead.
+  A line worth showing: a tempo change, and, unless `news` is given, an app
+  joining or leaving and this app taking the lead.
   */
   say?: (message: string) => void
+  /**
+  News that can wait its turn: an app joining or leaving ("tpiano joined
+  in time", "tpiano left") and this app taking the lead. `say` by default.
+  Give it to hold such news while another message shows, as a header line
+  that queues it would, rather than have it replace that message.
+  */
+  news?: (message: string) => void
+  /**
+  Start following in the constructor: take the grid's tempo and listen to
+  the link. True by default. False to wire the app up first (its tempo,
+  its header, its messages) and then call `start()`, so no callback runs
+  before the app is ready for it.
+  */
+  autoStart?: boolean
   /**
   The grid's tempo is out of `range`: shown until `resolve`. `say` when
   not given.
@@ -1273,7 +1296,8 @@ export class SyncFollower {
   readonly link: SyncPort
   private readonly options: SyncFollowOptions
   private readonly range: { min: number; max: number }
-  private readonly stopListening: () => void
+  private stopListening: (() => void) | undefined
+  private state: 'waiting' | 'following' | 'done' = 'waiting'
   private apps: string[]
   private gridTempo: number
 
@@ -1281,6 +1305,25 @@ export class SyncFollower {
     this.link = link
     this.options = options
     this.range = options.range ?? APP_TEMPOS
+    this.apps = [...link.apps]
+    this.gridTempo = link.grid.tempo
+    if (options.autoStart ?? true) {
+      this.start()
+    }
+  }
+
+  /**
+  Start following: take the grid's tempo now and listen to the link. Done
+  in the constructor unless `autoStart` is false; later calls, and calls
+  after `dispose`, do nothing.
+  */
+  start(): void {
+    if (this.state !== 'waiting') {
+      return
+    }
+
+    this.state = 'following'
+    const { link } = this
     this.apps = [...link.apps]
     this.gridTempo = link.grid.tempo
     // Leading, the grid has this app's own tempo; following, the leader's,
@@ -1354,7 +1397,9 @@ export class SyncFollower {
   Stop following. The link stays open for whoever owns it.
   */
   dispose(): void {
-    this.stopListening()
+    this.state = 'done'
+    this.stopListening?.()
+    this.stopListening = undefined
   }
 
   /**
@@ -1388,6 +1433,7 @@ export class SyncFollower {
   private heard(change: SyncChange): void {
     const { grid, reason, app } = change
     const { self, name, say } = this.options
+    const news = this.options.news ?? say
     const moved = Math.abs(grid.tempo - this.gridTempo) > 1e-6
     this.gridTempo = grid.tempo
     this.follow(grid.tempo)
@@ -1398,11 +1444,11 @@ export class SyncFollower {
         say?.(syncMessages.tempo(app, grid.tempo))
       }
     } else if (reason === 'leader' && this.link.role === 'leader') {
-      say?.(syncMessages.leading(name))
+      news?.(syncMessages.leading(name))
     } else if (reason === 'apps') {
-      const news = appsNews(this.apps, this.link.apps, self)
-      if (news !== undefined) {
-        say?.(news)
+      const joined = appsNews(this.apps, this.link.apps, self)
+      if (joined !== undefined) {
+        news?.(joined)
       }
     }
 

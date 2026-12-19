@@ -153,3 +153,24 @@ test('parts go whole, highest drop first, and fixed parts shorten last', (t) => 
 test('widths are in cells', (t) => {
   t.is(headerWidth([{ text: 'ドラム' }, { text: 'a' }]), 6 + 2 + 1)
 })
+
+test('a part with wordings between takes each before its short text', (t) => {
+  const sync: HeaderPart = {
+    text: 'sync: following tdrums',
+    between: ['sync: following'],
+    short: 'sync: follow',
+    shorten: 4,
+    drop: 3,
+  }
+  const all = [{ text: 'tBand' }, { text: '120 BPM' }, sync]
+  // 'tBand  120 BPM  ' is 16 cells.
+  t.is(texts(fitHeader(all, 38)).at(-1), 'sync: following tdrums')
+  t.is(texts(fitHeader(all, 37)).at(-1), 'sync: following')
+  t.is(texts(fitHeader(all, 31)).at(-1), 'sync: following')
+  t.is(texts(fitHeader(all, 30)).at(-1), 'sync: follow')
+  t.deepEqual(texts(fitHeader(all, 27)), ['tBand', '120 BPM'])
+  // A part that always stays steps down the same way, once nothing drops.
+  const fixed = [{ text: 'tBand' }, { ...sync, drop: undefined }]
+  t.deepEqual(texts(fitHeader(fixed, 22)), ['tBand', 'sync: following'])
+  t.deepEqual(texts(fitHeader(fixed, 20)), ['tBand', 'sync: follow'])
+})

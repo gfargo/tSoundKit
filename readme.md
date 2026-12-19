@@ -452,7 +452,7 @@ In a very small window, where a page would hold only a line or two of keys, the 
 
 ### The header
 
-A header says only what is unusual: settings at their usual values, a working sound player and "releases estimated" stay out of it. `@gfargo/tsoundkit/header` builds the parts and `HeaderLine` draws as many as fit. A part with a `drop` goes, whole, when the window is too narrow, highest first; one without stays. A `short` text with a `shorten` step is taken at that step, and parts that always stay take their short text only once nothing is left to drop. Widths are counted in terminal cells.
+A header says only what is unusual: settings at their usual values, a working sound player and "releases estimated" stay out of it. `@gfargo/tsoundkit/header` builds the parts and `HeaderLine` draws as many as fit. A part with a `drop` goes, whole, when the window is too narrow, highest first; one without stays. A `short` text with a `shorten` step is taken at that step, and parts that always stay take their short text only once nothing is left to drop. A part can also have `between` wordings, longest first, which it takes one at a time before its `short` ("sync: following tdrums", "sync: following", "sync: follow"); a header that doesn't know them goes straight to `short`, as before. Widths are counted in terminal cells.
 
 ```tsx
 import {
@@ -596,7 +596,7 @@ The render is a generator that yields between slices of its work and returns the
 import {
   exportProgressText,
   exportWav,
-  isExportCancelled,
+  nothingSavedText,
   type SliceWork,
 } from '@gfargo/tsoundkit/wav-export'
 
@@ -620,17 +620,21 @@ try {
   })
   say('Saved loop.wav')
 } catch (error) {
-  say(isExportCancelled(error) ? 'Export cancelled' : (error as Error).message)
+  say(nothingSavedText(error, { file })) // "Export cancelled; nothing was saved"
 }
 ```
 
-`seconds` is how long the audio plays, when the app knows before it renders: one longer than `MAX_WAV_SECONDS` (20 minutes, as the whole file is held in memory) is refused with `wavLengthProblem`'s wording, "Too long for a WAV file: 25 minutes, and the most is 20", before any work is done. `most` sets another limit. An aborted `signal` stops the export at the next slice and nothing is written; it rejects with `ExportCancelled`, an `AbortError`. `exportWav` resolves with the file's size in bytes. Pick a free name first (`freeExportBase`, with `fileStamp`); `write` takes the app's own writer instead of `writeFileAtomicAsync`.
+`seconds` is how long the audio plays, when the app knows before it renders: one longer than `MAX_WAV_SECONDS` (20 minutes, as the whole file is held in memory) is refused with `wavLengthProblem`'s wording, "Too long for a WAV file: 25 minutes, and the most is 20", before any work is done. `most` sets another limit. An aborted `signal` stops the export at the next slice and nothing is written; it rejects with `ExportCancelled`, an `AbortError`, which `isExportCancelled` tells apart. `exportWav` resolves with the file's size in bytes. Pick a free name first (`newExport`, or `exportTarget` for an `export` command); `write` takes the app's own writer instead of `writeFileAtomicAsync`.
 
-The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices, and `finishSlices(work)` runs it at once, for the command line and tests.
+`exportWav` writes over a file that's there, in one step, as it always has. `replace: false` refuses one instead, with `ExportExists` ("loop.wav is there already", `code` `EEXIST`): it is checked before any work is done, and again as the file is written, without a race: the audio goes to a temporary file that is then hard-linked into place, which fails if the name has been taken meanwhile (`writeFileNewAsync` from `@gfargo/tsoundkit/autosave`; a disk without hard links gets an exclusive copy). Use it for a name the app picked itself, and leave `replace` as it is for an `export` command's `--force`.
+
+`nothingSavedText(reason, { file })` words an export that didn't happen, the same in every app: the reason, then "; nothing was saved". It takes the reason, or what the export rejected with: "Export cancelled; nothing was saved", "loop.wav is there already; nothing was saved", "Too long for a WAV file: 25 minutes, and the most is 20; nothing was saved", or "Couldn't write loop.wav: …; nothing was saved".
+
+The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, sliceFrames })` is the render and encode as slice work, `runSlices(work, { pause, onProgress, signal })` runs any slice work with pauses between slices (`onProgress` hears each fraction a slice yields, then 1 once the work is done, even when the last slice said 1 already, so a progress line always ends on 100%), and `finishSlices(work)` runs it at once, for the command line and tests.
 
 ## Settings
 
-Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
+Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it keeps it aside first with `keepAside`, as `settings.broken-20261218-093005.json` in local time (`-2` and so on rather than replacing an earlier copy), and returns that path. (Earlier versions kept the copy as `settings.json.bak`, written over each time; one left from then is never read and does no harm.) Flags still win:
 
 ```ts
 import {
@@ -788,7 +792,19 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
-Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps.
+Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240.
+
+```ts
+const follower = new SyncFollower(link, {
+  self: 'tsynth',
+  name: 'tSynth',
+  appTempo: () => looper.tempo,
+  setTempo: (tempo) => looper.followTempo(tempo),
+  range: { min: MIN_TEMPO, max: MAX_TEMPO },
+  say,
+})
+const loopSync = new LoopSync({ link, clock, looper, follower })
+```
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 
@@ -833,11 +849,11 @@ Grid times are when a beat is heard, so a sound for a grid line has to be schedu
 | `'joining'`, while `joinSync` hasn't answered | sync: joining                    |                                       |              |
 | `'off'`, when it couldn't link                | sync: off                        |                                       |              |
 
-`syncWords` lists them all, longest first, and `syncPart` gives them as a header part, with the shortest as its `short` and out of time as a problem. `syncStatus` and `syncStatusChoices` keep the older capitalised wording ("Sync: leading (tpiano)") unchanged for apps and tests that match it; new code should use `syncText`.
+`syncWords` lists them all, longest first, and `syncPart` gives them as a header part, with the shortest as its `short`, the ones in between as its `between` (so a narrow header shows "sync: following" before "sync: follow"), and out of time as a problem. `SyncFollower.part` is the same. `syncStatus` and `syncStatusChoices` keep the older capitalised wording ("Sync: leading (tpiano)") unchanged for apps and tests that match it; new code should use `syncText`.
 
 ### Following the others
 
-`followSync` is the `--sync` wiring every app shares: it joins, then keeps the app in time with a `SyncFollower`. The follower takes the grid's tempo when another app changes it (only within the app's `range`), says who changed it ("tdrums set the tempo to 120 BPM"), who joined or left ("tpiano joined in time", "tpiano left") and when this app takes the lead ("The leader quit, so tBass leads now"), and raises a problem when the grid's tempo is out of range ("The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep in time"), resolved once it comes back. Where play starts and how the bars line up stay with the app: `nextBar(lead)` is the grid's first bar at least `lead` seconds away, `nearestLine(time, beatsPerBar)` the nearest bar line (or beat, when the grid's bars are another length), and `realign` is called after each change.
+`followSync` is the `--sync` wiring every app shares: it joins, then keeps the app in time with a `SyncFollower`. The follower takes the grid's tempo when another app changes it (only within the app's `range`), says who changed it ("tdrums set the tempo to 120 BPM", the tempo whole as the header shows it), who joined or left ("tpiano joined in time", "tpiano left") and when this app takes the lead ("The leader quit, so tBass leads now"), and raises a problem when the grid's tempo is out of range ("The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep in time"), resolved once it comes back. Where play starts and how the bars line up stay with the app: `nextBar(lead)` is the grid's first bar at least `lead` seconds away, `nearestLine(time, beatsPerBar)` the nearest bar line (or beat, when the grid's bars are another length), and `realign` is called after each change.
 
 ```ts
 import { followSync } from '@gfargo/tsoundkit/sync'
@@ -863,6 +879,10 @@ machine.start(follower?.nextBar(output.latency + 0.05)) // on the grid's next ba
 header.push(follower?.part({ drop: 2 })) // "sync: leading (tpiano)"
 follower?.close() // on quit
 ```
+
+The follower takes the grid's tempo and starts listening as it is made, so its callbacks can run before `followSync` has even returned. To wire the app up first, pass `autoStart: false` and call `follower.start()` once it is ready; `start` does nothing a second time or after `dispose`. Who joined or left and taking the lead are news that can wait: they go to `news` when it is given (`say` otherwise), so an app can hold them while another message shows rather than have them replace it. Tempo changes and problems still go to `say` and `problem` at once.
+
+`SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
 
 `appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself.
 
@@ -964,6 +984,8 @@ Saves from the timer are written in the background: everything but the final ren
 
 `loadSavedFile` reads the work an app keeps between runs, such as tBass's patterns or tSynth's patches, and never loses a file it can't use. A file that is there but can't be read (no permission, a folder in its place, a disk error), or one from a newer version (`newer`), is left alone and `keep` is set, so the app starts fresh and doesn't save over it. A file `parse` turns down is copied aside first, as `bank.broken-20261218-093005.json` in local time, with `-2` and so on rather than replacing an earlier copy; if the copy fails, `keep` is set instead. A byte order mark is taken off first.
 
+`problem` leads with what happened and what became of the file, in a few words, then gives the file's full path and the reason, so a line cut at 80 columns still says what matters; `short` is those few words alone, for a `MessageBoard` problem's `short`. A file from a newer version gets the same wording in every app, from `newerFileText(file, { what, app, other })`: "A newer tDrums saved the patterns; update tDrums to open the file, or use --bank to open another file. tDrums started fresh and won't save over …/bank.json." (`other` names the flag, and is passed to `loadSavedFile` too). An app that stops on such a file, as a command does, can say it the same way.
+
 ```ts
 import {
   Autosaver,
@@ -978,8 +1000,15 @@ const loaded = loadSavedFile(bankFile, {
   what: 'patterns',
   app: 'tBass',
 })
-// loaded.problem: "Couldn't read the patterns in bank.json (…), so tBass
-// started fresh. The old file is kept as bank.broken-20261218-093005.json."
+// loaded.problem: "Couldn't read the patterns; the old file is kept aside as
+// bank.broken-20261218-093005.json, and tBass started fresh. /…/bank.json: …"
+// loaded.short: "Couldn't read the patterns; the old file is kept aside"
+if (loaded.problem !== undefined) {
+  machine.messages.problem(loaded.problem, {
+    short: loaded.short,
+    id: 'patterns',
+  })
+}
 const saver = new Autosaver({
   file: bankFile,
   content: () => (loaded.keep ? undefined : serializeBank(latest)),
@@ -1003,12 +1032,23 @@ const saver = new Autosaver({
 ```ts
 import fs from 'node:fs'
 import { newExport, savedText } from '@gfargo/tsoundkit/export-file'
+import { exportWav, nothingSavedText } from '@gfargo/tsoundkit/wav-export'
 
 const target = await newExport({
   folder: settings.exportFolder, // else the folder the app started in
   name: `tbass-pattern-${bank.current + 1}`,
 })
-await fs.promises.writeFile(target.file('.wav'), wav, { flag: 'wx' })
+const wav = target.file('.wav')
+try {
+  // replace: false, so a file made since the name was picked is never written over
+  await exportWav(wav, renderPattern(bank), {
+    sampleRate: 44_100,
+    replace: false,
+  })
+} catch (error) {
+  return say(nothingSavedText(error, { file: wav })) // "… is there already; nothing was saved"
+}
+
 await fs.promises.writeFile(target.file('.mid'), mid, { flag: 'wx' })
 say(savedText(target)) // Saved tbass-pattern-1-20261218-093005.wav and .mid in ~/Music/exports
 ```
@@ -1441,7 +1481,7 @@ The value checks word their problems the way the settings file does: `flagProble
 
 ### Testing the command line
 
-`runCli(binPath, words, options)` from `@gfargo/tsoundkit/testing` runs an app's built `bin.js` with Node, as a script would, and gives back `{ code, stdout, stderr }`. Each run gets a home folder of its own in the temp folder: `HOME`, the XDG folders (`XDG_RUNTIME_DIR` among them, so it never links to a running app) and `TSOUNDKIT_CONFIG_DIR` point inside it, so the run never reads the user's settings, and the folder is removed afterwards. stdin and stdout aren't a terminal. `env` adds variables (`undefined` removes one), `home` gives a folder of your own that stays, `cwd` starts somewhere else (default the home folder), `input` goes to stdin and `timeout` stops a run that hangs (default 30 s; `code` is then undefined). It is for an app's tests, as a dev dependency: it imports no test runner and runs nothing on import.
+`runCli(binPath, words, options)` from `@gfargo/tsoundkit/testing` runs an app's built `bin.js` with Node, as a script would, and gives back `{ code, stdout, stderr }`. Each run gets a home folder of its own in the temp folder: `HOME`, the XDG folders and `TSOUNDKIT_CONFIG_DIR` point inside it, so the run never reads the user's settings, and the folder is removed afterwards. `XDG_RUNTIME_DIR` is a folder of its own too, so the run never links to a running app, made under a short base (`/tmp/tsk-…`) so a socket in it fits macOS's 103-byte limit, and removed afterwards whatever `home` is. `TSOUNDKIT_CONFIG_DIR` is set only when `env` gives neither it nor `XDG_CONFIG_HOME` (and one from your own environment is taken out), since it wins over `XDG_CONFIG_HOME`: a test that passes `XDG_CONFIG_HOME` gets the settings it put there. stdin and stdout aren't a terminal. `env` adds variables (`undefined` removes one), `home` gives a folder of your own that stays, `cwd` starts somewhere else (default the home folder), `input` goes to stdin and `timeout` stops a run that hangs (default 30 s; `code` is then undefined). It is for an app's tests, as a dev dependency: it imports no test runner and runs nothing on import.
 
 ```ts
 import { fileURLToPath } from 'node:url'
