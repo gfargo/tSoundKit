@@ -35,6 +35,7 @@
     "./sample-sets": "./dist/sample-sets.js",
     "./set-picker": "./dist/set-picker.js",
     "./settings": "./dist/settings.js",
+    "./shots": "./dist/shots.js",
     "./slices": "./dist/slices.js",
     "./stream": "./dist/stream.js",
     "./sync": "./dist/sync.js",
@@ -47,6 +48,9 @@
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
     "./package.json": "./package.json"
+  },
+  "bin": {
+    "tsoundkit-shots": "./dist/shots-bin.js"
   },
   "sideEffects": false,
   "engines": {
