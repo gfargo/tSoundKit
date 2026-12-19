@@ -403,3 +403,32 @@ export const detectTheme = async ({
 
   return themeFromColorFgBg(environment['COLORFGBG']) ?? 'dark'
 }
+
+/**
+Whether a value is one of the `theme` setting's words.
+*/
+export const isThemeSetting = (value: unknown): value is ThemeSetting =>
+  THEME_SETTINGS.includes(value as ThemeSetting)
+
+/**
+Picks the theme as an app starts and draws with it: the `theme` setting, or
+on `auto`, on anything else (a setting the app's checks already turned
+down) and when it is unset, the terminal's background. Call it before Ink
+takes the terminal, so the terminal's answer doesn't land in the keys.
+Resolves the theme it picked.
+
+```ts
+await applyTheme(settings.theme)
+```
+*/
+export const applyTheme = async (
+  setting?: unknown,
+  options: Omit<DetectThemeOptions, 'setting'> = {}
+): Promise<Theme> => {
+  const theme = await detectTheme({
+    ...options,
+    setting: isThemeSetting(setting) ? setting : 'auto',
+  })
+  setTheme(theme)
+  return theme
+}
