@@ -214,14 +214,39 @@ test('a byte order mark at the start of the file is fine', (t) => {
   t.deepEqual(values, { output: 'sox', latency: 0.05 })
 })
 
-test('a broken file is kept as a backup before it is replaced', (t) => {
-  const file = path.join(temporary(), 'settings.json')
+test('a broken file is kept aside before it is replaced', (t) => {
+  const folder = temporary()
+  const file = path.join(folder, 'settings.json')
   const broken = '{"output": "sox", "latency": 0.05,}'
   fs.writeFileSync(file, broken)
-  const backup = updateSettings(file, { roll: 'below' })
-  t.is(backup, `${file}.bak`)
-  t.is(fs.readFileSync(`${file}.bak`, 'utf8'), broken)
+  const now = new Date(2026, 11, 18, 9, 30, 5)
+  const backup = updateSettings(file, { roll: 'below' }, { now })
+  t.is(backup, path.join(folder, 'settings.broken-20261218-093005.json'))
+  t.is(fs.readFileSync(backup!, 'utf8'), broken)
   t.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { roll: 'below' })
+})
+
+test('a second broken file never replaces the first copy', (t) => {
+  const folder = temporary()
+  const file = path.join(folder, 'settings.json')
+  const now = new Date(2026, 11, 18, 9, 30, 5)
+  fs.writeFileSync(file, '{"one",}')
+  const first = updateSettings(file, { roll: 'below' }, { now })
+  fs.writeFileSync(file, '{"two",}')
+  const second = updateSettings(file, { roll: 'below' }, { now })
+  t.is(path.basename(second!), 'settings.broken-20261218-093005-2.json')
+  t.is(fs.readFileSync(first!, 'utf8'), '{"one",}')
+  t.is(fs.readFileSync(second!, 'utf8'), '{"two",}')
+})
+
+test('a settings.json.bak left from before is never read or touched', (t) => {
+  const folder = temporary()
+  const file = path.join(folder, 'settings.json')
+  fs.writeFileSync(`${file}.bak`, '{"output": "pacat",')
+  fs.writeFileSync(file, '{"output": "sox"}')
+  t.deepEqual(loadSettings(file, SHARED_SETTINGS).values, { output: 'sox' })
+  t.is(updateSettings(file, { latency: 0.05 }), undefined)
+  t.is(fs.readFileSync(`${file}.bak`, 'utf8'), '{"output": "pacat",')
 })
 
 test('no backup when the file reads fine or is missing', (t) => {

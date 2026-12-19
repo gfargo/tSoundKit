@@ -630,7 +630,7 @@ The pieces work on their own too: `wavInSlices(render, { sampleRate, channels, s
 
 ## Settings
 
-Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it copies it to `settings.json.bak` first and returns that path. Flags still win:
+Each app keeps a `settings.json` in its config folder: `$TSOUNDKIT_CONFIG_DIR/app` where that is set to an absolute path (handy for tests, portable installs and separate profiles), then `$XDG_CONFIG_HOME/app` where that is, otherwise `%APPDATA%\app` on Windows, `~/Library/Application Support/app` on macOS and `~/.config/app` elsewhere. `loadSettings` reads only the settings the app names, and turns a broken file or a value of the wrong kind into a one-line problem instead of a crash. A file with a byte order mark reads fine. If `updateSettings` has to replace a broken file, it keeps it aside first with `keepAside`, as `settings.broken-20261218-093005.json` in local time (`-2` and so on rather than replacing an earlier copy), and returns that path. (Earlier versions kept the copy as `settings.json.bak`, written over each time; one left from then is never read and does no harm.) Flags still win:
 
 ```ts
 import {
