@@ -29,7 +29,7 @@ tSoundKit needs Node.js 22 or newer.
 npm install @gfargo/tsoundkit
 ```
 
-Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/calibrate` (its screen), `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                         |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
@@ -91,7 +91,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                         |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
@@ -859,6 +859,49 @@ if (result.ok) {
 ```
 
 Taps timed on the stream's clock measure the time the clicks spent inside the app (the limiter, say) as well as the player's delay. The stream adds that time again on top of the `latency` setting, so `playerDelay` takes it off before the result is saved.
+
+## The latency check screen
+
+`calibrateLatency` is the whole `--calibrate` step: it opens the sound, shows `CalibrateScreen` the way every app draws (`renderApp`: raw mode early, the kitty keyboard, the alternate screen), and closes the sound again. The app gives it a clock to play clicks on, and its own words.
+
+```tsx
+import {
+  calibrateLatency,
+  calibrationNotes,
+  ClickTrack,
+  clickTrackClock,
+} from '@gfargo/tsoundkit/calibrate'
+
+const track = new ClickTrack(SAMPLE_RATE)
+const outcome = await calibrateLatency({
+  app: 'tBass',
+  goOn: 'plays', // "Enter plays"; the default is "Enter starts tBass"
+  file: settingsFile,
+  async open() {
+    // An output of its own, with no send to tFx: the clicks aren't music.
+    const { output, problems } = await openOutput(track, options)
+    return {
+      clock:
+        output.kind === 'stream' ? clickTrackClock(output, track) : undefined,
+      problems,
+      close: () => output.close(),
+    }
+  },
+})
+if (outcome.quit) process.exit(0)
+latency = outcome.latency ?? latency
+notices.push(...calibrationNotes(outcome, 'tBass'))
+```
+
+The keys are the same in every app. Space taps while the clicks play, and Esc skips the check. Once it has measured, Enter saves the latency to `file` with `updateSettings` and goes on, Esc goes on without saving it, and R measures again. Ctrl+Z stops the clicks and suspends (`suspendToShell`), and starts the check again after `fg`. Ctrl+C quits. Repeats and key releases never tap.
+
+`outcome` is `{ quit: true }`, or `{ quit: false }` with `latency` only when the player saved one. `problem` says why it couldn't be written to the file (use it until the app quits), and `note` says where a settings file with a mistake in it was kept. `calibrationNotes(outcome, app)` words both for the app's start-up messages.
+
+The clock is a `LatencyCheckClock` with `cancel()` to stop the clicks still to come. Its `now()` leaves out the time sound spends inside the app, since the stream adds that again on top of the saved latency. `ClickTrack` is a renderer that plays only the clicks (the shared click, or `sounds` of the app's own), and `clickTrackClock(output, track)` is its clock on an output from `openOutput`. An app that plays the clicks some other way gives `{ now, click, cancel }` of its own. For example, tPiano plays them through its mixer, holds its send to tFx in `open`, and lets it go in `close`.
+
+The words that differ between apps are options. `app` is the title, and `goOn` is what Enter does with nothing to save. `tapKeys` and `isTap` set the keys that tap (tDrums also taps on its pad keys). `savedMeans` says what saving does, `unavailable` says there is no sound to measure, and `color` and `warning` set the colours. `check` changes the tempo and the clicks (see `LatencyCheck`), and `save` replaces `saveLatency`.
+
+`CalibrateScreen` is the screen on its own, for an app that draws it some other way. `describeLatency`, `problemLines`, `resultHeadline`, `resultDetail` and `clickDots` are the screen's words and dots.
 
 ## Tapping the tempo
 

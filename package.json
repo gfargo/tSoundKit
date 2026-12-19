@@ -11,7 +11,7 @@
     "./app-help": "./dist/app-help.js",
     "./arp": "./dist/arp.js",
     "./autosave": "./dist/autosave.js",
-    "./calibrate": "./dist/calibrate.js",
+    "./calibrate": "./dist/calibrate-entry.js",
     "./chords": "./dist/chords.js",
     "./cli": "./dist/cli.js",
     "./click": "./dist/click.js",
