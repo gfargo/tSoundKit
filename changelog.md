@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.27.0](https://github.com/gfargo/tSoundKit/compare/v0.26.0...v0.27.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* **looper:** time signatures, a sound on each note, ringing notes and barWait, from tPiano's looper ([#154](https://github.com/gfargo/tSoundKit/issues/154)) ([6b96d76](https://github.com/gfargo/tSoundKit/commit/6b96d76a71c9144b7fb717326864b7c5cbb01c9f))
+
+
+### 🐞 Bug Fixes
+
+* the gaps the apps found adopting 0.26.0 (player failure reasons, SoX quitting early, waiting notices, sound: sox failed, loop and save wording, LoopSync looper type, fx-protocol export) ([#153](https://github.com/gfargo/tSoundKit/issues/153)) ([b4018bf](https://github.com/gfargo/tSoundKit/commit/b4018bf7de7db650f74f4ed2a4dc0d1a24a166db))
+
 ## [0.26.0](https://github.com/gfargo/tSoundKit/compare/v0.25.0...v0.26.0) (2026-12-19)
 
 
