@@ -1479,8 +1479,13 @@ export type FrameClock = {
   frameHeardAt(time: number): number
 }
 
+export type { SyncPort } from './sync.js'
+
 /**
-What the looper needs from a `SyncLink`, so tests can pass a fake one.
+What the looper needs from a `SyncLink`, so tests can pass a fake one. A
+`SyncPort`, which a `SyncFollower` takes, is one too, so an app that gives
+the same link to both can type it as `SyncPort` and need no type of its
+own.
 */
 export type BeatLink = {
   readonly grid: SyncGrid
@@ -1489,6 +1494,11 @@ export type BeatLink = {
   Every app linked, this one included. To a follower the leader comes first.
   */
   readonly apps: readonly string[]
+  /**
+  The time now on the link's clock, in seconds, as on `SyncPort`. The
+  looper itself doesn't need it.
+  */
+  readonly now?: number
   setTempo(tempo: number): void
   onChange(listener: (change: SyncChange) => void): () => void
   close(): void

@@ -1201,7 +1201,9 @@ export const appsNews = (
 
 /**
 What following needs of a link: tSoundKit's `SyncLink`, or a stand-in in
-an app's tests.
+an app's tests. Import it rather than write an app's own: `SyncFollower`,
+`followSync` and the looper's `LoopSync` all take it (it is a `BeatLink`
+too), so one fake link serves every test.
 */
 export type SyncPort = {
   readonly grid: SyncGrid
