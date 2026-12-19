@@ -4,8 +4,11 @@ import {
   BAR_TICKS,
   Looper,
   PPQ,
+  scheduleLoopNote,
   type BringBack,
+  type LoopEngine,
   type LoopSettings,
+  type ScheduledNote,
 } from '../looper.js'
 import { FakeEngine } from './loop-helpers.js'
 
@@ -1444,4 +1447,82 @@ test('a note let ring past an overdub keeps sounding into the loop', (t) => {
   looper.letRing(handle)
   looper.letRing(undefined)
   t.is(looper.notes().find(({ midi }) => midi === 64)!.length, 2 * PPQ)
+})
+
+/**
+An engine written with the object form of `scheduleNote`.
+*/
+class ObjectEngine implements LoopEngine<string> {
+  readonly sampleRate = RATE
+  frame = 0
+  onBlock: ((from: number, to: number) => void) | undefined
+  given: Array<ScheduledNote<string>> = []
+
+  scheduleNote(note: ScheduledNote<string>): void {
+    this.given.push(note)
+  }
+
+  scheduleClick(): void {
+    // No clicks wanted.
+  }
+
+  silenceLoop(): void {
+    // Nothing playing.
+  }
+
+  silenceLoopNote(): void {
+    // Nothing playing.
+  }
+
+  advance(frames: number): void {
+    const end = this.frame + frames
+    while (this.frame < end) {
+      const to = Math.min(end, this.frame + 110)
+      this.onBlock?.(this.frame, to)
+      this.frame = to
+    }
+  }
+}
+
+test('an engine taking the object form of scheduleNote gets the notes', (t) => {
+  const engine = new ObjectEngine()
+  const looper = new Looper<string>(engine, {})
+  looper.setTempo(60)
+  looper.record()
+  engine.advance(96 + BAR)
+  const held = looper.noteStart(62, 90, undefined, 'organ')
+  engine.advance(1000)
+  looper.noteEnd(held)
+  looper.record()
+  engine.advance(2 * BAR)
+  t.true(engine.given.length > 0)
+  const [note] = engine.given
+  t.is(note?.midi, 62)
+  t.is(note?.velocity, 90)
+  t.is(note?.sound, 'organ')
+  t.true(note!.off > note!.on)
+})
+
+test('scheduleLoopNote gives each kind of engine its own form', (t) => {
+  const positional = new FakeEngine<string>()
+  scheduleLoopNote(positional, {
+    midi: 60,
+    on: 10,
+    off: 20,
+    velocity: 70,
+    sound: 'bell',
+  })
+  t.deepEqual(positional.notes, [{ midi: 60, on: 10, off: 20 }])
+  t.deepEqual(positional.velocities, [70])
+  t.deepEqual(positional.sounds, ['bell'])
+  const objects: Array<ScheduledNote<string>> = []
+  scheduleLoopNote<string>(
+    {
+      scheduleNote(note: ScheduledNote<string>) {
+        objects.push(note)
+      },
+    },
+    { midi: 61, on: 1, off: 2, velocity: 3 }
+  )
+  t.deepEqual(objects, [{ midi: 61, on: 1, off: 2, velocity: 3 }])
 })

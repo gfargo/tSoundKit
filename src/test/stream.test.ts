@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, type SpawnOptions } from 'node:child_process'
+import type { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -17,6 +17,7 @@ import {
   PLAY_HEADROOM,
   PlayerSwitcher,
   READ_HEADROOM,
+  SETTLE_MS,
   STARTUP_SECONDS,
   STUCK_SECONDS,
   type AudioStreamOptions,
@@ -905,9 +906,51 @@ test('the shared players say what quitting at once means', (t) => {
   }
 })
 
+/**
+A stand-in for a ChildProcess that spawns when told to, as Node's does with
+its 'spawn' event, so a test can make it slow.
+*/
+const slowChild = () =>
+  // eslint-disable-next-line unicorn/prefer-event-target -- a stand-in for a ChildProcess
+  Object.assign(new EventEmitter(), {
+    spawnfile: 'play',
+    stdin: new PassThrough(),
+    stderr: new PassThrough(),
+    kill() {
+      return true
+    },
+  })
+
+const quietCallbacks = {
+  sampleRate: RATE,
+  channels: 2,
+  attach() {
+    // Nothing to stream.
+  },
+  onProgress() {
+    // No progress.
+  },
+}
+
+const fakePlayer: StreamPlayer = {
+  name: 'play',
+  command: 'play',
+  args: () => [],
+  latency: 0.05,
+}
+
+const after = async (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
 test.serial(
   'a player that quits just as it would count as started is reported',
   async (t) => {
+    const child = slowChild()
+    const launching = launchStreamPlayer(fakePlayer, quietCallbacks, {
+      spawn: (() => child) as unknown as typeof spawn,
+    })
     // Hold the settle timer so its end and the player's exit land in the same
     // turn, as they can on a busy machine.
     const realSetTimeout = setTimeout
@@ -917,43 +960,66 @@ test.serial(
       settleEnds = callback
       return realSetTimeout(() => undefined, 0)
     }) as typeof setTimeout
-    let child: ChildProcess | undefined
-    const launching = launchStreamPlayer(
-      {
-        name: 'node',
-        command: process.execPath,
-        args: () => ['-e', 'process.stdin.resume()'],
-        latency: 0.05,
-      },
-      {
-        sampleRate: RATE,
-        channels: 2,
-        attach() {
-          // Nothing to stream.
-        },
-        onProgress() {
-          // No progress.
-        },
-      },
-      {
-        spawn: ((
-          command: string,
-          arguments_: string[],
-          options: SpawnOptions
-        ) => {
-          child = spawn(command, arguments_, options)
-          return child
-        }) as typeof spawn,
-      }
-    )
+    child.emit('spawn')
     // eslint-disable-next-line unicorn/no-global-object-property-assignment -- puts the real one back
     globalThis.setTimeout = realSetTimeout
     settleEnds?.()
-    child?.emit('exit', 1, null)
-    t.is(await launching, 'node: quit with code 1')
-    child?.kill()
+    child.emit('exit', 1, null)
+    child.stderr.end()
+    t.truthy(settleEnds)
+    t.is(await launching, 'play: quit with code 1')
   }
 )
+
+test('the settle time counts from when the player has spawned', async (t) => {
+  // A player that takes longer to spawn than the whole settle time, then
+  // quits soon after: counted from the ask, it would pass as started.
+  const child = slowChild()
+  const launching = launchStreamPlayer(fakePlayer, quietCallbacks, {
+    settleMs: 60,
+    spawn: (() => child) as unknown as typeof spawn,
+  })
+  let done = false
+  void launching.then(() => {
+    done = true
+  })
+  await after(150)
+  t.false(done, 'not started before it has spawned')
+  child.emit('spawn')
+  await after(30)
+  child.emit('exit', 1, null)
+  child.stderr.end('play FAIL: no default audio device')
+  t.is(await launching, 'play: play FAIL: no default audio device')
+})
+
+test('a slow player that keeps running counts as started once settled', async (t) => {
+  const child = slowChild()
+  const launching = launchStreamPlayer(fakePlayer, quietCallbacks, {
+    settleMs: 40,
+    spawn: (() => child) as unknown as typeof spawn,
+  })
+  await after(100)
+  child.emit('spawn')
+  t.is(typeof (await launching), 'object')
+})
+
+test('a real player slow to quit is still reported with the default settle time', async (t) => {
+  // Busy for a while first, as a player loading on a loaded machine is.
+  const failed = await launchStreamPlayer(
+    {
+      name: 'node',
+      command: process.execPath,
+      args: () => [
+        '-e',
+        'const end = Date.now() + 250; while (Date.now() < end); console.error("play FAIL: no default audio device"); process.exit(2)',
+      ],
+      latency: 0.05,
+    },
+    quietCallbacks
+  )
+  t.true(SETTLE_MS >= 500)
+  t.is(failed, 'node: play FAIL: no default audio device')
+})
 
 test('a real player that quits at once is reported, and one that runs is used', async (t) => {
   const node = (script: string): StreamPlayer => ({
