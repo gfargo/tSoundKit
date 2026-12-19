@@ -702,10 +702,12 @@ export type LaunchPlayer = (
 ) => Promise<PlayerProcess | string>
 
 /**
-How long a new player must keep running to count as started, in ms: one
-with no sound device usually quits straight away.
+How long a new player must keep running to count as started, in ms, from
+the moment its process has spawned: one with no sound device usually quits
+straight away, but on a busy machine "straight away" can take a while
+(loading its libraries, asking for the device), so this leaves room.
 */
-export const SETTLE_MS = 300
+export const SETTLE_MS = 500
 
 /**
 A terminal escape code, such as ffplay's "clear the line".
@@ -773,7 +775,9 @@ const STDERR_WAIT_MS = 250
 
 export type LaunchOptions = {
   /**
-  How long the player must keep running to count as started, in ms.
+  How long the player must keep running to count as started, in ms,
+  counted from when its process has spawned (Node's `'spawn'` event), not
+  from when it was asked for. Default `SETTLE_MS`.
   */
   settleMs?: number
   /**
@@ -877,23 +881,42 @@ export const launchStreamPlayer = async (
     // Start streaming at once so the player has audio to open with.
     attach(sink)
 
-    const timer = setTimeout(() => {
-      // On a busy machine the settle time can run out in the same turn that
-      // the player's exit arrives. Wait one turn so a player that has
-      // already quit is reported as not starting.
-      setImmediate(() => {
-        if (settled || exited) {
-          return
-        }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const startSettling = () => {
+      if (settled || exited || timer !== undefined) {
+        return
+      }
 
-        settled = true
-        resolve(
-          Object.assign(child, {
-            lastWord: () => lastWord,
-          })
-        )
-      })
-    }, settleMs)
+      timer = setTimeout(() => {
+        // On a busy machine the settle time can run out in the same turn
+        // that the player's exit arrives. Wait one turn so a player that has
+        // already quit is reported as not starting.
+        setImmediate(() => {
+          if (settled || exited) {
+            return
+          }
+
+          settled = true
+          resolve(
+            Object.assign(child, {
+              lastWord: () => lastWord,
+            })
+          )
+        })
+      }, settleMs)
+    }
+
+    // Count the settle time from when the process has really spawned: under
+    // load that alone can take longer than the settle time, and a player
+    // counted from before it was running could be taken as started before
+    // it had a chance to fail. Node's processes say so with 'spawn'. A
+    // stand-in from `spawn` that isn't one (it has no `spawnfile`) starts
+    // counting at once.
+    if (typeof child.spawnfile === 'string') {
+      child.once('spawn', startSettling)
+    } else {
+      startSettling()
+    }
   })
 
 export type PlayerSwitcherOptions = {
