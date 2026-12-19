@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.1](https://github.com/gfargo/tSoundKit/compare/v0.30.0...v0.30.1) (2026-12-19)
+
+
+### 🐞 Bug Fixes
+
+* **stream:** keep SoX's next input block written ahead, so it never runs dry ([#166](https://github.com/gfargo/tSoundKit/issues/166)) ([8d76a6e](https://github.com/gfargo/tSoundKit/commit/8d76a6eb7bcbd6c243ba8e07ca32030edc5ae19d))
+
 ## [0.30.0](https://github.com/gfargo/tSoundKit/compare/v0.29.0...v0.30.0) (2026-12-19)
 
 
