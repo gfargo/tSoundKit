@@ -818,6 +818,8 @@ For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be 
 
 `LatencyCheck` is the whole check the apps run: one bar of clicks at 90 BPM to find the beat, then three bars to tap along to, about ten seconds. Give it a clock that reads the time the sound going to the player now was due, and sends clicks; it sends every click when it is made. A test can drive it with a fake clock.
 
+Most apps don't draw the check themselves. `calibrateLatency` runs the whole `--calibrate` step and `CalibrateScreen` is the screen it shows; see [The latency check screen](#the-latency-check-screen). The rest of this section is `LatencyCheck` and its clock.
+
 ```ts
 import { LatencyCheck } from '@gfargo/tsoundkit/calibrate'
 
@@ -902,7 +904,7 @@ The clock is a `LatencyCheckClock` with `cancel()` to stop the clicks still to c
 
 The words that differ between apps are options. `app` is the title, and `goOn` is what Enter does with nothing to save. `tapKeys` and `isTap` set the keys that tap (tDrums also taps on its pad keys). `savedMeans` says what saving does, `unavailable` says there is no sound to measure, and `color` and `warning` set the colours. `check` changes the tempo and the clicks (see `LatencyCheck`), and `save` replaces `saveLatency`.
 
-`CalibrateScreen` is the screen on its own, for an app that draws it some other way. `describeLatency`, `problemLines`, `resultHeadline`, `resultDetail` and `clickDots` are the screen's words and dots.
+`CalibrateScreen` is the screen on its own, for an app that draws it some other way. Its `unavailable` text, when there's no sound output, comes before "There's no sound output to measure, so nothing was saved." and its `problems` under it; neither replaces the line. With no output Esc goes on like Enter: the footer reads "Enter starts tDrums Esc goes on Ctrl+C quits". `describeLatency`, `problemLines`, `resultHeadline`, `resultDetail` and `clickDots` are the screen's words and dots.
 
 ## Tapping the tempo
 
@@ -917,7 +919,7 @@ const bpm = taps.tap(output.now()) // undefined after the first tap, then the te
 
 `Looper` from `@gfargo/tsoundkit/looper` is the loop recorder tPiano plays with, for any app that plays notes from a keyboard. Enter arms it and a click counts in, the first note starts the loop, Enter again closes it on a whole number of bars, and every pass after that can add a layer on top. Backspace-style undo takes back the newest note or the newest layer, and `bringBack` brings back what was taken back.
 
-It needs a `LoopEngine` from the app's sound output: the next frame to render, a hook called before each block, and a way to play a note or a click at an exact frame. Write `scheduleNote` in the object form, `scheduleNote({ midi, on, off, velocity, sound })` (a `ScheduledNote`). The positional form, `scheduleNote(midi, on, off, velocity, sound)`, still works for engines written before it: the looper gives the object to a `scheduleNote` that declares exactly one parameter, and the five values to any other. `scheduleLoopNote(engine, note)` does the same for code outside the looper.
+It needs a `LoopEngine` from the app's sound output: the next frame to render, a hook called before each block, and a way to play a note or a click at an exact frame. Write `scheduleNote` in the object form, `scheduleNote({ midi, on, off, velocity, sound })` (a `ScheduledNote`). The positional form, `scheduleNote(midi, on, off, velocity, sound)`, still works for engines written before it: say which form it takes with `scheduleNoteForm: 'object'` (or `'positional'`) on the engine. Without it the looper counts the declared parameters, the object going to a `scheduleNote` that declares exactly one and the five values to any other; that fallback is for engines written before `scheduleNoteForm`, and a default or rest parameter throws the count off. `scheduleLoopNote(engine, note)` does the same for code outside the looper.
 
 ```ts
 const engine: LoopEngine<PianoSound> = {
@@ -1771,7 +1773,7 @@ ${keysHelpText(helpSections())}
 - `keyReleaseHelpText(title, lead, more)`: `lead`, then the terminals that report key releases (`KEY_RELEASE_TERMINALS`), then that they are estimated elsewhere.
 - `keysHelpText(sections, { keyWidth })`: a "Keys: play" paragraph for each group of the help screen's sections, after a blank line each. Keys as wide as the column (17 by default) go on a line of their own.
 - `helpParagraph(title, text)` wraps any paragraph the same way, for the app's own. Wrap a path or anything else that mustn't break in `keepWhole`; `settingsHelpText` does that for its `file`, so "Application Support" stays on one line.
-- `syncPartnersText(app)` is the other apps that sync, for the app's `--sync` flag: "tPiano, tDrums, tBand or tSynth" for tBass.
+- `syncPartnersText(app)` is the other apps that sync, for the app's `--sync` flag: "tPiano, tDrums, tBand or tSynth" for tBass. `syncPartnersText(app, { self: true })` adds the app itself: "tPiano, tDrums, tBand, tSynth or a second tBass".
 
 ### Testing the command line
 

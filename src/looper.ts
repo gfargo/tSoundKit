@@ -258,8 +258,10 @@ How an engine takes a note to play. The object form, `scheduleNote({ midi,
 on, off, velocity, sound })`, is the one to write. The positional form,
 `scheduleNote(midi, on, off, velocity, sound)`, is how engines were written
 before it and still works. The looper tells them apart by how many
-parameters the function declares: exactly one gets the object form, any
-other number the positional one.
+parameters the function declares only when the engine doesn't say
+(`LoopEngine.scheduleNoteForm`): exactly one gets the object form, any
+other number the positional one. That count is fragile, since a default or
+rest parameter lowers it, so an engine should say which form it takes.
 */
 /* eslint-disable max-params -- the form engines were written in before the object one */
 export type ScheduleNote<Sound = never> =
@@ -277,29 +279,29 @@ export type ScheduleNote<Sound = never> =
 Whether `schedule` takes the object form of `ScheduleNote`.
 */
 const takesObject = <Sound>(
-  schedule: ScheduleNote<Sound>
-): schedule is (note: ScheduledNote<Sound>) => void => schedule.length === 1
+  engine: Pick<LoopEngine<Sound>, 'scheduleNote' | 'scheduleNoteForm'>
+): boolean =>
+  engine.scheduleNoteForm === undefined
+    ? engine.scheduleNote.length === 1
+    : engine.scheduleNoteForm === 'object'
 
 /**
 Give `note` to `engine`, in whichever form its `scheduleNote` takes. For
 code outside the looper that plays notes on a `LoopEngine` it didn't write.
 */
 export const scheduleLoopNote = <Sound>(
-  engine: Pick<LoopEngine<Sound>, 'scheduleNote'>,
+  engine: Pick<LoopEngine<Sound>, 'scheduleNote' | 'scheduleNoteForm'>,
   note: ScheduledNote<Sound>
 ): void => {
   const schedule = engine.scheduleNote
-  if (takesObject(schedule)) {
-    schedule.call(engine, note)
+  if (takesObject(engine)) {
+    ;(schedule as (note: ScheduledNote<Sound>) => void).call(engine, note)
   } else {
-    schedule.call(
-      engine,
-      note.midi,
-      note.on,
-      note.off,
-      note.velocity,
-      note.sound
-    )
+    ;(
+      schedule as (
+        ...positional: [number, number, number, number, Sound?]
+      ) => void
+    ).call(engine, note.midi, note.on, note.off, note.velocity, note.sound)
   }
 }
 
@@ -326,6 +328,16 @@ export type LoopEngine<Sound = never> = {
   apart). To call it from outside the looper, use `scheduleLoopNote`.
   */
   scheduleNote: ScheduleNote<Sound>
+  /**
+  Which form `scheduleNote` takes: `'object'` for
+  `scheduleNote({ midi, on, off, velocity, sound })`, `'positional'` for
+  `scheduleNote(midi, on, off, velocity, sound)`. Say it, and the looper
+  doesn't have to guess. Left out, the looper counts the declared
+  parameters of `scheduleNote` (exactly one means the object form), which
+  is only for engines written before this; a default or rest parameter
+  throws that count off.
+  */
+  scheduleNoteForm?: 'object' | 'positional'
   scheduleClick(frame: number, accent: boolean): void
   /**
   The frame the player is hearing now: behind `frame` by the output's

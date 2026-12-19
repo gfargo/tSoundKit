@@ -229,12 +229,26 @@ export const SYNC_APPS: readonly string[] = [
   'tSynth',
 ]
 
+export type SyncPartnersOptions = {
+  /**
+  Also say the app can sync with another copy of itself: "tPiano, tDrums,
+  tBand, tSynth or a second tBass". Default false.
+  */
+  readonly self?: boolean
+}
+
 /**
 The other apps that sync, for an app's `--sync` flag: "tPiano, tDrums,
 tBand or tSynth" for tBass.
 */
-export const syncPartnersText = (app: string): string =>
-  orList(SYNC_APPS.filter((each) => each !== app))
+export const syncPartnersText = (
+  app: string,
+  { self = false }: SyncPartnersOptions = {}
+): string =>
+  orList([
+    ...SYNC_APPS.filter((each) => each !== app),
+    ...(self ? [`a second ${app}`] : []),
+  ])
 
 export type SyncHelpOptions = {
   /**
