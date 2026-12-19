@@ -108,6 +108,10 @@ test('a fake sync link echoes the leader, and plays the other apps', (t) => {
   t.is(still.now, 5)
   still.now = 6
   t.is(still.now, 6)
+  const skewed = new FakeSyncLink({ now: () => now, offset: 0.5 })
+  t.is(skewed.now, 12.5)
+  skewed.offset += 0.012
+  t.true(Math.abs(skewed.now - 12.512) < 1e-9)
   t.is(still.role, 'follower')
 })
 
@@ -225,6 +229,8 @@ test.serial('resize sizes ink-testing-library’s screen', async (t) => {
   const app = render(<Sized />)
   resize(app.stdout, 40, 10)
   t.true(await shows(app.lastFrame, '40x10'))
+  resize(app.stdout, 50)
+  t.true(await shows(app.lastFrame, '50x10'))
   t.is(plain('\u{1B}[32mgreen\u{1B}[39m'), 'green')
   app.unmount()
 })

@@ -104,7 +104,7 @@ export class FakeKeys extends EventEmitter {
 /**
 Make a test terminal's `stdout` this size and tell Ink, as a window being
 resized would: for `render` from ink-testing-library, whose screen has no
-size of its own.
+size of its own. Without `rows`, the height stays as it is (24 if unset).
 
 ```ts
 const app = render(<App />)
@@ -114,7 +114,7 @@ resize(app.stdout, 60, 20)
 export const resize = (
   stdout: NodeJS.EventEmitter,
   columns: number,
-  rows: number
+  rows: number = (stdout as { rows?: number }).rows ?? 24
 ): void => {
   Object.defineProperties(stdout, {
     columns: { value: columns, configurable: true, writable: true },

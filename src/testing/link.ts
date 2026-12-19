@@ -31,6 +31,12 @@ export type FakeSyncLinkOptions = {
   */
   now?: number | (() => number)
   /**
+  Seconds added to the clock, as another machine's clock would be off from
+  this one's. Tests can change `offset` later to make the clocks drift.
+  Default 0.
+  */
+  offset?: number
+  /**
   Whether a tempo set as the leader moves the grid and comes back as a
   change, as tSoundKit's link does. Default true.
   */
@@ -59,6 +65,10 @@ export class FakeSyncLink implements SyncPort {
   */
   readonly tempos: number[] = []
   closed = false
+  /**
+  Seconds added to the clock (`now`); change it to make the clocks drift.
+  */
+  offset: number
   self: string
   echo: boolean
   private readonly clock: number | (() => number)
@@ -71,8 +81,10 @@ export class FakeSyncLink implements SyncPort {
     apps = [],
     self = 'app',
     now = 0,
+    offset = 0,
     echo = true,
   }: FakeSyncLinkOptions = {}) {
+    this.offset = offset
     this.role = role
     this.grid = { tempo: 120, beatsPerBar: 4, anchor: 0, ...grid }
     this.apps = apps
@@ -85,15 +97,18 @@ export class FakeSyncLink implements SyncPort {
   }
 
   /**
-  The link's clock now, in seconds. Set it to move a clock given as a
-  number.
+  The link's clock now, in seconds, `offset` included. Set it to move a
+  clock given as a number.
   */
   get now(): number {
-    return typeof this.clock === 'function' ? this.clock() : this.time
+    return (
+      (typeof this.clock === 'function' ? this.clock() : this.time) +
+      this.offset
+    )
   }
 
   set now(time: number) {
-    this.time = time
+    this.time = time - this.offset
   }
 
   setTempo(tempo: number): void {
