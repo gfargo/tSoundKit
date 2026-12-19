@@ -17,6 +17,7 @@ import React, {
 import type { HubState } from './fx-protocol.js'
 import { fitHeader, HEADER_GAP, type HeaderPart } from './header.js'
 import type { InputMode } from './key-tracker.js'
+import { actionKeyLabel, type KeyMap } from './keymap.js'
 import type { KeyPress } from './keys.js'
 import {
   messageText,
@@ -740,14 +741,33 @@ export const HELP_FOOTER_ONE_PAGE = '? or Esc closes help'
 /**
 The footer for a help of `pages` pages: the page keys only when there is
 more than one. Given the footer's `width`, it names only ↑↓ when PgUp and
-PgDn don't fit too.
+PgDn don't fit too. Given the app's key map, it names the keys `help` and
+`silence` are on there, as the user may have moved them with the `keys`
+setting; the shared map's are `?` and `Esc`.
 */
-export const helpFooterText = (pages: number, width = Infinity): string =>
-  pages <= 1
-    ? HELP_FOOTER_ONE_PAGE
-    : cellWidth(HELP_FOOTER) <= width
-      ? HELP_FOOTER
-      : HELP_FOOTER_NARROW
+export const helpFooterText = (
+  pages: number,
+  width = Infinity,
+  keys?: Partial<KeyMap>
+): string => {
+  const shared = HELP_FOOTER_ONE_PAGE
+  const closing =
+    keys === undefined
+      ? shared
+      : [
+          actionKeyLabel(keys, 'help', { first: true }),
+          actionKeyLabel(keys, 'silence', { first: true }),
+        ]
+          .filter((label) => label !== '')
+          .join(' or ') + ' closes help'
+  if (pages <= 1) {
+    return closing
+  }
+
+  const swap = (footer: string) => footer.replace(shared, () => closing)
+  const full = swap(HELP_FOOTER)
+  return cellWidth(full) <= width ? full : swap(HELP_FOOTER_NARROW)
+}
 
 /**
 The page line, "2/3", or an empty string on a single page. The footer names
