@@ -1,10 +1,17 @@
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { writeFileAtomic, writeFileAtomicAsync } from './autosave.js'
 import { configDirectory, type ConfigPlaceOptions } from './settings.js'
-import { decodeWav, encodeWav, loadOneShot, readWavInfo } from './wav.js'
+import {
+  decodeWav,
+  encodeWav,
+  loadOneShot,
+  Pcm16Encoder,
+  readWavInfo,
+} from './wav.js'
 
 /**
 A stretch of audio in frames: from `start` up to, not including, `end`.
@@ -664,17 +671,29 @@ const sliceFile = (
   take: SliceSetTake,
   slice: Range,
   index: number,
-  { fadeIn, fadeOut, notes = [], loops = [] }: SaveSliceSetOptions
+  {
+    fadeIn,
+    fadeOut,
+    notes = [],
+    loops = [],
+    level,
+  }: SaveSliceSetOptions & { level?: number }
 ): { file: string; wav: Uint8Array; entry: SliceEntry } => {
   const file = sliceFileName(index)
-  const wav = encodeWav(
-    cutSlice(take.data, slice, {
-      sampleRate: take.sampleRate,
-      fadeIn,
-      fadeOut,
-    }),
-    take.sampleRate
-  )
+  const sound = cutSlice(take.data, slice, {
+    sampleRate: take.sampleRate,
+    fadeIn,
+    fadeOut,
+  })
+  if (level !== undefined) {
+    // An indexed loop, as the take can be minutes long.
+    // eslint-disable-next-line unicorn/no-for-loop
+    for (let at = 0; at < sound.length; at++) {
+      sound[at]! *= level
+    }
+  }
+
+  const wav = encodeWav(sound, take.sampleRate)
   const note = notes[index]
   const loop = loops[index]
   return {
@@ -847,6 +866,306 @@ export const saveSliceSetAsync = async (
     manifestText(manifest)
   )
   return { name: folderName, folder, manifest }
+}
+
+export type StagedSaveOptions = SaveSliceSetOptions & {
+  /**
+  Stop the save. Up to the moment the set is put in place it is undone, and
+  the folders are left as they were; after that it finishes.
+  */
+  signal?: AbortSignal
+  /**
+  Turn the take up or down before it is saved (default 1), with each sample
+  kept within full scale. `clipped` counts the samples in the trim that were
+  past it.
+  */
+  gain?: number
+  /**
+  Each slice's own level, in order: a slice with one is cut from the take as
+  given, before `gain`, and turned up or down by it, as when each slice is
+  levelled on its own. The others are cut from the take at `gain`.
+  */
+  sliceGains?: ReadonlyArray<number | undefined>
+}
+
+export type StagedSliceSet = SavedSliceSet & {
+  /**
+  Every file written: `take.wav`, the slices, then `slices.json`.
+  */
+  files: string[]
+  /**
+  Samples in the trim pushed past full scale by `gain`.
+  */
+  clipped: number
+}
+
+/**
+How a save's staging folder starts: hidden, with the process that made it.
+*/
+const STAGING_PREFIX = '.tsoundkit-saving-'
+const STAGING = /^\.tsoundkit-saving-(?<pid>\d+)-/v
+
+/**
+How many samples are worked through between turns.
+*/
+const SAMPLES_PER_TURN = 262_144
+
+const isRunning = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+Remove staging folders left by saves whose process has gone, as one ended
+by a crash or a second Ctrl+C.
+*/
+const sweepStaging = (directory: string) => {
+  for (const name of fs.readdirSync(directory)) {
+    const pid = Number(STAGING.exec(name)?.groups?.['pid'])
+    if (Number.isSafeInteger(pid) && pid !== process.pid && !isRunning(pid)) {
+      fs.rmSync(path.join(directory, name), { recursive: true, force: true })
+    }
+  }
+}
+
+/**
+Let other work have a turn, then stop if the save was cancelled.
+*/
+const turn = async (signal: AbortSignal | undefined) => {
+  await nextTurn()
+  signal?.throwIfAborted()
+}
+
+/**
+`data` at `gain`, kept within full scale, a stretch at a time, and how many
+samples in `trim` were past it. At a gain of 1 the take is used as it is.
+*/
+const atGain = async (
+  data: Float32Array,
+  gain: number,
+  trim: Range,
+  signal: AbortSignal | undefined
+): Promise<{ data: Float32Array; clipped: number }> => {
+  if (gain === 1) {
+    return { data, clipped: 0 }
+  }
+
+  const louder = new Float32Array(data.length)
+  let clipped = 0
+  for (let from = 0; from < data.length; from += SAMPLES_PER_TURN) {
+    const to = Math.min(data.length, from + SAMPLES_PER_TURN)
+    for (let index = from; index < to; index++) {
+      const value = data[index]! * gain
+      if (Math.abs(value) > 1 && index >= trim.start && index < trim.end) {
+        clipped++
+      }
+
+      louder[index] = clamp(value, -1, 1)
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- a stretch at a time
+    await turn(signal)
+  }
+
+  return { data: louder, clipped }
+}
+
+/**
+`encodeWav`, a stretch at a time: the same bytes, as the dither carries on
+from one stretch to the next.
+*/
+const encodeWavInTurns = async (
+  samples: Float32Array,
+  sampleRate: number,
+  signal: AbortSignal | undefined
+): Promise<Uint8Array> => {
+  const header = encodeWav(new Float32Array(0), sampleRate)
+  const bytes = new Uint8Array(header.length + samples.length * 2)
+  bytes.set(header)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(4, bytes.length - 8, true)
+  view.setUint32(40, samples.length * 2, true)
+  const encoder = new Pcm16Encoder()
+  for (let from = 0; from < samples.length; from += SAMPLES_PER_TURN) {
+    const to = Math.min(samples.length, from + SAMPLES_PER_TURN)
+    bytes.set(
+      encoder.encode(samples.subarray(from, to)),
+      header.length + from * 2
+    )
+    // eslint-disable-next-line no-await-in-loop -- a stretch at a time
+    await turn(signal)
+  }
+
+  return bytes
+}
+
+/**
+Put a staged set in `folder`, a folder just made for it and still empty:
+renamed over it in one step where the system allows, as Linux and macOS do.
+*/
+const moveInto = (staging: string, folder: string) => {
+  try {
+    fs.renameSync(staging, folder)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'ENOTEMPTY') {
+      throw error
+    }
+
+    // Windows won't rename over a folder, even an empty one.
+    fs.rmdirSync(folder)
+    fs.renameSync(staging, folder)
+  }
+}
+
+/**
+Make the folder for a new set, as `saveSliceSet` does: `base`, or `base-2`,
+`base-3` and so on past folders already there. Gives back its name.
+*/
+const reserveFolder = (directory: string, base: string): string => {
+  let name = base
+  for (let count = 2; ; count++) {
+    try {
+      fs.mkdirSync(path.join(directory, name))
+      return name
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw error
+      }
+    }
+
+    name = `${base}-${count}`
+  }
+}
+
+/**
+Put a staged set's files in the set it replaces. The old `slices.json` goes
+first, so the folder is never a set with some of its files swapped, and the
+new one is written after.
+*/
+const swapInto = (staging: string, folder: string, files: string[]) => {
+  fs.mkdirSync(folder, { recursive: true })
+  fs.rmSync(path.join(folder, SLICES_FILE), { force: true })
+  for (const file of fs.readdirSync(folder)) {
+    if (SLICE_WAV.test(file)) {
+      fs.rmSync(path.join(folder, file))
+    }
+  }
+
+  for (const file of files) {
+    fs.renameSync(path.join(staging, file), path.join(folder, file))
+  }
+
+  fs.rmSync(staging, { recursive: true, force: true })
+}
+
+/**
+`saveSliceSet` as the `saveSliceSet` job of `@gfargo/tsoundkit/worker` runs
+it; use the job rather than calling this, so the work is off the main
+thread. The files come out byte for byte the same, in a folder named the
+same way, and a folder of the same name is never written over unless
+`replace` is set.
+
+The set is written to a hidden folder beside the others first and put in
+place at the end, with `slices.json` last, so it appears whole or not at
+all: a save cancelled, failed or ended with the process leaves no set
+behind, and a staging folder left by a process that has gone is removed by
+the next save. Between files, and every so often within a long one, it
+gives other work a turn and looks at `signal`.
+*/
+export const saveSliceSetStaged = async (
+  name: string,
+  take: SliceSetTake,
+  options: StagedSaveOptions = {}
+): Promise<StagedSliceSet> => {
+  const {
+    directory = slicesDirectory(),
+    replace = false,
+    kind,
+    signal,
+    gain = 1,
+    sliceGains = [],
+  } = options
+  const base = safeName(name)
+  const trim = trimOf(take)
+  signal?.throwIfAborted()
+  fs.mkdirSync(directory, { recursive: true })
+  sweepStaging(directory)
+  const staging = path.join(
+    directory,
+    `${STAGING_PREFIX}${process.pid}-${randomUUID()}`
+  )
+  fs.mkdirSync(staging)
+  let reserved: string | undefined
+  try {
+    const louder = await atGain(take.data, gain, trim, signal)
+    const slices = slicesOf(trim, take.markers)
+    await writeFileAtomicAsync(
+      path.join(staging, TAKE_FILE),
+      await encodeWavInTurns(louder.data, take.sampleRate, signal)
+    )
+    const names = [TAKE_FILE]
+    const listed: SliceManifest['slices'] = []
+    for (const [index, slice] of slices.entries()) {
+      // eslint-disable-next-line no-await-in-loop -- one slice at a time
+      await turn(signal)
+      const level = sliceGains[index]
+      const { file, wav, entry } = sliceFile(
+        level === undefined ? { ...take, data: louder.data } : take,
+        slice,
+        index,
+        { ...options, level }
+      )
+      // eslint-disable-next-line no-await-in-loop -- as above
+      await writeFileAtomicAsync(path.join(staging, file), wav)
+      names.push(file)
+      listed.push(entry)
+    }
+
+    await turn(signal)
+    // From here on nothing waits, so the save can't be cancelled halfway.
+    let folderName = base
+    let folder = path.join(directory, folderName)
+    if (replace) {
+      swapInto(staging, folder, names)
+    } else {
+      folderName = reserveFolder(directory, base)
+      folder = path.join(directory, folderName)
+      reserved = folder
+      moveInto(staging, folder)
+    }
+
+    const manifest: SliceManifest = {
+      format: 'tsoundkit-slices',
+      version: 1,
+      name: folderName,
+      sampleRate: take.sampleRate,
+      take: TAKE_FILE,
+      trim,
+      slices: listed,
+      ...(kind !== undefined && { kind }),
+    }
+    writeFileAtomic(path.join(folder, SLICES_FILE), manifestText(manifest))
+    reserved = undefined
+    return {
+      name: folderName,
+      folder,
+      manifest,
+      files: [...names, SLICES_FILE].map((file) => path.join(folder, file)),
+      clipped: louder.clipped,
+    }
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true })
+    if (reserved !== undefined) {
+      fs.rmSync(reserved, { recursive: true, force: true })
+    }
+
+    throw error
+  }
 }
 
 const isRange = (value: unknown): value is Range =>

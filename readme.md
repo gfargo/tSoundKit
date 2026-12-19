@@ -1417,8 +1417,28 @@ if (loaded.ok) {
 | `detectPitch`     | `{ data, sampleRate, options? }`       | `detectPitch(data, sampleRate, options)`             |
 | `detectPitches`   | `{ data: [take], sampleRate, ranges }` | `detectPitch` for each range of the take             |
 | `detectOnsets`    | `{ data, options? }`                   | `detectOnsets(data, options)`                        |
+| `saveSliceSet`    | `{ name, take, options? }`             | `saveSliceSet(name, take, options)`, and its `files` |
 
 Each job gives the same result as the function of the same name. `loadSliceSet` with a `level` (`{ level, maxGain }`, as `setGain` takes) turns the slices up or down together, as tPiano levels a set, and fails with `it is silent` for a set with no sound.
+
+`saveSliceSet` encodes and writes a set on the thread, byte for byte as `saveSliceSet` does, in a folder named the same way (`sliceSetName`, then `-2`, `-3`), and never over a folder that's there unless `replace` is set. Move the take rather than copying it. Its `options` also take a `gain` for the whole take and `sliceGains` for slices levelled one by one, so neither is worked out on the main thread first, and it gives back `files` (every path written) and `clipped`. The set is written to a hidden folder beside the others and put in place at the end, `slices.json` last, so it appears whole or not at all: a save that is cancelled, fails, or is stopped by Ctrl+C leaves no set behind, and the next save clears what a process that has gone left. To finish a save before quitting, await it before `runUntilExit`'s `shutDown` returns.
+
+```ts
+messages.notice('Saving…', { lasting: true })
+const copy = new Float32Array(take.data) // the take is moved to the thread
+const saved = await worker.run(
+  'saveSliceSet',
+  {
+    name: 'drum loop',
+    take: { ...take, data: copy },
+    options: { kind: 'hits' },
+  },
+  { transfer: [copy.buffer] }
+)
+messages.notice(
+  saved.ok ? `Saved ${saved.value.name}` : `Couldn't save: ${saved.error}`
+)
+```
 
 - **Results, not crashes.** `run` never rejects. It resolves `{ ok: true, value }` or `{ ok: false, reason, error }`, where `reason` is `failed` (the job threw), `cancelled`, `crashed` (the thread died, as out of memory; the next job gets a new thread) or `closed`.
 - **Cancelling.** Pass `{ signal }`, or run on a `lane()`, where each job cancels the one before it. A waiting job is dropped. A running job resolves as `cancelled` at once. Its thread is stopped after `cancelGraceMs` (50 ms) and replaced, unless the job sees its signal and stops first.
