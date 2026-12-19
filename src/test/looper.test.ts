@@ -1388,3 +1388,60 @@ test('a note snapped past the playhead is not heard twice in that pass', (t) => 
     [4 * BAR + 192 * TICK]
   )
 })
+
+test('without sounds, notes keep none and the loop is in 4/4', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = recordOneBar(engine, looper)
+  t.is(looper.beatsPerBar, 4)
+  t.is(looper.barTicks, BAR_TICKS)
+  t.false(looper.notes().some((note) => 'sound' in note))
+  t.false(
+    looper
+      .kept()!
+      .layers.flat()
+      .some((note) => 'sound' in note)
+  )
+  t.is(looper.kept()!.beatsPerBar, 4)
+  engine.advanceTo(loopStart + 2 * BAR)
+  t.true(engine.notes.length > 0)
+  t.true(engine.sounds.every((sound) => sound === undefined))
+})
+
+test('a loop in 6/8 counts 6 beats to the bar and closes on them', (t) => {
+  const counting = newLooper({ beatsPerBar: 6 })
+  counting.looper.record()
+  counting.engine.advance(7 * BEAT)
+  t.deepEqual(
+    counting.engine.clicks.map((click) => click.accent),
+    [true, false, false, false, false, false, true]
+  )
+  const { engine, looper } = newLooper({ beatsPerBar: 6 })
+  looper.record()
+  const firstBeat = engine.frame + 96
+  engine.advanceTo(firstBeat + BEAT + 200)
+  looper.noteEnd(looper.noteStart(60))
+  engine.advanceTo(firstBeat + BEAT + 6 * BEAT - 500)
+  looper.record()
+  t.is(looper.loopTicks, 6 * PPQ)
+  t.is(looper.bars, 1)
+  t.is(looper.kept()?.beatsPerBar, 6)
+})
+
+test('a note let ring past an overdub keeps sounding into the loop', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = recordOneBar(engine, looper)
+  engine.advanceTo(loopStart + BAR + BEAT)
+  const handle = looper.noteStart(64)
+  looper.letRing(handle)
+  // Ending the overdub leaves it ringing; stopping ends it.
+  looper.record()
+  t.is(looper.state, 'playing')
+  engine.advance(2 * BEAT)
+  looper.noteEnd(handle)
+  const note = looper.notes().find(({ midi }) => midi === 64)!
+  t.is(note.length, 2 * PPQ)
+  // Letting a note ring that isn't held does nothing.
+  looper.letRing(handle)
+  looper.letRing(undefined)
+  t.is(looper.notes().find(({ midi }) => midi === 64)!.length, 2 * PPQ)
+})

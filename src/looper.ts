@@ -2,6 +2,7 @@ import { beatsBetween } from './click.js'
 import {
   gridTicks,
   nextQuantize,
+  placeInLoop,
   snapLoopNotes,
   snapTick,
   type Quantize,
@@ -10,6 +11,7 @@ import {
 import {
   barSeconds,
   nextBarAt,
+  type BarWait,
   type SyncChange,
   type SyncFollower,
   type SyncGrid,
@@ -26,6 +28,12 @@ line up with tBand and tDrums at the same tempo: a click counts in, the
 first note starts the loop, Enter closes it on a whole number of bars, and
 every pass after that can add a layer on top. `LoopSync` keeps it on the
 shared beat grid when the apps play together.
+
+Loops can be in another time signature than 4/4 (`beatsPerBar`), and each
+note can keep the sound it was played on (the `Sound` type, such as
+tPiano's sounds and sample sets), which the engine is given back when the
+note plays. A note whose key is up but which rings on by itself can be let
+ring (`letRing`) until it has died away.
 */
 
 /**
@@ -38,9 +46,28 @@ Ticks per quarter note, as in tBand.
 */
 export const PPQ = 96
 
+/**
+Beats to a bar, unless the beatsPerBar setting or a kept loop says
+otherwise: 4/4.
+*/
 export const BEATS_PER_BAR = 4
 
-export const BAR_TICKS = PPQ * BEATS_PER_BAR
+/**
+The fewest and most beats to a bar a kept loop can have. 6/8 is 6 beats of
+eighths at twice the tempo.
+*/
+export const MIN_BEATS_PER_BAR = 2
+export const MAX_BEATS_PER_BAR = 7
+
+/**
+Ticks in a bar of `beatsPerBar` beats.
+*/
+export const barTicksFor = (beatsPerBar: number): number => PPQ * beatsPerBar
+
+/**
+Ticks in a bar of 4/4.
+*/
+export const BAR_TICKS = barTicksFor(BEATS_PER_BAR)
 
 export const MIN_TEMPO = 40
 export const MAX_TEMPO = 240
@@ -80,6 +107,12 @@ export type LoopSettings = {
   0 turns note-by-note undo off.
   */
   undoNotes?: number
+  /**
+  Beats to a bar for a new loop: the click's accent, the bars it closes on
+  and the bar lines it's drawn with. Default 4. A kept loop opens with its
+  own, and clearing it goes back to this.
+  */
+  beatsPerBar?: number
 }
 
 /**
@@ -89,8 +122,8 @@ What taking back the newest note did.
 - `uncleared`: the loop just cleared came back, with `notes` notes.
 - `nothing`: nothing is recorded.
 */
-export type NoteUndo =
-  | { result: 'undone'; note: LoopNote }
+export type NoteUndo<Sound = never> =
+  | { result: 'undone'; note: LoopNote<Sound> }
   | { result: 'unsnapped'; moved: number }
   | { result: 'uncleared'; notes: number }
   | { result: 'used-up' | 'nothing' }
@@ -103,8 +136,8 @@ What bringing back the last thing taken back did.
 - `cleared`: a clear taken back was done again: the loop is cleared.
 - `nothing`: nothing was taken back since the last note was recorded.
 */
-export type BringBack =
-  | { result: 'note'; note: LoopNote }
+export type BringBack<Sound = never> =
+  | { result: 'note'; note: LoopNote<Sound> }
   | { result: 'layer' }
   | { result: 'snapped'; moved: number }
   | { result: 'cleared' }
@@ -125,30 +158,34 @@ export type SnapLoop =
 A snap of the whole loop, kept in the history among the notes, so Backspace
 takes it back as it would the newest note.
 */
-type LoopSnap = { moves: Array<SnapMove<LoopNote>> }
+type LoopSnap<Sound> = { moves: Array<SnapMove<LoopNote<Sound>>> }
 
-const isSnap = (item: LoopNote | LoopSnap): item is LoopSnap => 'moves' in item
+const isSnap = <Sound>(
+  item: LoopNote<Sound> | LoopSnap<Sound>
+): item is LoopSnap<Sound> => 'moves' in item
 
 /**
 Something taken back, newest last, with where it was, so it can come back
 there.
 */
-type TakenBack = TakenBackNotes | { kind: 'snap' } | { kind: 'clear' }
+type TakenBack<Sound> =
+  TakenBackNotes<Sound> | { kind: 'snap' } | { kind: 'clear' }
 
 /**
 A loop cleared, kept so the clear can be taken back until something new is
 recorded, with its history, so its notes can be taken back after.
 */
-type ClearedLoop = {
-  layers: Layer[]
+type ClearedLoop<Sound> = {
+  layers: Array<Layer<Sound>>
   loopTicks: number
-  history: UndoHistory<LoopNote | LoopSnap>
-  takenBack: TakenBack[]
+  beatsPerBar: number
+  history: UndoHistory<LoopNote<Sound> | LoopSnap<Sound>>
+  takenBack: Array<TakenBack<Sound>>
 }
 
-type TakenBackNotes = {
+type TakenBackNotes<Sound> = {
   kind: 'note' | 'layer'
-  layer: Layer
+  layer: Layer<Sound>
   /**
   The layer was the one being recorded.
   */
@@ -165,9 +202,9 @@ type TakenBackNotes = {
 }
 
 /**
-One recorded note.
+One recorded note, with the sound it was played on if the app keeps one.
 */
-export type LoopNote = {
+export type LoopNote<Sound = never> = {
   midi: number
   /**
   Where it starts in the loop, 0 to the loop's length in ticks.
@@ -183,6 +220,13 @@ export type LoopNote = {
   */
   velocity: number
   /**
+  The sound it was played on, which it keeps when the app changes what the
+  keys play: the engine plays it on this. A note played without one, or
+  from a loop kept before notes kept their sound, has none, and plays on
+  whichever sound the keys play.
+  */
+  sound?: Sound
+  /**
   The pass it was recorded in. It plays back from the next pass on, so it
   isn't heard twice while it is being recorded.
   */
@@ -192,15 +236,15 @@ export type LoopNote = {
 /**
 One pass of recording. Undoing a layer takes away the newest one.
 */
-export type Layer = {
-  notes: LoopNote[]
+export type Layer<Sound = never> = {
+  notes: Array<LoopNote<Sound>>
 }
 
 /**
 What the looper needs from the sound output: a frame clock and a way to put
 notes and clicks at exact frames.
 */
-export type LoopEngine = {
+export type LoopEngine<Sound = never> = {
   readonly sampleRate: number
   /**
   The next frame to be rendered. A note played now starts here.
@@ -213,9 +257,16 @@ export type LoopEngine = {
   onBlock: ((from: number, to: number) => void) | undefined
   /**
   Play `midi` from frame `on`, fading out from frame `off`, as loud as
-  `velocity` (MIDI, 1-127).
+  `velocity` (MIDI, 1-127), on `sound`: the note's own, or whichever sound
+  the keys play when it has none.
   */
-  scheduleNote(midi: number, on: number, off: number, velocity: number): void
+  scheduleNote(
+    midi: number,
+    on: number,
+    off: number,
+    velocity: number,
+    sound?: Sound
+  ): void
   scheduleClick(frame: number, accent: boolean): void
   /**
   The frame the player is hearing now: behind `frame` by the output's
@@ -229,10 +280,11 @@ export type LoopEngine = {
   */
   silenceLoop(): void
   /**
-  Fade out the loop's notes of one pitch and drop any not yet started,
-  leaving the rest of the loop playing.
+  Fade out the loop's notes of one pitch (on one sound, when notes keep
+  theirs) and drop any not yet started, leaving the rest of the loop
+  playing.
   */
-  silenceLoopNote(midi: number): void
+  silenceLoopNote(midi: number, sound?: Sound): void
 }
 
 /**
@@ -271,9 +323,14 @@ const GRID_LOOKAHEAD = 0.1
 /**
 A note being held while recording, finished when it stops sounding.
 */
-export type HeldNote = {
-  note: LoopNote
+export type HeldNote<Sound = never> = {
+  note: LoopNote<Sound>
   startTick: number
+  /**
+  Its key is up, as far as an estimated release can tell, but it rings on:
+  closing the loop or an overdub leaves it to ring out to its own end.
+  */
+  ringing?: boolean
 }
 
 /**
@@ -287,7 +344,7 @@ it was due: a sixteenth note.
 */
 const CATCH_UP_TICKS = PPQ / 4
 
-export class Looper {
+export class Looper<Sound = never> {
   state: LooperState = 'stopped'
   tempo = 96
   /**
@@ -295,12 +352,17 @@ export class Looper {
   */
   loopTicks = 0
   quantize: Quantize = 'off'
+  /**
+  Beats to a bar of this loop: a kept loop's own, or the start's for a new
+  one.
+  */
+  beatsPerBar = BEATS_PER_BAR
   metronome = true
   /**
   With sound muted, nothing is scheduled but the loop keeps time.
   */
   muted = false
-  layers: Layer[] = []
+  layers: Array<Layer<Sound>> = []
   /**
   A shared beat grid to start on and stay with, from --sync.
   */
@@ -318,8 +380,8 @@ export class Looper {
   /**
   The layer being recorded on this pass.
   */
-  private recording: Layer | undefined
-  private readonly held = new Set<HeldNote>()
+  private recording: Layer<Sound> | undefined
+  private readonly held = new Set<HeldNote<Sound>>()
   /**
   The pass last heard, to notice a new one.
   */
@@ -343,22 +405,32 @@ export class Looper {
   Recorded notes, and snaps of the whole loop, that can be taken back one at
   a time, newest first.
   */
-  private history: UndoHistory<LoopNote | LoopSnap>
+  private history: UndoHistory<LoopNote<Sound> | LoopSnap<Sound>>
   /**
   Notes and layers taken back since the last note was recorded, newest
   last, so they can be brought back. The notes themselves are in `history`.
   */
-  private takenBack: TakenBack[] = []
+  private takenBack: Array<TakenBack<Sound>> = []
   /**
   The loop last cleared, until something new is recorded or opened.
   */
-  private cleared: ClearedLoop | undefined
+  private cleared: ClearedLoop<Sound> | undefined
+  /**
+  Beats to a bar a new loop starts with, after the loop is cleared.
+  */
+  private readonly startBeatsPerBar: number
 
+  /**
+  The sound type isn't taken from the engine: an engine can play notes with
+  or without one, so a looper without a sound type of its own keeps none.
+  */
   constructor(
-    private readonly engine: LoopEngine,
+    private readonly engine: LoopEngine<NoInfer<Sound>>,
     settings: LoopSettings = {}
   ) {
     this.tempo = clampTempo(settings.tempo ?? this.tempo)
+    this.startBeatsPerBar = settings.beatsPerBar ?? BEATS_PER_BAR
+    this.beatsPerBar = this.startBeatsPerBar
     this.quantize = settings.quantize ?? this.quantize
     this.metronome = settings.metronome ?? this.metronome
     this.history = new UndoHistory(settings.undoNotes)
@@ -431,8 +503,15 @@ export class Looper {
     return this.loopTicks > 0
   }
 
+  /**
+  Ticks in one of this loop's bars.
+  */
+  get barTicks(): number {
+    return barTicksFor(this.beatsPerBar)
+  }
+
   get bars(): number {
-    return this.loopTicks / BAR_TICKS
+    return this.loopTicks / this.barTicks
   }
 
   /**
@@ -467,8 +546,30 @@ export class Looper {
 
     const beats = Math.floor(tick / PPQ)
     return {
-      bar: Math.floor(beats / BEATS_PER_BAR) + 1,
-      beat: wrap(beats, BEATS_PER_BAR) + 1,
+      bar: Math.floor(beats / this.beatsPerBar) + 1,
+      beat: wrap(beats, this.beatsPerBar) + 1,
+    }
+  }
+
+  /**
+  In time with other apps, the loop starts playing on the grid's next bar,
+  up to a bar away. Until that bar is heard, when it starts and the time
+  now, in seconds, for the screen to count down the beats (`barWait` in
+  `sync`). Nothing once it has started, or without a grid, where it starts
+  at once. The count-in never waits: its clicks start on the grid's next
+  beat, and the first note starts the loop.
+  */
+  barWait(frame = this.heard): BarWait | undefined {
+    const waits = this.state === 'playing' || this.state === 'overdub'
+    if (!waits || !this.grid || this.tickAt(frame) >= 0) {
+      return undefined
+    }
+
+    const { sampleRate } = this.engine
+    return {
+      startsAt: this.frameAt(0) / sampleRate,
+      now: frame / sampleRate,
+      tempo: this.tempo,
     }
   }
 
@@ -476,7 +577,7 @@ export class Looper {
   Length of the first loop so far, in bars, rounded up, as it is heard.
   */
   recordedBars(frame = this.heard): number {
-    return Math.max(1, Math.ceil(this.tickAt(frame) / BAR_TICKS))
+    return Math.max(1, Math.ceil(this.tickAt(frame) / this.barTicks))
   }
 
   /**
@@ -485,7 +586,7 @@ export class Looper {
   it is heard, so that is where this counts to.
   */
   closingBars(frame = this.heard): number {
-    return Math.max(1, Math.round(this.tickAt(frame) / BAR_TICKS))
+    return Math.max(1, Math.round(this.tickAt(frame) / this.barTicks))
   }
 
   setTempo(tempo: number): void {
@@ -674,7 +775,7 @@ export class Looper {
       }
 
       case 'overdub': {
-        this.finishHeld(heard)
+        this.finishHeld(heard, { ringingToo: false })
         this.closeRecording()
         this.state = 'playing'
         this.changed()
@@ -687,7 +788,7 @@ export class Looper {
   Every note the loop plays, one pass's worth: each layer, the one being
   recorded, and notes still held, with the length they've had so far.
   */
-  notes(frame = this.heard): LoopNote[] {
+  notes(frame = this.heard): Array<LoopNote<Sound>> {
     return this.drawnNotes(frame).map(({ newest, ...note }) => note)
   }
 
@@ -695,7 +796,7 @@ export class Looper {
   Like `notes`, and says which notes are in the newest layer: the one Delete
   would take back. For drawing the loop.
   */
-  drawnNotes(frame = this.heard): Array<LoopNote & { newest: boolean }> {
+  drawnNotes(frame = this.heard): Array<LoopNote<Sound> & { newest: boolean }> {
     const held = new Map(
       [...this.held].map((handle) => [handle.note, handle.startTick])
     )
@@ -720,14 +821,16 @@ export class Looper {
   }
 
   /**
-  A note starts, as hard as `velocity`. While recording, returns a handle to
-  pass to `noteEnd` when it stops sounding.
+  A note starts, as hard as `velocity`, on `sound`, which a recorded note
+  keeps. While recording, returns a handle to pass to `noteEnd` when it
+  stops sounding.
   */
   noteStart(
     midi: number,
     velocity = PLAIN_VELOCITY,
-    heard = this.heard
-  ): HeldNote | undefined {
+    heard = this.heard,
+    sound?: Sound
+  ): HeldNote<Sound> | undefined {
     if (this.state === 'armed') {
       // The first note starts the loop. Played close to a click, the loop
       // starts on that click so the count-in and the loop agree; played
@@ -757,8 +860,9 @@ export class Looper {
     let tick = this.snap(raw)
     let cycle = 0
     if (this.hasLoop) {
-      cycle = Math.floor(tick / this.loopTicks)
-      tick -= cycle * this.loopTicks
+      const placed = placeInLoop(tick, this.loopTicks)
+      cycle = placed.pass
+      tick = placed.position
     }
 
     // A note snapped back onto a tick this pass has already played would
@@ -768,7 +872,14 @@ export class Looper {
       cycle = Math.max(cycle, this.cycleAt(heard))
     }
 
-    const note: LoopNote = { midi, tick, length: 0, velocity, cycle }
+    const note: LoopNote<Sound> = {
+      midi,
+      tick,
+      length: 0,
+      velocity,
+      ...(sound !== undefined && { sound }),
+      cycle,
+    }
     this.recording ??= { notes: [] }
     this.recording.notes.push(note)
     // What was taken back can't come back once something new is recorded.
@@ -784,7 +895,7 @@ export class Looper {
   /**
   A recorded note has stopped sounding.
   */
-  noteEnd(handle: HeldNote | undefined, heard = this.heard): void {
+  noteEnd(handle: HeldNote<Sound> | undefined, heard = this.heard): void {
     if (!handle || !this.held.delete(handle)) {
       return
     }
@@ -802,10 +913,10 @@ export class Looper {
 
   /**
   The loop to keep between sessions: every layer, the one being recorded,
-  and notes still held, with the length they've had so far. Nothing until
-  the first loop is closed and has notes.
+  and notes still held, with the length they've had so far, and its beats
+  to a bar. Nothing until the first loop is closed and has notes.
   */
-  kept(frame = this.heard): KeptLoop | undefined {
+  kept(frame = this.heard): KeptLoop<Sound> | undefined {
     if (!this.hasLoop) {
       return undefined
     }
@@ -815,7 +926,7 @@ export class Looper {
     )
     const layers = [...this.layers, ...(this.recording ? [this.recording] : [])]
       .map((layer) =>
-        layer.notes.map(({ midi, tick, length, velocity }, index) => {
+        layer.notes.map(({ midi, tick, length, velocity, sound }, index) => {
           const start = held.get(layer.notes[index]!)
           const sounded =
             start === undefined
@@ -826,6 +937,7 @@ export class Looper {
             tick,
             length: Math.min(this.loopTicks, Math.max(1, sounded)),
             velocity,
+            ...(sound !== undefined && { sound }),
           }
         })
       )
@@ -838,24 +950,26 @@ export class Looper {
       tempo: clampTempo(this.tempo),
       quantize: this.quantize,
       click: this.metronome,
+      beatsPerBar: this.beatsPerBar,
       loopTicks: this.loopTicks,
       layers,
     }
   }
 
   /**
-  Open a kept loop in place of this one, stopped, with its tempo, grid and
-  click. Its notes can be taken back newest first, as if just recorded.
-  With `keepTempo`, as when following another app's tempo, the loop plays
-  at the tempo there is now.
+  Open a kept loop in place of this one, stopped, with its tempo, grid,
+  click and beats to a bar (4 for a loop kept without). Its notes can be
+  taken back newest first, as if just recorded. With `keepTempo`, as when
+  following another app's tempo, the loop plays at the tempo there is now.
   */
-  open(loop: KeptLoop, { keepTempo = false } = {}): void {
+  open(loop: KeptLoop<Sound>, { keepTempo = false } = {}): void {
     this.held.clear()
     this.forgetTakenBack()
     this.cleared = undefined
     this.recording = undefined
     this.stop()
     this.loopTicks = loop.loopTicks
+    this.beatsPerBar = loop.beatsPerBar ?? BEATS_PER_BAR
     this.layers = loop.layers.map((layer) => ({
       notes: layer.map((note) => ({ ...note, cycle: -1 })),
     }))
@@ -879,7 +993,7 @@ export class Looper {
   newest `undoNotes` notes can be taken back this way; older ones go with
   their layer.
   */
-  undoNote(): NoteUndo {
+  undoNote(): NoteUndo<Sound> {
     if (this.layerCount === 0) {
       return this.cleared ? this.unclear(this.cleared) : { result: 'nothing' }
     }
@@ -919,7 +1033,7 @@ export class Looper {
     })
 
     // Only this pitch stops; the rest of the loop plays on.
-    this.engine.silenceLoopNote(note.midi)
+    this.engine.silenceLoopNote(note.midi, note.sound)
     this.changed()
     return { result: 'undone', note: { ...note } }
   }
@@ -928,7 +1042,7 @@ export class Looper {
   Take away the newest layer, or the one being recorded if it has notes.
   */
   undoLayer(): boolean {
-    let layer: Layer
+    let layer: Layer<Sound>
     const recording =
       this.recording !== undefined && this.recording.notes.length > 0
     if (recording) {
@@ -960,7 +1074,7 @@ export class Looper {
   Bring back the note or layer taken back last, where it was. Each time
   brings back one more, newest first, until a new note is recorded.
   */
-  bringBack(): BringBack {
+  bringBack(): BringBack<Sound> {
     const taken = this.takenBack.pop()
     if (!taken) {
       return { result: 'nothing' }
@@ -1022,14 +1136,15 @@ export class Looper {
   }
 
   /**
-  Forget the loop: every layer and its length. A closed loop can come back
+  Forget the loop: every layer and its length. A new loop has the beats to
+  a bar the start had. A closed loop can come back
   with `undoNote` (Backspace) until something new is recorded, and
   `bringBack` (Ctrl+Y) clears it again. Returns whether it can come back;
   a first take not yet closed can't.
   */
   clear(): boolean {
     this.held.clear()
-    let kept: ClearedLoop | undefined
+    let kept: ClearedLoop<Sound> | undefined
     if (this.hasLoop) {
       const layers = [...this.layers]
       if (this.recording !== undefined && this.recording.notes.length > 0) {
@@ -1040,6 +1155,7 @@ export class Looper {
         kept = {
           layers,
           loopTicks: this.loopTicks,
+          beatsPerBar: this.beatsPerBar,
           history: this.history,
           takenBack: this.takenBack,
         }
@@ -1052,6 +1168,7 @@ export class Looper {
     this.stop()
     this.layers = []
     this.loopTicks = 0
+    this.beatsPerBar = this.startBeatsPerBar
     this.cleared = kept ?? this.cleared
     this.changed()
     return kept !== undefined
@@ -1061,13 +1178,14 @@ export class Looper {
   Put back the loop last cleared, stopped, with the notes it could take
   back. Bringing back clears it again.
   */
-  private unclear(cleared: ClearedLoop): NoteUndo {
+  private unclear(cleared: ClearedLoop<Sound>): NoteUndo<Sound> {
     this.cleared = undefined
     this.held.clear()
     this.recording = undefined
     this.stop()
     this.layers = cleared.layers
     this.loopTicks = cleared.loopTicks
+    this.beatsPerBar = cleared.beatsPerBar
     this.history = cleared.history
     this.takenBack = [...cleared.takenBack, { kind: 'clear' }]
     let notes = 0
@@ -1093,18 +1211,21 @@ export class Looper {
   }
 
   private cycleAt(frame: number): number {
-    return this.hasLoop ? Math.floor(this.tickAt(frame) / this.loopTicks) : 0
+    return this.hasLoop
+      ? placeInLoop(this.tickAt(frame), this.loopTicks).pass
+      : 0
   }
 
   private closeFirstLoop(heard: number): void {
     const end = this.tickAt(heard)
-    const loop = this.closingBars(heard) * BAR_TICKS
-    this.finishHeld(heard)
+    const loop = this.closingBars(heard) * this.barTicks
+    this.finishHeld(heard, { ringingToo: false })
     this.loopTicks = loop
     for (const note of this.recording?.notes ?? []) {
       // Fold notes played before the start or past the end into the loop.
-      note.cycle = Math.floor(note.tick / loop)
-      note.tick = wrap(note.tick, loop)
+      const placed = placeInLoop(note.tick, loop)
+      note.cycle = placed.pass
+      note.tick = placed.position
       note.length = Math.min(note.length, loop)
     }
 
@@ -1173,7 +1294,8 @@ export class Looper {
         note.midi,
         this.engine.frame,
         Math.round(off),
-        note.velocity
+        note.velocity,
+        note.sound
       )
     }
   }
@@ -1195,7 +1317,7 @@ export class Looper {
   held from elsewhere stay, so they still get a length when their key comes
   up; without one they would ring for the whole loop.
   */
-  private dropHeld(notes: readonly LoopNote[]): void {
+  private dropHeld(notes: ReadonlyArray<LoopNote<Sound>>): void {
     const dropped = new Set(notes)
     for (const handle of this.held) {
       if (dropped.has(handle.note)) {
@@ -1204,7 +1326,7 @@ export class Looper {
     }
   }
 
-  private hasLayer(layer: Layer): boolean {
+  private hasLayer(layer: Layer<Sound>): boolean {
     return this.layers.includes(layer) || this.recording === layer
   }
 
@@ -1212,7 +1334,7 @@ export class Looper {
   Put a layer taken back where it was: recording again if it was being
   recorded and still could be, or among the layers.
   */
-  private restoreLayer({ layer, recording, at }: TakenBackNotes): void {
+  private restoreLayer({ layer, recording, at }: TakenBackNotes<Sound>): void {
     if (recording && this.recordingNow && this.recording === undefined) {
       this.recording = layer
       return
@@ -1229,14 +1351,15 @@ export class Looper {
   A note taken back before the first loop closed comes back folded into it,
   as the notes kept then were.
   */
-  private fitToLoop(note: LoopNote): void {
+  private fitToLoop(note: LoopNote<Sound>): void {
     const loop = this.loopTicks
     if (loop === 0 || (note.tick >= 0 && note.tick < loop)) {
       return
     }
 
-    note.cycle = Math.floor(note.tick / loop)
-    note.tick = wrap(note.tick, loop)
+    const placed = placeInLoop(note.tick, loop)
+    note.cycle = placed.pass
+    note.tick = placed.position
     note.length = Math.min(note.length, loop)
   }
 
@@ -1257,7 +1380,7 @@ export class Looper {
   Whether a note in the history is still in the loop, or a snap still has a
   note there to move.
   */
-  private isKept(item: LoopNote | LoopSnap): boolean {
+  private isKept(item: LoopNote<Sound> | LoopSnap<Sound>): boolean {
     return isSnap(item)
       ? item.moves.some(({ note }) => this.layerOf(note) !== undefined)
       : this.layerOf(item) !== undefined
@@ -1270,15 +1393,16 @@ export class Looper {
   it has already played this pass, so it waits for the next.
   */
   private moveNotes(
-    moves: ReadonlyArray<SnapMove<LoopNote>>,
+    moves: ReadonlyArray<SnapMove<LoopNote<Sound>>>,
     where: 'from' | 'to'
   ): number {
     const loop = this.loopTicks
     const playing =
       loop > 0 && (this.state === 'playing' || this.state === 'overdub')
     const now = this.tickAt(this.engine.frame)
-    const pass = playing ? Math.floor(now / loop) : 0
-    const playhead = now - pass * loop
+    const { position: playhead, pass } = playing
+      ? placeInLoop(now, loop)
+      : { position: now, pass: 0 }
     let moved = 0
     for (const move of moves) {
       const { note } = move
@@ -1305,21 +1429,39 @@ export class Looper {
     this.history.clear()
   }
 
-  private layerOf(note: LoopNote): Layer | undefined {
+  private layerOf(note: LoopNote<Sound>): Layer<Sound> | undefined {
     return this.allLayers.find((layer) => layer.notes.includes(note))
   }
 
   /**
   Every layer, the one being recorded last.
   */
-  private get allLayers(): Layer[] {
+  private get allLayers(): Array<Layer<Sound>> {
     return [...this.layers, ...(this.recording ? [this.recording] : [])]
   }
 
-  private finishHeld(heard: number): void {
+  /**
+  End the notes still held. Notes let go that ring on are left to ring out
+  to their own end, unless `ringingToo`, as when the loop stops.
+  */
+  private finishHeld(heard: number, { ringingToo = true } = {}): void {
     // A Set's iterator copes with handles deleted along the way.
     for (const handle of this.held) {
-      this.noteEnd(handle, heard)
+      if (ringingToo || handle.ringing !== true) {
+        this.noteEnd(handle, heard)
+      }
+    }
+  }
+
+  /**
+  A recorded note's key went up, as an estimated release says, while the
+  note rings on by itself: it keeps recording until `noteEnd`, when it has
+  died away, even past the loop closing or an overdub ending, so the loop
+  plays it as long as it was heard. Stopping the loop ends it.
+  */
+  letRing(handle: HeldNote<Sound> | undefined): void {
+    if (handle && this.held.has(handle)) {
+      handle.ringing = true
     }
   }
 
@@ -1356,8 +1498,8 @@ export class Looper {
     }
 
     // Bars line up when both count the same beats to a bar; otherwise beats.
-    const unit = this.grid.beatsPerBar === BEATS_PER_BAR ? 'bar' : 'beat'
-    const unitTicks = unit === 'bar' ? BAR_TICKS : PPQ
+    const unit = this.grid.beatsPerBar === this.beatsPerBar ? 'bar' : 'beat'
+    const unitTicks = unit === 'bar' ? this.barTicks : PPQ
     const tick = this.scheduledTick ?? this.tickAt(start)
     const line = Math.ceil(tick / unitTicks) * unitTicks
     const frame = this.frameAt(line)
@@ -1403,7 +1545,7 @@ export class Looper {
 
     if (this.metronome || this.state === 'armed') {
       for (const { beat, accent } of beatsBetween(fromTick, toTick, {
-        beatsPerBar: BEATS_PER_BAR,
+        beatsPerBar: this.beatsPerBar,
         ticksPerBeat: PPQ,
       })) {
         this.engine.scheduleClick(Math.round(this.frameAt(beat * PPQ)), accent)
@@ -1414,7 +1556,7 @@ export class Looper {
       return
     }
 
-    const due: Due[] = []
+    const due: Array<Due<Sound>> = []
     const layers = this.recording
       ? [...this.layers, this.recording]
       : this.layers
@@ -1426,16 +1568,16 @@ export class Looper {
 
     // In time order, so a note struck again replaces the earlier one.
     due.sort((a, b) => a.on - b.on)
-    for (const { midi, on, off, velocity } of due) {
-      this.engine.scheduleNote(midi, on, off, velocity)
+    for (const { midi, on, off, velocity, sound } of due) {
+      this.engine.scheduleNote(midi, on, off, velocity, sound)
     }
   }
 
   private collect(
-    note: LoopNote,
+    note: LoopNote<Sound>,
     fromTick: number,
     toTick: number,
-    due: Due[]
+    due: Array<Due<Sound>>
   ): void {
     const loop = this.loopTicks
     for (
@@ -1455,6 +1597,7 @@ export class Looper {
         on: Math.round(this.frameAt(tick)),
         off: Math.round(this.frameAt(tick + length)),
         velocity: note.velocity,
+        sound: note.sound,
       })
     }
   }
@@ -1463,7 +1606,13 @@ export class Looper {
 /**
 A note due to play in the block being scheduled.
 */
-type Due = { midi: number; on: number; off: number; velocity: number }
+type Due<Sound> = {
+  midi: number
+  on: number
+  off: number
+  velocity: number
+  sound: Sound | undefined
+}
 
 const wrap = (value: number, size: number): number =>
   ((value % size) + size) % size

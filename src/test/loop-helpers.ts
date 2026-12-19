@@ -20,7 +20,7 @@ const ENGINE_RATE = 9600
 /**
 A loop engine whose frames move only when a test renders them.
 */
-export class FakeEngine implements LoopEngine {
+export class FakeEngine<Sound = never> implements LoopEngine<Sound> {
   readonly sampleRate = ENGINE_RATE
   frame = 0
   onBlock: ((from: number, to: number) => void) | undefined
@@ -30,12 +30,29 @@ export class FakeEngine implements LoopEngine {
   */
   velocities: number[] = []
   clicks: Array<{ frame: number; accent: boolean }> = []
+  /**
+  The sound each scheduled note plays on, in the order of `notes`.
+  */
+  sounds: Array<Sound | undefined> = []
   silenced = 0
   silencedNotes: number[] = []
+  /**
+  The sound of each note in `silencedNotes`.
+  */
+  silencedSounds: Array<Sound | undefined> = []
 
-  scheduleNote(midi: number, on: number, off: number, velocity: number): void {
+  // As the engine interface has it.
+  // eslint-disable-next-line max-params
+  scheduleNote(
+    midi: number,
+    on: number,
+    off: number,
+    velocity: number,
+    sound?: Sound
+  ): void {
     this.notes.push({ midi, on, off })
     this.velocities.push(velocity)
+    this.sounds.push(sound)
   }
 
   scheduleClick(frame: number, accent: boolean): void {
@@ -46,8 +63,9 @@ export class FakeEngine implements LoopEngine {
     this.silenced++
   }
 
-  silenceLoopNote(midi: number): void {
+  silenceLoopNote(midi: number, sound?: Sound): void {
     this.silencedNotes.push(midi)
+    this.silencedSounds.push(sound)
   }
 
   /**
@@ -89,6 +107,10 @@ export class FakeLink implements BeatLink {
   readonly tempos: number[] = []
   closed = false
   now = LINK_START
+  /**
+  The app whose tempo comes back from the leader.
+  */
+  self = 'tsynth'
   private readonly listeners = new Set<(change: SyncChange) => void>()
 
   constructor(
@@ -108,7 +130,7 @@ export class FakeLink implements BeatLink {
   setTempo(tempo: number): void {
     this.tempos.push(tempo)
     if (this.role === 'leader') {
-      this.change(tempo, 'tsynth')
+      this.change(tempo, this.self)
     }
   }
 

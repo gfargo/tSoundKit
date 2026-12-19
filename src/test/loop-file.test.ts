@@ -154,3 +154,112 @@ test('describes a loop in a few words', (t) => {
     '1 bar, 1 note at 110 bpm'
   )
 })
+
+test('a loop in 4/4 with no sounds is kept as before, version 1', (t) => {
+  // What tSoundKit 0.26 wrote for this loop, byte for byte.
+  const before =
+    '{\n  "version": 1,\n  "ticksPerQuarter": 96,\n  "tempo": 110,\n  "quantize": "1/8",\n  "click": false,\n  "bars": 2,\n  "layers": [\n    [\n      {\n        "midi": 60,\n        "tick": 0,\n        "length": 96,\n        "velocity": 80\n      }\n    ],\n    [\n      {\n        "midi": 67,\n        "tick": 400,\n        "length": 300,\n        "velocity": 100\n      }\n    ]\n  ]\n}\n'
+  const loop: KeptLoop = {
+    tempo: 110,
+    quantize: '1/8',
+    click: false,
+    loopTicks: BAR_TICKS * 2,
+    layers: [
+      [{ midi: 60, tick: 0, length: 96, velocity: 80 }],
+      [{ midi: 67, tick: 400, length: 300, velocity: 100 }],
+    ],
+  }
+  t.is(serializeLoop(loop), before)
+  // A looper's loop says it is in 4/4, and is kept the same.
+  t.is(serializeLoop({ ...loop, beatsPerBar: 4 }), before)
+  t.deepEqual(parseLoop(before), loop)
+})
+
+test('a loop in another time signature keeps its beats to a bar', (t) => {
+  const waltz: KeptLoop = { ...LOOP, beatsPerBar: 3, loopTicks: 2 * 3 * 96 }
+  const text = serializeLoop(waltz, { meter: true })
+  const data = JSON.parse(text) as Record<string, unknown>
+  t.is(data['version'], 3)
+  t.is(data['beatsPerBar'], 3)
+  t.is(data['bars'], 2)
+  t.deepEqual(parseLoop(text, { meter: true }), waltz)
+  t.is(describeLoop(waltz), '2 bars of 3/4, 3 notes at 110 bpm')
+  // With `meter`, a 4/4 loop says so too, and an older file reads as 4/4.
+  t.is(
+    (JSON.parse(serializeLoop(LOOP, { meter: true })) as { version: number })
+      .version,
+    3
+  )
+  t.deepEqual(parseLoop(serializeLoop(LOOP), { meter: true }), {
+    ...LOOP,
+    beatsPerBar: 4,
+  })
+  // An app that reads only version 1 says a version 3 file is newer.
+  t.throws(() => parseLoop(text), {
+    message: 'it was saved by a newer version',
+  })
+  t.throws(() => parseLoop(text, { app: 'tSynth' }), {
+    message: 'it was saved by a newer tSynth',
+  })
+})
+
+type Voice = 'saw' | 'square'
+
+const VOICES = {
+  write: (voice: Voice) => ({ voice }),
+  read({ voice }: Readonly<Record<string, unknown>>): Voice | undefined {
+    if (voice === undefined) {
+      return undefined
+    }
+
+    if (voice !== 'saw' && voice !== 'square') {
+      throw new Error("a note's voice isn't one this app plays")
+    }
+
+    return voice
+  },
+}
+
+test('each note can keep a sound of the app’s own', (t) => {
+  const loop: KeptLoop<Voice> = {
+    ...LOOP,
+    layers: [
+      [
+        { midi: 60, tick: 0, length: 96, velocity: 80, sound: 'saw' },
+        { midi: 64, tick: 192, length: 48, velocity: 120 },
+      ],
+    ],
+  }
+  const text = serializeLoop(loop, { sound: VOICES })
+  const data = JSON.parse(text) as {
+    version: number
+    layers: Array<Array<Record<string, unknown>>>
+  }
+  t.is(data.version, 2)
+  t.is(data.layers[0]![0]!['voice'], 'saw')
+  t.false('voice' in data.layers[0]![1]!)
+  t.deepEqual(parseLoop(text, { sound: VOICES }), loop)
+  // Without a way to keep sounds, notes keep none.
+  t.false(serializeLoop(loop).includes('saw'))
+  const broken = text.replace('"saw"', '"kazoo"')
+  t.throws(() => parseLoop(broken, { sound: VOICES }), {
+    message: "a note's voice isn't one this app plays",
+  })
+})
+
+test('an app can keep notes to its own range', (t) => {
+  const text = serializeLoop(LOOP)
+  t.notThrows(() => parseLoop(text, { midi: { lowest: 60, highest: 67 } }))
+  t.throws(() => parseLoop(text, { midi: { lowest: 61, highest: 108 } }), {
+    message: 'a note is out of range',
+  })
+})
+
+test('reading: with broken copies, a broken file is kept aside so', (t) => {
+  const file = temporaryFile(t)
+  fs.writeFileSync(file, 'not json')
+  t.is(
+    readLoop(file, { brokenCopies: true }).problem,
+    `Couldn't open the last loop (${file}): it isn't JSON. It's kept aside as a loop.broken-… copy before a new loop is kept`
+  )
+})
