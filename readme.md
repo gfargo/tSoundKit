@@ -29,7 +29,7 @@ tSoundKit needs Node.js 22 or newer.
 npm install @gfargo/tsoundkit
 ```
 
-Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,6 +42,9 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                               |
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                        |
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, a help screen that fits any window in columns and pages, and the header and message lines         |
+| `@gfargo/tsoundkit/app-help`    | The help every app wraps `HelpScreen` in: notes in one order, the page and its keys, and the footer, from one layout                                            |
+| `@gfargo/tsoundkit/start`       | Draw the app the way every app draws, with raw mode switched on early, then quit cleanly                                                                        |
+| `@gfargo/tsoundkit/help-text`   | The `--help` paragraphs the apps share: sound, settings, playing together, key releases and the keys                                                            |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/cli`         | Read the flags with meow: a flag typed twice or unknown is one line and exit code 2, then the terminal check, and the shared bin.ts                             |
 | `@gfargo/tsoundkit/testing`     | For the apps' tests: run the built bin with its own home and config folders and get the exit code, stdout and stderr                                            |
@@ -506,6 +509,36 @@ if (helpOpen) {
 
 In a very small window, where a page would hold only a line or two of keys, the help packs its groups tighter or makes its pages a little shorter, when that takes no more pages.
 
+### The help an app keeps
+
+`@gfargo/tsoundkit/app-help` holds what every app wraps `HelpScreen` in: the notes, the page, the page keys and the footer, worked out from one layout so the page count, the screen and the footer can't disagree. `useHelp` is for an app that keeps its state in React. It turns the pages on ↑ ↓ Page Up and Page Down when there is more than one, keeps those keys from acting behind the help, and opens on the first page each time.
+
+```tsx
+import { syncNote, useHelp } from '@gfargo/tsoundkit/app-help'
+import { HelpScreen } from '@gfargo/tsoundkit/ink'
+
+const help = useHelp({
+  open: showHelp,
+  sections, // the app's keys, the same array from render to render
+  width: columns,
+  height: rows - 3,
+  problems: messages.recall(), // first, so one put away can be read again
+  notes: HELP_NOTES, // the app's own
+  sync: syncText === undefined ? undefined : syncNote(syncText), // last
+  keyRelease: tracker.mode,
+  keyColor: 'cyan',
+  keys: KEYS, // the app's key map, so the footer names moved keys
+})
+useInput((input, key) => {
+  if (help.onKey(key)) return // a page key, already turned
+  // ...the app's keys
+})
+return showHelp ? <HelpScreen {...help.props} /> : <Main />
+// and in the footer while it's open: help.footer(columns)
+```
+
+`appHelp(options)` is the same without React state, for an app whose keys are read in a class that keeps the page itself: it gives `pages`, `screen(page)` (the props for `HelpScreen`, the page kept to the pages there are) and `footer(width)`. `helpNotes` puts the notes in the order every app shows them, problems first, then the app's own, then sync; `syncNote(status)` is "sync: leading; tempo changes reach every app".
+
 ## Headers, messages and themes
 
 ### The header
@@ -541,6 +574,18 @@ const parts = headerParts([
   fxPart(fx),
 ])
 return <HeaderLine parts={parts} width={columns} />
+```
+
+The parts most headers have come ready-made: `playPart({ playing, wait })` ("▶ playing" in the playing colour, or "■ stopped", with "▶" and "■" short), `tempoPart(bpm)` ("120 BPM", the number bold, one decimal place for a fraction), and `recordParts({ armed, countingIn, rolling, bar })`: nothing while recording is off, a dim "● REC" while it is armed and waits, beside "count-in 3" in the waiting colour while counting in, and "● REC bar 2" in the recording colour while notes go in. With `--sync`, give `playPart` the wait for the next bar and draw `showWait(parts, width)`: the playing part counts the beats down in its place ("starts on the next bar, in 3 beats", down to "in 3"), in the room it had and any left at the line's end, so nothing else moves.
+
+```tsx
+const parts = headerParts([
+  { text: 'tBass', bold: true, color: 'magentaBright' },
+  playPart({ playing, wait: state.barWait }),
+  tempoPart(tempo),
+  ...recordParts({ armed, countingIn, rolling: playing && !waiting, bar }),
+])
+return <HeaderLine parts={showWait(parts, columns)} width={columns} />
 ```
 
 `soundPart` gives nothing while the player works, or while it is still starting (no `player` name yet is fine; only `noPlayer` says there is none). Sound the player chose to go without shows plainly: "sound: off" (short "no sound") for `--output none`, and "muted" for a mute. Those are never dropped, but they are not problems, so they aren't red. Real problems are: "sound: no player" ("no player"), "sound: failed" ("no sound") when no player started, "sound: sox failed" ("no sound") when the player that was playing gave up, and "sound: powershell (loose timing)" ("loose timing"). Problem parts are never dropped, are drawn bold in the error colour, and are the last to shorten. `fxPart` gives "→ tFx Dub" while the app is linked to tFx, with the look tFx plays it through, and nothing otherwise; it shortens to "→ tFx" and then drops before any other part. A part's `color` is a theme token (see below) or any Ink colour, which goes through the theme.
@@ -593,6 +638,8 @@ import { detectTheme, setTheme } from '@gfargo/tsoundkit/theme'
 // Before Ink renders: the setting wins, then the terminal's background.
 setTheme(await detectTheme({ setting: settings.theme })) // 'auto' | 'dark' | 'light'
 ```
+
+`applyTheme(settings.theme)` does both in one call, and takes whatever the settings hold: a value that isn't `auto`, `dark` or `light`, or none, asks the terminal.
 
 With `auto`, `detectTheme` asks the terminal for its background (OSC 11), followed by the device-attributes query every terminal answers, so it knows at once when no background reply is coming, and waits at most 200 ms. It takes stdin in raw mode only for that moment and reads the replies itself, so nothing leaks onto the screen or into the keys; call it before `render`. A terminal that doesn't answer falls back to `COLORFGBG`, then dark. `THEME_SETTINGS` lists the setting's values for a settings check.
 
@@ -1579,6 +1626,45 @@ checkTerminal(LAUNCH)
 
 The value checks word their problems the way the settings file does: `flagProblem('countIn', value, reason)` gives `--count-in` and the reason, `wholeNumberProblem('pattern', value, 1, 8)` gives `--pattern must be a whole number from 1 to 8`, and `wholeNumberReason(value, 0, 2, 'bars')` gives `must be a whole number of bars from 0 to 2`. `flagName('sliceMode')` is `--slice-mode`. `repeatedFlagProblem`, `parseProblem`, `unknownFlagsOf` and `unknownFlagProblem` are the pieces `readFlags` is made of.
 
+### The `--help` text
+
+`@gfargo/tsoundkit/help-text` words the paragraphs every app's `--help` shares, so they say the same thing in every app and keep up with tSoundKit. Each gives the title indented two spaces and the text under it by four, wrapped to 76 columns, with no blank line around it:
+
+```ts
+import {
+  keyReleaseHelpText,
+  keysHelpText,
+  settingsHelpText,
+  soundHelpText,
+  syncHelpText,
+} from '@gfargo/tsoundkit/help-text'
+
+const HELP = `
+  Usage
+    $ tbass                    Play
+
+${soundHelpText('tBass')}
+
+${settingsHelpText({
+  file: defaultSettingsPath(),
+  flags: ['output', 'stream', 'latency', 'undo', 'count-in'],
+  more: '"exportFolder" sets where exports with no file named go.',
+})}
+
+${syncHelpText('tBass')}
+
+${keyReleaseHelpText('Holding notes', 'A note sounds for as long as you hold its key in')}
+${keysHelpText(helpSections())}
+`
+```
+
+- `soundHelpText(app, { verb, more, files, install })`: how the app streams its sound, naming the players from `streamPlayers` ("pacat or aplay on Linux, SoX (play) or ffplay anywhere"), and how to install SoX. `files: { each: 'hit', after: ', with looser timing' }` adds the file players from `filePlayers`, for an app that falls back to them.
+- `settingsHelpText({ file, flags, example, more, theme, playerBuffer, keys })`: which flags the settings file gives defaults for, the app's own settings, the shared `theme`, `playerBuffer` and `keys` settings (each can be left out), and that flags typed on the command line win.
+- `syncHelpText(app, { starts, more })`: start the apps with `--sync`, naming the app first and then every other app that syncs (`SYNC_APPS`).
+- `keyReleaseHelpText(title, lead, more)`: `lead`, then the terminals that report key releases (`KEY_RELEASE_TERMINALS`), then that they are estimated elsewhere.
+- `keysHelpText(sections, { keyWidth })`: a "Keys: play" paragraph for each group of the help screen's sections, after a blank line each. Keys as wide as the column (17 by default) go on a line of their own.
+- `helpParagraph(title, text)` wraps any paragraph the same way, for the app's own.
+
 ### Testing the command line
 
 `runCli(binPath, words, options)` from `@gfargo/tsoundkit/testing` runs an app's built `bin.js` with Node, as a script would, and gives back `{ code, stdout, stderr }`. Each run gets a home folder of its own in the temp folder: `HOME`, the XDG folders and `TSOUNDKIT_CONFIG_DIR` point inside it, so the run never reads the user's settings, and the folder is removed afterwards. `XDG_RUNTIME_DIR` is a folder of its own too, so the run never links to a running app, made under a short base (`/tmp/tsk-…`) so a socket in it fits macOS's 103-byte limit, and removed afterwards whatever `home` is. `TSOUNDKIT_CONFIG_DIR` is set only when `env` gives neither it nor `XDG_CONFIG_HOME` (and one from your own environment is taken out), since it wins over `XDG_CONFIG_HOME`: a test that passes `XDG_CONFIG_HOME` gets the settings it put there. stdin and stdout aren't a terminal. `env` adds variables (`undefined` removes one), `home` gives a folder of your own that stays, `cwd` starts somewhere else (default the home folder), `input` goes to stdin and `timeout` stops a run that hangs (default 30 s; `code` is then undefined). It is for an app's tests, as a dev dependency: it imports no test runner and runs nothing on import.
@@ -1666,6 +1752,24 @@ The beat keeps playing. Esc silences, Ctrl+Z suspends, Ctrl+C quits.
 ```
 
 Leave out `keepsGoing` when nothing is playing. A size of 0, which Ink gives when it doesn't know the size, counts as big enough.
+
+## Starting the screen
+
+`@gfargo/tsoundkit/start` draws an app the way every app draws: `APP_RENDER_OPTIONS` puts it on the alternate screen, reads keys with the kitty keyboard protocol where the terminal has it, rewrites only the lines that changed, and leaves Ctrl+C to the app (`exitOnCtrlC: false`), which quits on its `quit` key and saves on the way out. `startApp` switches the terminal to raw mode first (Ink asks the terminal about key releases as it starts, and raw mode keeps the answer off the screen), renders, and then runs `runUntilExit` (below).
+
+```tsx
+import { startApp } from '@gfargo/tsoundkit/start'
+import { applyTheme } from '@gfargo/tsoundkit/theme'
+
+await applyTheme(settings.theme) // before Ink takes the terminal
+await startApp(<App machine={machine} />, () => {
+  output.close()
+  saver.close()
+  return saver.problem === undefined
+})
+```
+
+Any of Ink's render options go after `shutDown` and win over the shared ones: `{ maxFps: 20 }`, or `{ exitOnCtrlC: true }` for an app that leaves Ctrl+C to Ink. `renderApp(element, options)` does the first half and returns Ink's handle, for an app that needs it before it waits; `rawModeEarly()` is the raw-mode step alone, for a screen of its own before the app, such as a latency check.
 
 ## Quitting cleanly
 
