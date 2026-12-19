@@ -293,6 +293,13 @@ export type SettingsHelpOptions = {
   readonly theme?: boolean
   readonly playerBuffer?: boolean
   readonly keys?: boolean
+  /**
+  The example for the `keys` setting: a shared action of this app and the
+  key to move it to. Default `{ action: 'record', key: 'Ctrl+R' }`, which
+  suits an app that records; pick one the app has, such as
+  `{ action: 'loop', key: 'Ctrl+L' }`.
+  */
+  readonly keysExample?: { readonly action: string; readonly key: string }
 }
 
 /**
@@ -309,6 +316,7 @@ export const settingsHelpText = ({
   theme = true,
   playerBuffer = true,
   keys = true,
+  keysExample = { action: 'record', key: 'Ctrl+R' },
 }: SettingsHelpOptions): string =>
   helpParagraph(
     'Settings',
@@ -320,7 +328,7 @@ export const settingsHelpText = ({
       playerBuffer &&
         `"playerBuffer" (1-${MAX_PLAYER_BUFFER}) makes the player's buffer bigger for fewer dropouts.`,
       keys &&
-        '"keys" moves the shared keys, e.g. {"keys": {"record": "Ctrl+R"}}; the keys this help lists are the ones in use when it is unset.',
+        `"keys" changes which key does a shared action, e.g. {"keys": {${JSON.stringify(keysExample.action)}: ${JSON.stringify(keysExample.key)}}}. This help lists the default keys.`,
       'Flags typed on the command line win.',
     ]
       .filter((part) => typeof part === 'string' && part !== '')
