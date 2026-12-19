@@ -29,7 +29,7 @@ tSoundKit needs Node.js 22 or newer.
 npm install @gfargo/tsoundkit
 ```
 
-Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/calibrate` (its screen), `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
 
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                         |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
@@ -73,6 +73,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/fx-protocol` | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`      | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`    | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
+| `@gfargo/tsoundkit/piano-roll`  | The loop on a piano roll, as tPiano and tBand draw it: a row a note or pad, the bars and beats, the playhead, and marks for each layer and accents              |
 | `@gfargo/tsoundkit/text`        | Measure, pad and cut text by terminal cells, and shorten paths to fit with `~` and a cut in the middle                                                          |
 | `@gfargo/tsoundkit/theme`       | One dark and one light palette of colours by meaning, and the terminal's background read at start-up (OSC 11, then `COLORFGBG`)                                 |
 | Import                          | What it does                                                                                                                                                    |
@@ -90,7 +91,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
-| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click                                                                                                         |
+| `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
 | `@gfargo/tsoundkit/sync`        | Play the apps together in separate terminals: one shared beat grid over a local socket, the first app leading and another taking over when it quits             |
 | `@gfargo/tsoundkit/click`       | The metronome click every app plays, and the beats it falls on in each block, count-in included                                                                 |
@@ -859,6 +860,49 @@ if (result.ok) {
 
 Taps timed on the stream's clock measure the time the clicks spent inside the app (the limiter, say) as well as the player's delay. The stream adds that time again on top of the `latency` setting, so `playerDelay` takes it off before the result is saved.
 
+## The latency check screen
+
+`calibrateLatency` is the whole `--calibrate` step: it opens the sound, shows `CalibrateScreen` the way every app draws (`renderApp`: raw mode early, the kitty keyboard, the alternate screen), and closes the sound again. The app gives it a clock to play clicks on, and its own words.
+
+```tsx
+import {
+  calibrateLatency,
+  calibrationNotes,
+  ClickTrack,
+  clickTrackClock,
+} from '@gfargo/tsoundkit/calibrate'
+
+const track = new ClickTrack(SAMPLE_RATE)
+const outcome = await calibrateLatency({
+  app: 'tBass',
+  goOn: 'plays', // "Enter plays"; the default is "Enter starts tBass"
+  file: settingsFile,
+  async open() {
+    // An output of its own, with no send to tFx: the clicks aren't music.
+    const { output, problems } = await openOutput(track, options)
+    return {
+      clock:
+        output.kind === 'stream' ? clickTrackClock(output, track) : undefined,
+      problems,
+      close: () => output.close(),
+    }
+  },
+})
+if (outcome.quit) process.exit(0)
+latency = outcome.latency ?? latency
+notices.push(...calibrationNotes(outcome, 'tBass'))
+```
+
+The keys are the same in every app. Space taps while the clicks play, and Esc skips the check. Once it has measured, Enter saves the latency to `file` with `updateSettings` and goes on, Esc goes on without saving it, and R measures again. Ctrl+Z stops the clicks and suspends (`suspendToShell`), and starts the check again after `fg`. Ctrl+C quits. Repeats and key releases never tap.
+
+`outcome` is `{ quit: true }`, or `{ quit: false }` with `latency` only when the player saved one. `problem` says why it couldn't be written to the file (use it until the app quits), and `note` says where a settings file with a mistake in it was kept. `calibrationNotes(outcome, app)` words both for the app's start-up messages.
+
+The clock is a `LatencyCheckClock` with `cancel()` to stop the clicks still to come. Its `now()` leaves out the time sound spends inside the app, since the stream adds that again on top of the saved latency. `ClickTrack` is a renderer that plays only the clicks (the shared click, or `sounds` of the app's own), and `clickTrackClock(output, track)` is its clock on an output from `openOutput`. An app that plays the clicks some other way gives `{ now, click, cancel }` of its own. For example, tPiano plays them through its mixer, holds its send to tFx in `open`, and lets it go in `close`.
+
+The words that differ between apps are options. `app` is the title, and `goOn` is what Enter does with nothing to save. `tapKeys` and `isTap` set the keys that tap (tDrums also taps on its pad keys). `savedMeans` says what saving does, `unavailable` says there is no sound to measure, and `color` and `warning` set the colours. `check` changes the tempo and the clicks (see `LatencyCheck`), and `save` replaces `saveLatency`.
+
+`CalibrateScreen` is the screen on its own, for an app that draws it some other way. `describeLatency`, `problemLines`, `resultHeadline`, `resultDetail` and `clickDots` are the screen's words and dots.
+
 ## Tapping the tempo
 
 ```ts
@@ -1271,6 +1315,52 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 ```
 
 `snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `placeInLoop` is the pass of the loop a tick falls in and where in that pass, as the loopers in tPiano and tBand work it out for each note. No app uses `snapNote` or `snapTime` (the apps snap ticks with `snapTick`), so those two are marked deprecated and may go in a later release. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
+
+## The piano roll
+
+`@gfargo/tsoundkit/piano-roll` draws a recorded loop on a time grid, as tPiano and tBand show it: a row per note (or drum pad), the bar numbers along the top, `│` at each bar, `┊` at each beat and `·` on the snap grid. A note of the newest layer starts with ● and holds with ━, an older one with • and ─, and a louder note starts with ◆ (♦ in an older layer). The notes the loop is playing show in inverse video, the names of held notes light up, and the playhead is ▼ over the bar numbers, red while recording.
+
+The roll fits itself to the room it's given. It spreads whole bars over the width as finely as they go, lined up with the snap grid, and never draws past the width. In the height it gives every note from a semitone below the lowest to one above the highest when they fit, then only the notes the loop uses, then lets neighbouring notes share a row (`C4+`). `rollHeight` says how many rows that is, so the app can give it no more than it needs.
+
+```tsx
+import {
+  PianoRoll,
+  rollHeight,
+  ROLL_LEGEND,
+  type RollLook,
+} from '@gfargo/tsoundkit/piano-roll'
+
+// How this app's roll looks, set once.
+const LOOK: RollLook = {
+  labelWidth: 5, // "C#4+ "
+  gridColor: 'gray',
+  playheadLine: true, // ┃ down the rows as well
+  noteColor: { newest: 'yellow', older: 'cyan' },
+}
+
+const PIANO = { lowest: 21, highest: 108 }
+
+;<PianoRoll
+  {...LOOK}
+  notes={notes} // [{ row: 60, tick: 0, length: 96, accent: false, newest: true }]
+  label={(row) => `${noteLabel(row.low)}${row.high > row.low ? '+' : ''}`}
+  labelDim={(row) => row.low === row.high && isBlackKey(row.low)}
+  span={PIANO} // leave it out for drum pads: a row each for the pads used
+  loopTicks={loopTicks}
+  position={running ? position : undefined}
+  recording={recording}
+  quantize={quantize}
+  held={heldNotes}
+  width={width}
+  height={rollHeight(notes, height, 4, PIANO)}
+  beatsPerBar={3}
+  hint={['Press Enter to record a loop', 'Enter records']}
+/>
+```
+
+A row stands for whatever number the app puts in `row`: a MIDI note, or a pad's place in the kit, and `label` names it. The look holds what differs between the apps. tPiano draws its grid gray, the playhead down the rows, and its layers yellow and cyan. tBand draws in the track's colour with older layers dimmed (`dimOlder`), keeps the playhead on the bar numbers so the rows redraw only as notes start and stop, lights a drum hit for a whole cell as the playhead passes (`lightShortNotes`), and cuts a hint that doesn't fit (`cutHint`) where tPiano leaves it out. Colours go through the theme and drop out under `NO_COLOR`. The marks, bold and inverse stay, so the roll reads the same without colour. A wide character in a name or a hint takes two columns and leaves the grid lined up.
+
+`layoutRoll` gives the same roll as rows of cells (`{ char, color, bold, dim, inverse }`) for tests, `rowRuns` joins a row into runs of one style, `ROLL_GLYPHS` holds the marks, and `ROLL_LEGEND` is the line a help screen shows for them.
 
 ## Loading samples
 
