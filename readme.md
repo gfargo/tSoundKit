@@ -853,6 +853,21 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
+Three things an app can turn on, each off by default, so an app that doesn't ask for them works as before:
+
+- **Time signatures.** `beatsPerBar` in the settings gives a new loop that many beats to a bar (`MIN_BEATS_PER_BAR` 2 to `MAX_BEATS_PER_BAR` 7; 6/8 is 6 beats at twice the tempo): the click's accent, the bars the first take closes on, `bars`, `beatAt` and `barTicks` all follow it. A kept loop opens with its own, and `clear` goes back to the start's.
+- **A sound on each note.** `Looper<Sound>` keeps whatever the app calls a sound on each note: `noteStart(midi, velocity, heard, sound)` records it, and the engine gets it back as the fifth argument of `scheduleNote` and the second of `silenceLoopNote`. A note without one plays on whatever the keys play. tPiano keeps its sounds and sample sets this way, so changing the sound never changes the notes already in the loop.
+- **Ringing notes.** `letRing(held)` says a recorded note's key is up but it still rings, as an estimated release does for a piano note: closing the loop or ending an overdub leaves it recording until `noteEnd`, when it has died away, so the loop plays it as long as it was heard. Stopping ends it.
+
+`barWait()` says, in time with other apps, how long until the loop starts on the grid's next bar (`{ startsAt, now, tempo }`), for `barWait` and `BarWaitText` from `@gfargo/tsoundkit/sync` to count down. It is undefined once the loop has started, without a grid, and while counting in.
+
+```ts
+type Voice = 'saw' | 'square'
+const looper = new Looper<Voice>(engine, { beatsPerBar: 3 })
+const held = looper.noteStart(60, 96, looper.heard, 'saw')
+looper.letRing(held) // the key is up, the note rings on
+```
+
 Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240. While the grid's tempo is out of range, the looper is held at the nearest end of it, playing slower or faster than the others, until the tempo comes back. `looper` is typed by what `LoopSync` uses (`SyncedLooper`: `grid`, `onTempo`, `tempo`, `followTempo`), so an app's own looper works as well as tSoundKit's `Looper`.
 
 ```ts
@@ -870,6 +885,22 @@ const loopSync = new LoopSync({ link, clock, looper, follower })
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 
 When the kept loop can't be used, `readLoop` gives a `problem` that names the file and the reason, and a `short` without the path that fits a narrow line, as `loadSavedFile` does: `messages.problem(read.problem, { short: read.short, id: 'loop' })`.
+
+A `LoopFormat`, passed to `readLoop`, `parseLoop`, `serializeLoop` and `keepLoop`, says what an app keeps beyond the notes. Without one the file is as it always was: version 1, in 4/4, notes of MIDI 0 to 127. `meter` keeps the beats to a bar in every file (version 3) and reads an older file as 4/4; `sound` says how a note's sound is written beside it and read back (version 2 when notes keep one), throwing for a sound the app can't play; `midi` narrows the notes a loop can have; `app` names the app in "it was saved by a newer tPiano"; and `brokenCopies` copies a file that isn't a loop aside as `loop.broken-DATE.json`, as the other saved files are, rather than to `loop.json.bak`. The version written is the oldest that holds the loop, and an app reads only the versions its format can hold, so a file with sounds is never opened without them and saved back. These are tPiano's loop files, which open and are kept again byte for byte:
+
+```ts
+const TPIANO_LOOPS: LoopFormat<NoteSound> = {
+  app: 'tPiano',
+  meter: true,
+  midi: { lowest: 21, highest: 108 },
+  brokenCopies: true,
+  sound: { write: soundFields, read: readSound },
+}
+const { loop, text, broken } = readLoop(loopFile, TPIANO_LOOPS)
+keepLoop({ looper, file: loopFile, saved: text, broken, format: TPIANO_LOOPS })
+```
+
+`barsText` and `barCount` give a kept loop's length ("2 bars of 3/4"), and `describeLoop` uses it.
 
 ## Playing the apps together
 
