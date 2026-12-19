@@ -1,6 +1,7 @@
 import type { Key } from 'ink'
 import {
   normalizeKey,
+  US_UNSHIFTED,
   type KeyName,
   type KeyPress,
   type PageKeyName,
@@ -739,4 +740,472 @@ export const unexpectedKeyDifferences = (
       .filter((difference) => !foundKeys.has(differenceKey(difference)))
       .map((difference) => ({ status: 'gone' as const, difference })),
   ]
+}
+
+/**
+The `keys` setting: shared action names (as in `SHARED_KEYS`) to a key, or a
+list of keys, written as help screens write them:
+`{"record": "Ctrl+R", "playStop": ["Space", "p"]}`.
+*/
+export type KeysSetting = Readonly<Record<string, string | readonly string[]>>
+
+/**
+The actions the `keys` setting can't move: Ctrl+C and Ctrl+Z are what the
+terminal and the shell expect, in every app.
+*/
+export const FIXED_ACTIONS: ReadonlySet<SharedAction> = new Set([
+  'quit',
+  'suspend',
+])
+
+/**
+The actions that do more with Shift on whatever key they are on: the tempo
+keys step by 5. A key the `keys` setting gives one of them matches with or
+without Shift; on any other action, a key without `Shift+` matches only
+without it.
+*/
+export const SHIFT_EITHER: ReadonlySet<SharedAction> = new Set([
+  'tempoDown',
+  'tempoUp',
+])
+
+const NAMED_KEYS: Readonly<Record<string, KeyName | 'delete'>> = {
+  enter: 'return',
+  return: 'return',
+  esc: 'escape',
+  escape: 'escape',
+  tab: 'tab',
+  backspace: 'backspace',
+  space: 'space',
+  delete: 'delete',
+  del: 'delete',
+  up: 'up',
+  '↑': 'up',
+  down: 'down',
+  '↓': 'down',
+  left: 'left',
+  '←': 'left',
+  right: 'right',
+  '→': 'right',
+}
+
+/**
+Keys the apps can't tell apart, or keep for something else, and why.
+*/
+const UNBINDABLE_NAMES: ReadonlyArray<[RegExp, string]> = [
+  [
+    /^(?:f\d{1,2}|home|end|insert|ins)$/v,
+    "the apps can't tell function keys, Home, End or Insert apart",
+  ],
+  [/^(?:pgup|pgdn|pageup|pagedown)$/v, 'PgUp and PgDn turn the help pages'],
+]
+
+const MODIFIER = /^(?<modifier>ctrl|control|alt|meta|option|shift)\+(?=.)/iv
+
+export type ParsedKey =
+  | { binding: KeyBinding; problem?: undefined }
+  | { binding?: undefined; problem: string }
+
+/**
+Read a key as help screens write it, for the `keys` setting: `Enter`,
+`Space`, `Esc`, `Tab`, `Backspace`, `Delete`, the arrows (`Up` or `↑`), a
+letter, digit or symbol (`r`, `5`, `?`, `\`), with `Ctrl+`, `Alt+` and
+`Shift+` in front. Names and letters are read in any case, so `R` and `r`
+are both the R key; `Shift+R` needs Shift. A symbol typed with Shift on a
+US keyboard, such as `?` or `*`, is its key with Shift. Without `Shift+`,
+`shift` is false, or left out when `shiftEither` is set, so the key matches
+with or without Shift.
+*/
+export const parseKey = (
+  text: string,
+  { shiftEither = false }: { shiftEither?: boolean } = {}
+): ParsedKey => {
+  let rest = text.trim()
+  if (rest === '') {
+    return { problem: 'is empty' }
+  }
+
+  const binding: KeyBinding = {}
+  let shift: boolean | undefined
+  for (
+    let match = MODIFIER.exec(rest);
+    match !== null;
+    match = MODIFIER.exec(rest)
+  ) {
+    const modifier = match.groups!['modifier']!.toLowerCase()
+    if (modifier === 'shift') {
+      shift = true
+    } else if (modifier === 'ctrl' || modifier === 'control') {
+      binding.ctrl = true
+    } else {
+      binding.meta = true
+    }
+
+    rest = rest.slice(match[0].length)
+  }
+
+  const lower = rest.toLowerCase()
+  const name = Object.hasOwn(NAMED_KEYS, lower) ? NAMED_KEYS[lower] : undefined
+  if (name !== undefined) {
+    binding.name = name
+  } else if (rest !== ' ' && [...rest].length === 1) {
+    const base = Object.hasOwn(US_UNSHIFTED, rest)
+      ? US_UNSHIFTED[rest]
+      : undefined
+    if (base === undefined) {
+      binding.char = lower
+    } else {
+      binding.char = base
+      shift = true
+    }
+  } else {
+    const unbindable = UNBINDABLE_NAMES.find(([pattern]) => pattern.test(lower))
+    return {
+      problem:
+        unbindable === undefined
+          ? `has ${JSON.stringify(text)}, which isn't a key`
+          : `can't use ${rest}: ${unbindable[1]}`,
+    }
+  }
+
+  if (shift !== undefined || !shiftEither) {
+    binding.shift = shift ?? false
+  }
+
+  return { binding }
+}
+
+/**
+Whether a binding is Ctrl+C or Ctrl+Z, which always quit and suspend.
+*/
+const fixedKey = (binding: KeyBinding): SharedAction | undefined => {
+  for (const action of FIXED_ACTIONS) {
+    if (
+      SHARED_KEYS[action].keys.some((fixed) =>
+        overlap({ ...binding, meta: false, shift: undefined }, fixed)
+      )
+    ) {
+      return action
+    }
+  }
+
+  return undefined
+}
+
+export type ResolveKeysOptions = {
+  /**
+  The app's own keys, as for `keyClashes`: its note or play keys and the
+  rest, in the keyboard layout it is using, so a key the layout moved is
+  checked where it is now. Default none.
+  */
+  own?: Readonly<Record<string, ActionKeys>>
+  /**
+  The app's name, for problems: "tDrums has no quantize".
+  */
+  app?: string
+  /**
+  Where the setting came from, for problems, such as the settings file.
+  */
+  source?: string
+}
+
+export type ResolvedKeys = {
+  /**
+  The map with every binding that could be used, and the app's own keys for
+  the rest. The map passed in is left as it was.
+  */
+  map: Partial<KeyMap>
+  /**
+  What was wrong, one line each, in the words `loadSettings` uses. Each
+  action named here stays on its keys in the map passed in.
+  */
+  problems: string[]
+  /**
+  The actions the setting moved.
+  */
+  bound: SharedAction[]
+}
+
+const keysText = (keys: readonly KeyBinding[]): string =>
+  keys.length === 0
+    ? 'no key'
+    : keys.map((binding) => formatBinding(binding)).join(', ')
+
+/**
+The action name closest to one that isn't, such as `playStop` for
+`play-stop` or `PlayStop`.
+*/
+const meantAction = (name: string): SharedAction | undefined => {
+  const plain = name.replaceAll(/[\s\-_]/gv, '').toLowerCase()
+  return sharedActions.find((action) => action.toLowerCase() === plain)
+}
+
+/**
+An action's keys from the setting, or why they can't be used. The tempo
+keys take Shift for bigger steps, on any key.
+*/
+const readBindings = (
+  action: SharedAction,
+  texts: readonly string[]
+): KeyBinding[] | string => {
+  const bindings: KeyBinding[] = []
+  for (const text of texts) {
+    const parsed = parseKey(text, { shiftEither: SHIFT_EITHER.has(action) })
+    if (parsed.problem !== undefined) {
+      return `${action} ${parsed.problem}`
+    }
+
+    const fixed = fixedKey(parsed.binding)
+    if (fixed !== undefined) {
+      return `${action} can't be on ${formatBinding(parsed.binding)}, which always does ${fixed}`
+    }
+
+    if (bindings.every((binding) => !overlap(binding, parsed.binding))) {
+      bindings.push(parsed.binding)
+    }
+  }
+
+  return bindings
+}
+
+/**
+The effective key map: an app's shared map (`keyMap` with its changes, and
+in a layout, its keys there) with the user's `keys` setting on top. Pass
+the app's own keys in `options.own` so no binding lands on a note key or
+any other key the app uses.
+
+A binding is turned down, and the action keeps its keys, when the action
+isn't one, the app doesn't have it, it is `quit` or `suspend`, a key can't
+be read or is Ctrl+C or Ctrl+Z, or a key is already another action's,
+shared or the app's own. Each says so in `problems`, naming both actions.
+Actions can swap keys: `{"record": "Space", "playStop": "Enter"}` works.
+Where two moved actions want the same key, the one later in the map gets
+it.
+
+```ts
+const { map, problems } = resolveKeyMap(KEYS, settings.keys, {
+  own: appKeys(layout),
+  app: 'tPiano',
+  source: file,
+})
+actionFor(map, input, key)
+```
+*/
+export const resolveKeyMap = (
+  map: Partial<KeyMap>,
+  keys: Readonly<Record<string, unknown>> | undefined,
+  { own = {}, app, source }: ResolveKeysOptions = {}
+): ResolvedKeys => {
+  const prefix = `"keys"${source === undefined ? '' : ` in ${source}`}: `
+  const problems: string[] = []
+  const wanted = new Map<SharedAction, KeyBinding[]>()
+  const stays = (action: SharedAction) =>
+    `so ${action} stays on ${keysText(map[action]?.keys ?? [])}`
+  for (const [name, value] of Object.entries(keys ?? {})) {
+    if (!Object.hasOwn(SHARED_KEYS, name)) {
+      const meant = meantAction(name)
+      const hint = meant === undefined ? '' : ` (did you mean "${meant}"?)`
+      problems.push(
+        `${prefix}"${name}"${hint} isn't an action, so it was skipped`
+      )
+      continue
+    }
+
+    const action = name as SharedAction
+    if (FIXED_ACTIONS.has(action)) {
+      problems.push(
+        `${prefix}${action} always stays on ${keysText(SHARED_KEYS[action].keys)}, so it was skipped`
+      )
+      continue
+    }
+
+    if (map[action] === undefined) {
+      problems.push(
+        `${prefix}${app ?? 'this app'} has no ${action}, so it was skipped`
+      )
+      continue
+    }
+
+    const texts: unknown[] = Array.isArray(value) ? value : [value]
+    if (texts.length === 0 || texts.some((text) => typeof text !== 'string')) {
+      problems.push(
+        `${prefix}${action} must be a key or a list of keys, ${stays(action)}`
+      )
+      continue
+    }
+
+    const read = readBindings(action, texts as string[])
+    if (typeof read === 'string') {
+      problems.push(`${prefix}${read}, ${stays(action)}`)
+    } else {
+      wanted.set(action, read)
+    }
+  }
+
+  // Turn down one clashing binding at a time, as turning one down puts its
+  // action back on its old keys, which may clash with another.
+  const clashProblems = new Map<SharedAction, string>()
+  for (;;) {
+    const current: Partial<KeyMap> = {}
+    for (const [action, entry] of Object.entries(map) as Array<
+      [SharedAction, ActionKeys]
+    >) {
+      const moved = wanted.get(action)
+      current[action] = moved === undefined ? entry : { ...entry, keys: moved }
+    }
+
+    const clash = clashFor(wanted, current, own, app)
+    if (clash === undefined) {
+      const bound = sharedActions.filter((action) => wanted.has(action))
+      return {
+        map: current,
+        problems: [
+          ...problems,
+          ...sharedActions
+            .map((action) => clashProblems.get(action))
+            .filter((problem) => problem !== undefined),
+        ],
+        bound,
+      }
+    }
+
+    wanted.delete(clash.action)
+    clashProblems.set(
+      clash.action,
+      `${prefix}${clash.action} can't be on ${clash.key}, which is already ${clash.other}, ${stays(clash.action)}`
+    )
+  }
+}
+
+/**
+A moved action with a key that another action has, with the key and the
+other action as problems name it. Clashes with the app's own keys and with
+actions that didn't move come first, as only the moved action can give way
+there. Of two moved actions on one key, this finds the earlier in the map,
+so the later keeps the key.
+*/
+const clashFor = (
+  wanted: ReadonlyMap<SharedAction, readonly KeyBinding[]>,
+  current: Partial<KeyMap>,
+  own: Readonly<Record<string, ActionKeys>>,
+  app: string | undefined
+): { action: SharedAction; key: string; other: string } | undefined => {
+  const owner = app === undefined ? '' : `${app}'s `
+  const others = (action: SharedAction, moved: boolean) => [
+    ...(Object.entries(current) as Array<[SharedAction, ActionKeys]>)
+      .filter(([other]) => other !== action && wanted.has(other) === moved)
+      .map(([other, entry]) => ({ name: other, keys: entry.keys })),
+    ...(moved
+      ? []
+      : Object.entries(own).map(([name, entry]) => ({
+          name: `${owner}${name} (${entry.label})`,
+          keys: entry.keys,
+        }))),
+  ]
+  for (const moved of [false, true]) {
+    for (const action of sharedActions) {
+      for (const binding of wanted.get(action) ?? []) {
+        const other = others(action, moved).find(({ keys }) =>
+          landsOn(binding, keys)
+        )
+        if (other !== undefined) {
+          return { action, key: formatBinding(binding), other: other.name }
+        }
+      }
+    }
+  }
+
+  return undefined
+}
+
+/**
+The shared maps `applyKeysSetting` has changed, with the keys each had
+before, so a second call starts from those again.
+*/
+const appliedDefaults = new WeakMap<Partial<KeyMap>, Partial<KeyMap>>()
+
+/**
+`resolveKeyMap` in place: changes the app's own map object, so everything
+that already reads it (its `sharedAction`, help rows and footers) follows
+the user's keys with no other change. Call it once on start, after any
+keyboard layout is set; calling it again starts from the map's keys before
+the first call. Returns the problems.
+
+```ts
+// On start, after setLayout:
+problems.push(
+  ...applyKeysSetting(KEYS, settings.keys, { own: APP_KEYS, app: 'tDrums', source: file })
+)
+```
+*/
+export const applyKeysSetting = (
+  map: Partial<KeyMap>,
+  keys: Readonly<Record<string, unknown>> | undefined,
+  options: ResolveKeysOptions = {}
+): string[] => {
+  const defaults = appliedDefaults.get(map) ?? { ...map }
+  appliedDefaults.set(map, defaults)
+  const resolved = resolveKeyMap(defaults, keys, options)
+  for (const action of sharedActions) {
+    const entry = resolved.map[action]
+    if (entry === undefined) {
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- the action names are fixed
+      delete map[action]
+    } else {
+      map[action] = entry
+    }
+  }
+
+  return resolved.problems
+}
+
+export type ActionKeyLabelOptions = {
+  /**
+  Only the action's first key, as footers write it. Default false: every
+  key.
+  */
+  first?: boolean
+  /**
+  Between keys. Default `, `.
+  */
+  separator?: string
+}
+
+/**
+How help screens and footers write an action's keys in a map: `Enter`, or
+`?, /`, so a footer's "Enter rec" names the key the user bound. Empty for an
+action the map doesn't have.
+
+```ts
+`${actionKeyLabel(KEYS, 'record', { first: true })} rec`
+```
+*/
+export const actionKeyLabel = (
+  map: Partial<KeyMap>,
+  action: SharedAction,
+  { first = false, separator = ', ' }: ActionKeyLabelOptions = {}
+): string => {
+  const keys = map[action]?.keys ?? []
+  return (first ? keys.slice(0, 1) : keys)
+    .map((binding) => formatBinding(binding))
+    .join(separator)
+}
+
+/**
+Why a `keys` setting can't be read at all, worded to follow its name, or
+undefined when its shape is right: every value a key or a list of keys.
+Which actions and keys can be used is `resolveKeyMap`'s to say, one action
+at a time, as it knows the app's keys.
+*/
+export const keysSettingReason = (
+  value: Readonly<Record<string, unknown>>
+): string | undefined => {
+  for (const [name, keys] of Object.entries(value)) {
+    const list: unknown[] = Array.isArray(keys) ? keys : [keys]
+    if (list.length === 0 || list.some((key) => typeof key !== 'string')) {
+      return `must give each action a key or a list of keys, as in {"record": "Ctrl+R"}, and "${name}" doesn't`
+    }
+  }
+
+  return undefined
 }

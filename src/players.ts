@@ -122,6 +122,11 @@ export type StreamPlayersOptions = {
   to set and stays as it is.
   */
   bufferScale?: number
+  /**
+  Whether a command is installed, for choosing between SoX's commands on
+  Windows. Default `isOnPath` with the process's environment.
+  */
+  isInstalled?: (command: string) => boolean
 }
 
 /**
@@ -141,13 +146,21 @@ how PulseAudio and PipeWire list the app in their volume controls.
 export const streamPlayers = (
   platform: NodeJS.Platform = process.platform,
   clientName = 'tSoundKit',
-  { bufferScale }: StreamPlayersOptions = {}
+  { bufferScale, isInstalled }: StreamPlayersOptions = {}
 ): StreamPlayer[] => {
   const scale = clampScale(bufferScale)
   const scaled = (value: number) => Math.round(value * scale)
+  const installed =
+    isInstalled ??
+    ((command: string) => isOnPath(command, process.env, platform))
+  // SoX for Windows ships sox.exe without play.exe, and `sox ... -d` plays
+  // to the sound device the way play does. Where play is there, it is used
+  // as on every other platform.
+  const soxAlone =
+    platform === 'win32' && !installed('play') && installed('sox')
   const sox: StreamPlayer = {
     name: 'sox',
-    command: 'play',
+    command: soxAlone ? 'sox' : 'play',
     args: (rate, channels) => [
       // A small read buffer: SoX's default holds tens of milliseconds of
       // audio before it reaches the speakers. On macOS the same number also
@@ -172,6 +185,7 @@ export const streamPlayers = (
       '-c',
       String(channels),
       '-',
+      ...(soxAlone ? ['-d'] : []),
     ],
     latency: 0.05 * scale,
     progress: soxProgress,
@@ -498,7 +512,7 @@ export const installHint = (
   }
 
   if (platform === 'win32') {
-    return `Install SoX (winget install sox) or FFmpeg and put it on your PATH to hear ${appName}.`
+    return `Install FFmpeg (winget install ffmpeg) or SoX (winget install sox) and put it on your PATH to hear ${appName}.`
   }
 
   return `Install pulseaudio-utils (pacat), alsa-utils (aplay), SoX or FFmpeg to hear ${appName}.`

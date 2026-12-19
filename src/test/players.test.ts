@@ -297,3 +297,85 @@ test('bufferScale stays between 1 and 8', (t) => {
       .includes('--latency-msec=240')
   )
 })
+
+const soxOn = (
+  platform: NodeJS.Platform,
+  installed: readonly string[]
+): { command: string; args: string[] } => {
+  const sox = streamPlayers(platform, 'tTest', {
+    isInstalled: (command) => installed.includes(command),
+  }).find((player) => player.name === 'sox')!
+  return { command: sox.command, args: sox.args(44_100, 2) }
+}
+
+test('SoX on Windows plays through sox -d where there is no play', (t) => {
+  const { command, args: playerArguments } = soxOn('win32', ['sox'])
+  t.is(command, 'sox')
+  t.deepEqual(playerArguments, [
+    '--buffer',
+    '512',
+    '-V1',
+    '-S',
+    '-t',
+    'raw',
+    '-r',
+    '44100',
+    '-e',
+    'signed-integer',
+    '-b',
+    '16',
+    '--endian',
+    'little',
+    '-c',
+    '2',
+    '-',
+    '-d',
+  ])
+})
+
+test('SoX on Windows keeps play where it is installed', (t) => {
+  for (const installed of [['play', 'sox'], ['play'], []]) {
+    const { command, args: playerArguments } = soxOn('win32', installed)
+    const message = installed.join(', ')
+    t.is(command, 'play', message)
+    t.is(playerArguments.at(-1), '-', message)
+  }
+})
+
+test('SoX elsewhere is always play, with no -d', (t) => {
+  for (const platform of ['darwin', 'linux'] as const) {
+    const { command, args: playerArguments } = soxOn(platform, ['sox'])
+    t.is(command, 'play', `on ${platform}`)
+    t.false(playerArguments.includes('-d'), `on ${platform}`)
+  }
+})
+
+test('sox -d keeps the bigger buffer it is given', (t) => {
+  const sox = streamPlayers('win32', 'tTest', {
+    bufferScale: 2,
+    isInstalled: (command) => command === 'sox',
+  }).find((player) => player.name === 'sox')!
+  const playerArguments = sox.args(48_000, 1)
+  t.is(playerArguments[playerArguments.indexOf('--buffer') + 1], '1024')
+  t.deepEqual(playerArguments.slice(-2), ['-', '-d'])
+})
+
+test('SoX on Windows is found on a Windows PATH without play', (t) => {
+  const { bin } = fakePath()
+  fs.writeFileSync(path.join(bin, 'sox.exe'), '')
+  fs.chmodSync(path.join(bin, 'sox.exe'), 0o755)
+  const environment = variables(['PATH', bin], ['PATHEXT', '.EXE'])
+  t.is(
+    streamPlayers('win32', 'tTest', {
+      isInstalled: (command) => isOnPath(command, environment, 'win32'),
+    }).find((player) => player.name === 'sox')?.command,
+    'sox'
+  )
+})
+
+test('the Windows install advice names FFmpeg first', (t) => {
+  t.is(
+    installHint('tTest', 'win32'),
+    'Install FFmpeg (winget install ffmpeg) or SoX (winget install sox) and put it on your PATH to hear tTest.'
+  )
+})

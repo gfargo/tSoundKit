@@ -29,6 +29,15 @@ const xoConfig = [
     rules: { 'no-bitwise': 'off' },
   },
   {
+    // The screenshot engine sets environment variables by name, and a scenes
+    // file exports APP and SCENES; its tests check file modes.
+    files: ['src/shots.ts', 'src/shots-bin.ts', 'src/test/shots.test.ts'],
+    rules: {
+      '@typescript-eslint/naming-convention': 'off',
+      'no-bitwise': 'off',
+    },
+  },
+  {
     // Shared fakes live next to the tests; they hold no tests of their own.
     files: ['src/test/**'],
     rules: { 'node-test/no-import-test-files': 'off' },

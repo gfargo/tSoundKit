@@ -215,10 +215,8 @@ export const clicksBetween = (
 
 /**
 How long a count-in of `bars` lasts, in seconds, to start playback that
-long before the bar it should land on.
-
-@deprecated No app uses it: the apps work out their own count-in. It stays
-for now and may go in a later release.
+long before the bar it should land on. tDrums waits this long before the
+other apps' next bar when it counts in with --sync.
 */
 export const countInLength = (
   bars: number,

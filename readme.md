@@ -144,6 +144,8 @@ If the player quits or stops reading, sound moves to another one: the same playe
 
 The parts are there to use alone too: `Limiter` from `dsp`, `Pcm16Encoder` from `wav`, and `streamPlayers` with `isOnPath` from `players`. `streamPlayers(platform, appName, {bufferScale})`, or `bufferScale` passed to `openStream`, makes each player's own buffer up to 8 times bigger, so a slow machine can trade a little delay for fewer dropouts.
 
+On Windows, SoX's installer ships `sox.exe` without `play.exe`, so where `play` isn't on PATH but `sox` is, the SoX player runs `sox … - -d`, which plays to the sound device the same way. Where `play` is there it is used, as on the other platforms. `installHint` on Windows suggests FFmpeg first (`winget install ffmpeg`), as its `ffplay.exe` needs nothing else. Pass `isInstalled` to `streamPlayers` to choose the SoX command against something other than PATH, as tests do.
+
 ## Held keys in a terminal
 
 Most terminals send a key's character when it's pressed, then a stream of repeats, and nothing when it's let go. Terminals with the kitty keyboard protocol (kitty, Ghostty, WezTerm, iTerm2, foot and others) can report the release. `KeyTracker` uses real releases when they arrive and estimates them from the auto-repeat timing when they don't:
@@ -310,6 +312,56 @@ actionFor(keys, normalizeKey(input, key, { keepDelete: true }))
 helpRows(keys) // [{ action: 'record', keys: 'Enter', label: 'Record, close the loop, overdub' }, ...]
 keyClashes({ ...keys, ...appKeys }) // [] when no app key lands on a shared one
 ```
+
+### Letting users move the shared keys
+
+The shared `keys` setting moves shared actions to other keys, in each app's `settings.json`. It maps action names, as `SHARED_KEYS` has them, to a key or a list of keys, written the way help screens write them:
+
+```json
+{ "keys": { "record": "Ctrl+R", "playStop": ["Space", "p"], "help": "h" } }
+```
+
+A key is `Enter`, `Space`, `Esc`, `Tab`, `Backspace`, `Delete`, an arrow (`Up` or `↑`), or a letter, digit or symbol, with `Ctrl+`, `Alt+` or `Shift+` in front. Names and letters are read in any case, so `R` and `r` are both the R key and `Shift+R` needs Shift. A symbol typed with Shift on a US keyboard, such as `?` or `*`, is its key with Shift. A key without `Shift+` matches only without Shift, except on `tempoDown` and `tempoUp`, which keep stepping by 5 with Shift on any key. Function keys, Home, End and Insert can't be used, as the terminal library the apps read keys through doesn't tell them apart, and PgUp and PgDn turn the help pages. `quit` and `suspend` always stay on Ctrl+C and Ctrl+Z, and no other action can have those.
+
+`resolveKeyMap(map, keys, { own, app, source })` gives the effective map: the app's shared map (its `keyMap` with its own changes) with the user's keys on top. `own` is the app's own keys, its note or play keys among them, as for `keyClashes`. A binding is turned down, and the action keeps its keys, when the name isn't an action (with a guess, `"play-stop" (did you mean "playStop"?)`), the app doesn't have the action, a key can't be read, or a key is already another action's, shared or the app's own. Each one is a line in `problems`, naming both actions: `"keys" in settings.json: playStop can't be on P, which is already tDrums's pasteRow (paste the row), so playStop stays on Space`. Two actions can swap keys. Where two moved actions want the same key, the later one in the map gets it.
+
+With a keyboard layout, set the layout first and pass `own` as the app's keys in that layout (such as tBand's `appKeysFor(layout)` or tPiano's `appKeys(layout)`), so a key the layout moved is checked where it is now.
+
+Everything that takes a map then follows the user's keys: `actionFor`, `helpRows`, `actionKeyLabel` and `helpFooterText(pages, width, map)`. `actionKeyLabel(map, action, { first, separator })` writes an action's keys for a footer or a help line, so the footer's "Enter rec" names the key the user bound:
+
+```ts
+import {
+  actionFor,
+  actionKeyLabel,
+  applyKeysSetting,
+  keyMap,
+  resolveKeyMap,
+} from '@gfargo/tsoundkit/keymap'
+
+const KEYS = keyMap({ click: { keys: [{ char: 'b' }] }, quantize: undefined })
+
+// Either a new map:
+const { map, problems } = resolveKeyMap(KEYS, settings.keys, {
+  own: APP_KEYS,
+  app: 'tDrums',
+  source: file,
+})
+actionFor(map, input, key)
+
+// Or the app's own map changed in place, on start (after any layout is
+// set), so its sharedAction, help and footers follow with no other change:
+startupProblems.push(
+  ...applyKeysSetting(KEYS, settings.keys, {
+    own: APP_KEYS,
+    app: 'tDrums',
+    source: file,
+  })
+)
+
+const footer = `${actionKeyLabel(KEYS, 'record', { first: true })} rec` // 'Ctrl+R rec'
+```
+
+`parseKey(text)` reads one key on its own, giving `{ binding }` or `{ problem }`. An app that never reads `keys` works as before.
 
 ### Where the apps differ
 
@@ -559,9 +611,43 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app reads: `output`, `stream`, `player` and `latency` (in seconds).
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, and `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
 
-`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, and `latency` must be from 0 to `MAX_LATENCY` (2) seconds. `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
+`playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
+
+```ts
+const players = streamPlayers(platform, 'tDrums', {
+  bufferScale: options.playerBuffer,
+})
+// or openStream({ ..., bufferScale: options.playerBuffer }) without `players`
+```
+
+An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
+
+An app that doesn't use every shared setting says which it takes, so the rest aren't passed over in silence. `sharedSettings(takes)` gives those settings and their checks, and `app` makes `loadSettings` name each other shared setting in the file as a problem, the way it names a bad value:
+
+```ts
+import { loadSettings, sharedSettings } from '@gfargo/tsoundkit/settings'
+
+// tSynth only streams, so it has no file player.
+const shared = sharedSettings([
+  'output',
+  'stream',
+  'latency',
+  'playerBuffer',
+  'keys',
+])
+const { values, problems } = loadSettings(
+  file,
+  { ...shared.schema, tempo: 'number' },
+  { checks: { ...shared.checks, tempo: rangeCheck(40, 240) }, app: 'tSynth' }
+)
+// problems: ['"player" in settings.json has no effect in tSynth, so it was skipped']
+```
+
+`sharedSettings` picks from `ALL_SHARED_SETTINGS`, the newer ones included, and `app` checks the file for all of them. Without `app`, `loadSettings` says nothing about settings the schema doesn't read, as before.
+
+`checks` gives a setting a check of its own, run on values of the right kind. A check returns the bare reason, such as `must be a number from 40 to 240`, and `loadSettings` words it the same way in every app: `"tempo" in settings.json must be a number from 40 to 240, so it was skipped`. `SHARED_SETTING_CHECKS` checks the shared ones: `stream` and `player` must be commands with their quotes closed and not blank, `latency` must be from 0 to `MAX_LATENCY` (2) seconds, `playerBuffer` from 1 to `MAX_PLAYER_BUFFER` (4) (`playerBufferReason` on its own), and `keys` must give each action a key or a list of keys (`keysSettingReason`; which keys an app can use is `resolveKeyMap`'s to say, one action at a time). `rangeCheck(min, max, {wholeNumber})` makes a check for any number, and `oneOfCheck(choices)` one for a string that must be one of a list, worded `must be one of: a, b, c`. `quantizeReason`, `undoBudgetReason` and `clickVolumeReason` check a grid, an undo budget and a click volume the same way.
 
 For the matching flag, `latencyProblem(flags.latency)` gives `--latency must be a number of seconds from 0 to 2`, or nothing when it is fine or not set.
 
@@ -707,7 +793,7 @@ The link lives on a socket in the user's runtime folder (`XDG_RUNTIME_DIR`) when
 
 ## The metronome click
 
-`clickSounds` renders the click every app plays, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once. No app uses `clicksBetween` or `countInLength`, so both are marked deprecated and may go in a later release.
+`clickSounds` renders the click every app plays, a high one for the first beat of a bar and a low one for the rest, at any sample rate. `beatsBetween` gives the beats in a block of loop ticks, and `clicksBetween` the clicks in a block of seconds, with count-in bars before the start. Blocks laid end to end click each beat once. `countInLength(bars, tempo, beatsPerBar)` is how long a count-in lasts in seconds, for starting playback that long before the bar it should land on. No app uses `clicksBetween` (they schedule their clicks by ticks or steps with `beatsBetween`), so it is marked deprecated and may go in a later release.
 
 ```ts
 import {
@@ -815,7 +901,7 @@ const snapped = snapNote({ start: 130, length: 40 }, '1/8', 96, {
 })
 ```
 
-`snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. No app uses `placeInLoop`, `snapNote` or `snapTime` (the apps use `snapTick`), so they are marked deprecated and may go in a later release. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
+`snapTime` does the same in seconds at a tempo, and `snapToGrid` in any unit. `placeInLoop` is the pass of the loop a tick falls in and where in that pass, as the loopers in tPiano and tBand work it out for each note. No app uses `snapNote` or `snapTime` (the apps snap ticks with `snapTick`), so those two are marked deprecated and may go in a later release. `QUANTIZE_SETTINGS` is the `quantize` entry for `loadSettings`, and `quantizeSettingProblem` words a bad value in the file the way the settings module does.
 
 ## Loading samples
 
@@ -1252,6 +1338,60 @@ await runUntilExit(app, async ({ signal, error }) => {
 | `shutDown` returns `false` or throws |                                                             | 1                  |
 
 A second signal while an async `shutDown` runs exits at once, for a save that hangs. `signals` picks which signals to handle, `onError` replaces printing the error, and `EXIT_SIGNALS` maps each signal to its status. Ink's `useInput` can keep a process alive after a signal that nothing handles, with the terminal left raw on the alternate screen, so every app should end this way.
+
+## Readme screenshots
+
+`tsoundkit-shots` retakes an app's readme pictures: SVG terminal windows, and GIFs filmed frame by frame. The app keeps one scenes file, `scripts/scenes.mjs`, and a script that runs it:
+
+```json
+"scripts": {
+  "screenshots": "tsoundkit-shots"
+}
+```
+
+```js
+// scripts/scenes.mjs
+export const APP = 'tfx'
+
+export const SCENES = [
+  {
+    name: 'tfx-rack', // media/tfx-rack.svg
+    size: [80, 22], // columns, rows
+    args: ['--demo', '--look', 'dub'],
+    start: 2500, // ms to settle before the first key
+    keys: ['Up', 'Right', ']', ']', 1500],
+  },
+  {
+    name: 'tfx-demo.gif', // a name ending in .gif is filmed
+    size: [80, 22],
+    args: ['--demo'],
+    keys: ['frame:900', 'Down', 'frame', '.', 'frame:1200'],
+  },
+  {
+    name: 'tfx-looks',
+    size: [100, 9],
+    args: ['looks'],
+    sound: false, // no --stream, for a command that must come alone
+    trim: true, // cut the blank edges
+    title: 'tfx looks', // the window's caption; the app's name by default
+  },
+]
+```
+
+`yarn build && yarn screenshots` takes them all; `yarn screenshots tfx-rack tfx-demo.gif` takes only those. The pictures go in `media` and the app runs from `dist/bin.js`; export `OUTPUT` or `BIN` to change them. A scene can also set `wait` (ms before the capture, default 300), `kitty` (send keys as the kitty keyboard protocol does, so `'+a'` holds a key and `'-a'` lets it go) and `files` (written in the scene's home folder first: `config/<app>/...` is the app's settings folder; strings and bytes as they are, anything else as JSON).
+
+Keys are `'a'`, `'Enter'`, `'S-a'` (`S-` Shift, `C-` Ctrl, `M-` Alt), a number of ms to wait, and `'frame'` or `'frame:N'` for a GIF frame shown N ms. Named keys are Enter, Tab, Space, Backspace, Escape, Delete, Up, Down, Left, Right, PageUp and PageDown. A scenes file with a typo or an unknown field is refused before anything runs, with a line for each problem.
+
+Each scene runs shut off from you and from the other scenes:
+
+- Its own home, config, data, state and cache folders, and an environment with nothing of yours but `PATH` and the locale, so your settings, `TSOUNDKIT_*` folders and players can't leak in.
+- Its own runtime and temp folder, so tFx's socket and the sync socket are the scene's: it never joins the tFx or the jam you have open. The folder is kept short (under `/tmp` when the temp folder is too long), since macOS allows a socket path 104 bytes.
+- Its own tmux server for each run, on a socket in the run's folder, so two runs at once (in two apps, or two terminals) don't touch each other's sessions, and none of your tmux sessions are touched.
+- Players that read the sound and drop it: the scene streams to one called `sox`, and `sox`, `play`, `ffplay`, `aplay`, `afplay` and the rest on its `PATH` are silent too. Nothing is ever heard.
+
+When the scenes are done it waits for every app to quit (stopping one that won't) before removing the run's folder, and removes it again if an app saving as it quit brought it back.
+
+It needs tmux, and for GIFs ffmpeg. ffmpeg draws the SVG frames when it has an SVG decoder; many builds, Homebrew's among them, don't, and then `rsvg-convert` (librsvg) draws them. If neither can, it says so before taking anything. The same parts are exported from `@gfargo/tsoundkit/shots` (`takeShots`, `loadScenes`, `scenesProblems`, `renderSvg` and the isolation helpers) for a script of your own.
 
 ## What stays in each app
 
