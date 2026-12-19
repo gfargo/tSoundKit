@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.0](https://github.com/gfargo/tSoundKit/compare/v0.25.0...v0.26.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* **output:** open an app's sound with one shared openOutput ([#152](https://github.com/gfargo/tSoundKit/issues/152)) ([98daa83](https://github.com/gfargo/tSoundKit/commit/98daa8382d1ae3025e09b01e0899f1cbda966975))
+* the drum kits tDrums and tBand share (@gfargo/tsoundkit/drums) ([#149](https://github.com/gfargo/tSoundKit/issues/149)) ([a0f5ed7](https://github.com/gfargo/tSoundKit/commit/a0f5ed79cbff2700077a04b25673f888014f01bf))
+
+
+### 🐞 Bug Fixes
+
+* the gaps the apps found adopting 0.25.0 (settings backups, saved-file and sync wording, LoopSync range, runCli, exportWav replace: false) ([#151](https://github.com/gfargo/tSoundKit/issues/151)) ([c5a4a15](https://github.com/gfargo/tSoundKit/commit/c5a4a15d8753b93523ca2e465864e61231bad362))
+
 ## [0.25.0](https://github.com/gfargo/tSoundKit/compare/v0.24.0...v0.25.0) (2026-12-19)
 
 
