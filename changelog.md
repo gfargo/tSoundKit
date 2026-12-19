@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.25.0](https://github.com/gfargo/tSoundKit/compare/v0.24.0...v0.25.0) (2026-12-19)
+
+
+### 🌟 New Features
+
+* one sync wording with short forms, and followSync for the --sync wiring ([#148](https://github.com/gfargo/tSoundKit/issues/148)) ([79be352](https://github.com/gfargo/tSoundKit/commit/79be3528da940524ed66bd865215eb203d2a665f))
+* saved files that are never lost, save problems that clear, and one export rule (@gfargo/tsoundkit/export-file) ([#146](https://github.com/gfargo/tSoundKit/issues/146)) ([8f30989](https://github.com/gfargo/tSoundKit/commit/8f309897753581b9e3fc33ceec6f22e4aadae0cd))
+* WAV export in slices, with progress and cancel (@gfargo/tsoundkit/wav-export) ([#144](https://github.com/gfargo/tSoundKit/issues/144)) ([6920db1](https://github.com/gfargo/tSoundKit/commit/6920db192368776e1613628ba732789fec6383dc))
+
+
+### 🐞 Bug Fixes
+
+* keys problems in plain words, Alt and tempo-Shift rules, too-small key map, --help wins, runCli test helper ([#145](https://github.com/gfargo/tSoundKit/issues/145)) ([bca6f67](https://github.com/gfargo/tSoundKit/commit/bca6f673b200f9df51595e1e31a76c5d40788803))
+
 ## [0.24.0](https://github.com/gfargo/tSoundKit/compare/v0.23.1...v0.24.0) (2026-12-19)
 
 

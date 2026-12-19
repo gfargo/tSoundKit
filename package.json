@@ -1,6 +1,6 @@
 {
   "name": "@gfargo/tsoundkit",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "The audio and keyboard toolkit behind tPiano, tDrums, tBand and tBass: stream clean sound to any player, record from the mic and cut takes into slices, limit, dither and resample, and track held keys in the terminal",
   "license": "MIT",
   "repository": "gfargo/tSoundKit",
