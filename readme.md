@@ -42,6 +42,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                        |
 | `@gfargo/tsoundkit/ink`         | Ink's `Text` and `Box` without colors when `NO_COLOR` is set, a help screen that fits any window in columns and pages, and the header and message lines         |
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
+| `@gfargo/tsoundkit/cli`         | Read the flags with meow: a flag typed twice or unknown is one line and exit code 2, then the terminal check, and the shared bin.ts                             |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
@@ -1116,7 +1117,42 @@ Your app's own sound comes out of `render` untouched. While tFx is running, `FxS
 
 `onState` hears from tFx when your app joins and whenever its strip changes (the name tFx shows it by, the look, and how far behind the dry sound the effects play), and gets `undefined` when tFx goes away. `FxSink`, `encodeAudio`, `FrameReader` and the rest of the protocol are exported too, for a hub of your own.
 
+## Reading the command line
+
+`@gfargo/tsoundkit/cli` reads an app's flags with meow and checks them in one order: the flags first, then whether there's a terminal. A mistake on the command line ends in one line and exit code 2, not a stack trace, and a mistyped flag in a script is named as such, not as a missing terminal.
+
+```ts
+// bin.ts, the whole file
+#!/usr/bin/env node
+import { runBin } from '@gfargo/tsoundkit/cli'
+
+await runBin(async () => import('./cli.js'))
+```
+
+```ts
+// cli.tsx
+import { checkTerminal, readFlags } from '@gfargo/tsoundkit/cli'
+import meow from 'meow'
+import { FLAGS, LAUNCH } from './flags.js' // LAUNCH = { name, plainCommands, flags: FLAGS }
+
+const cli = readFlags(
+  () => meow(HELP, { importMeta: import.meta, flags: FLAGS }),
+  LAUNCH
+)
+// ...the app's own checks of the values, then:
+checkTerminal(LAUNCH)
+// ...then open the sound, ask for the theme and render.
+```
+
+`readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line, where meow alone reads it only when it's the only word.
+
+`checkTerminal(LAUNCH)` prints `tbass needs an interactive terminal` and exits with 1 when the words open the full-screen app without a terminal on stdin and stdout. Call it after the app's own flag checks and before anything that draws, plays or asks the terminal a question. `runBin` sets `NODE_ENV` to `production` before the app loads React. Given `LAUNCH` as a second argument, it checks the terminal before loading, the old order.
+
+The value checks word their problems the way the settings file does: `flagProblem('countIn', value, reason)` gives `--count-in` and the reason, `wholeNumberProblem('pattern', value, 1, 8)` gives `--pattern must be a whole number from 1 to 8`, and `wholeNumberReason(value, 0, 2, 'bars')` gives `must be a whole number of bars from 0 to 2`. `flagName('sliceMode')` is `--slice-mode`. `repeatedFlagProblem`, `parseProblem`, `unknownFlagsOf` and `unknownFlagProblem` are the pieces `readFlags` is made of.
+
 ## Starting without a terminal
+
+`readFlags`, `checkTerminal` and `runBin` above are built on `launchProblem`. Use it directly when the app checks its terminal somewhere else:
 
 ```ts
 import { launchProblem } from '@gfargo/tsoundkit/launch'
