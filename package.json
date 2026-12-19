@@ -1,7 +1,7 @@
 {
   "name": "@gfargo/tsoundkit",
   "version": "0.25.0",
-  "description": "The audio and keyboard toolkit behind tPiano, tDrums, tBand and tBass: stream clean sound to any player, record from the mic and cut takes into slices, limit, dither and resample, and track held keys in the terminal",
+  "description": "The audio and keyboard toolkit behind tPiano, tDrums, tBand and tBass: stream clean sound to any player, record from the mic and cut takes into slices, limit, dither and resample, track held keys in the terminal, and play the drum kits tDrums and tBand share",
   "license": "MIT",
   "repository": "gfargo/tSoundKit",
   "homepage": "https://github.com/gfargo/tSoundKit#readme",
@@ -15,6 +15,7 @@
     "./cli": "./dist/cli.js",
     "./click": "./dist/click.js",
     "./confirm": "./dist/confirm.js",
+    "./drums": "./dist/drums/index.js",
     "./dsp": "./dist/dsp.js",
     "./export-file": "./dist/export-file.js",
     "./fx": "./dist/fx.js",

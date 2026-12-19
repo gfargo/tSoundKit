@@ -37,6 +37,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/players`     | The sound players to try on each platform (pacat, aplay, SoX, ffplay, afplay and others), their progress output, and `--player` command parsing                 |
 | `@gfargo/tsoundkit/wav`         | Read and write WAV files, turn float audio into dithered 16-bit PCM for a player, and resample without aliasing                                                 |
 | `@gfargo/tsoundkit/dsp`         | A look-ahead limiter for the master bus, filters, seeded noise, normalize, drive, bit crush, fades and silence trimming                                         |
+| `@gfargo/tsoundkit/drums`       | The drum machine tDrums and tBand share: twelve synthesized voices, eight kits, the pads with their keys (QWERTY or AZERTY), and a folder of WAV files as a kit |
 | `@gfargo/tsoundkit/key-tracker` | Key down and key up from terminal key events, with real releases where the terminal sends them (kitty protocol) and estimates where it doesn't                  |
 | `@gfargo/tsoundkit/keys`        | One key event shape from Ink's input, the same with or without the kitty protocol                                                                               |
 | `@gfargo/tsoundkit/terminal`    | `NO_COLOR`, and Ctrl+Z that gives the terminal back instead of hanging when the shell has no job control                                                        |
@@ -1082,6 +1083,43 @@ const { seconds } = readWavInfo(head, fileSize)
 ```
 
 `loadOneShot` reads the header first, so a long file, or one in an encoding it can't play (like ADPCM), is refused before its audio is read, and files over `maxBytes` (64 MiB by default) aren't read at all. `decodeWav` and `readWavInfo` refuse sample rates and channel counts outside `WAV_LIMITS` (1,000 to 768,000 Hz, 1 to 64 channels), and `resample` refuses a rate of 0 or below.
+
+## Drum kits
+
+tDrums and tBand play the same drum machine. Every sound is synthesized from oscillators, noise and envelopes, so no recordings ship. A kit is a set of voice settings, one for each of the twelve pads:
+
+```ts
+import {
+  findKit,
+  KITS,
+  kitSounds,
+  loadSampleDirectory,
+  PAD_LAYOUTS,
+  PADS,
+  setPadKeys,
+  shapeSound,
+  trackForKey,
+} from '@gfargo/tsoundkit/drums'
+
+// Circuit, Studio, Dusty, Boom, Brush, Clank, Chip and Hand.
+const kit = findKit(bank.kit) ?? KITS[0]!
+
+// Every pad's sound, mono at SYNTH_RATE (44.1 kHz), made once and kept.
+const { sounds } = kitSounds(kit)
+const kick = sounds.kick
+
+// A pad's tune (semitones) and decay (how much of the tail to keep).
+const tuned = shapeSound(sounds.snare, { tune: -2, decay: 0.6 })
+
+// The user's own kick.wav, snare.wav, hat.wav...; the rest from the kit.
+const { set, found, problems } = loadSampleDirectory('my-drums', kit)
+
+// Play the pads from the same places on an AZERTY keyboard.
+setPadKeys(PAD_LAYOUTS.azerty)
+trackForKey('w') // the kick's track
+```
+
+Banks and songs save a kit by its name, and `KITS[0]` is the fallback, so the kits keep their names and their order, and new ones go at the end. The same kit and the same seed (`kitSounds` gives pad _n_ the seed _n_ + 1) make the same samples every time. `synthesize` renders one voice from its settings, for a sound that isn't in a kit, and `TunedSounds` keeps tuned copies and makes a long one a slice at a time, so the thread feeding the player never stalls.
 
 ## Recording and cutting up your own sounds
 
