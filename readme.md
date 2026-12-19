@@ -788,7 +788,19 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
-Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps.
+Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240.
+
+```ts
+const follower = new SyncFollower(link, {
+  self: 'tsynth',
+  name: 'tSynth',
+  appTempo: () => looper.tempo,
+  setTempo: (tempo) => looper.followTempo(tempo),
+  range: { min: MIN_TEMPO, max: MAX_TEMPO },
+  say,
+})
+const loopSync = new LoopSync({ link, clock, looper, follower })
+```
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 

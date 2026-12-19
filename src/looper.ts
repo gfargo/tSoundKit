@@ -11,6 +11,7 @@ import {
   barSeconds,
   nextBarAt,
   type SyncChange,
+  type SyncFollower,
   type SyncGrid,
   type SyncRole,
 } from './sync.js'
@@ -1501,14 +1502,32 @@ export type LoopSyncOptions = {
   clock: FrameClock
   looper: Looper
   /**
-  Another app changed the tempo.
+  The app's `SyncFollower` on the same link, made first, with a `setTempo`
+  that gives the looper the tempo (`looper.followTempo`). The follower then
+  takes the grid's tempo for the looper, only within its `range`, and says
+  what changed; the looper's own tempo goes to it, and `LoopSync` only lines
+  the bars up. One tempo follower, so the looper never follows past the
+  app's range.
+  */
+  follower?: SyncFollower
+  /**
+  Without a `follower`: the tempos the looper follows the grid to, in BPM.
+  `MIN_TEMPO` to `MAX_TEMPO` by default, the looper's own. A grid tempo past
+  them is held at the nearest end.
+  */
+  range?: { min: number; max: number }
+  /**
+  Another app changed the tempo. Without a `follower` only: the follower
+  says so itself.
   */
   onTempo?: (tempo: number, app: string | undefined) => void
 }
 
 /**
 Keeps the looper on the shared beat grid: it starts on the grid's bars,
-stays on them, and shares its tempo with the other apps.
+stays on them, and shares its tempo with the other apps. Give it the app's
+`SyncFollower` to have that follow the tempo; without one it follows the
+grid's tempo itself, within `range`.
 */
 export class LoopSync implements LoopGrid {
   private readonly link: BeatLink
@@ -1516,25 +1535,47 @@ export class LoopSync implements LoopGrid {
   private readonly looper: Looper
   private readonly stopListening: () => void
 
-  constructor({ link, clock, looper, onTempo }: LoopSyncOptions) {
+  constructor({
+    link,
+    clock,
+    looper,
+    follower,
+    range = { min: MIN_TEMPO, max: MAX_TEMPO },
+    onTempo,
+  }: LoopSyncOptions) {
     this.link = link
     this.clock = clock
     this.looper = looper
+    looper.grid = this
+    if (follower !== undefined) {
+      looper.onTempo = (tempo) => {
+        follower.tempoChanged(tempo)
+      }
+
+      this.stopListening = () => {
+        // The follower listens to the link; it is disposed by its owner.
+      }
+
+      return
+    }
+
+    const held = (tempo: number) =>
+      Math.min(range.max, Math.max(range.min, tempo))
     // Leading, the grid has this app's own tempo; following, it has the
     // leader's, which this app takes.
-    looper.followTempo(link.grid.tempo)
-    looper.grid = this
+    looper.followTempo(held(link.grid.tempo))
     looper.onTempo = (tempo) => {
       link.setTempo(tempo)
     }
 
     this.stopListening = link.onChange(({ grid, reason, app }) => {
+      const tempo = held(grid.tempo)
       // A change already made here comes back from the leader: leave it.
-      if (reason !== 'tempo' || grid.tempo === looper.tempo) {
+      if (reason !== 'tempo' || tempo === looper.tempo) {
         return
       }
 
-      looper.followTempo(grid.tempo)
+      looper.followTempo(tempo)
       onTempo?.(grid.tempo, app)
     })
   }

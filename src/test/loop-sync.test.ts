@@ -1,6 +1,6 @@
 import test from 'ava'
 import { BAR_TICKS, type FrameClock, Looper, LoopSync, PPQ } from '../looper.js'
-import type { SyncGrid, SyncRole } from '../sync.js'
+import { SyncFollower, type SyncGrid, type SyncRole } from '../sync.js'
 import { FakeEngine, FakeLink, LINK_START } from './loop-helpers.js'
 
 /**
@@ -252,4 +252,64 @@ test('let go of, the looper keeps its own time again', (t) => {
   t.is(looper.grid, undefined)
   looper.setTempo(80)
   t.deepEqual(link.tempos, [])
+})
+
+test('without a follower, the grid tempo is held to the looper range', (t) => {
+  const { looper, link, remote } = setup('follower', { tempo: 300 })
+  t.is(looper.tempo, 240)
+  link.change(20, 'tdrums')
+  t.is(looper.tempo, 40)
+  t.deepEqual(remote, [[20, 'tdrums']])
+  // Still past the end: nothing changes, nothing said.
+  link.change(10, 'tdrums')
+  t.deepEqual(remote, [[20, 'tdrums']])
+  t.deepEqual(link.tempos, [])
+})
+
+test('a range of the app’s own holds the grid tempo to it', (t) => {
+  const engine = new FakeEngine()
+  const looper = new Looper(engine, { tempo: 100 })
+  const link = new FakeLink('follower', { tempo: 230 })
+  const sync = new LoopSync({
+    link,
+    clock: fakeClock(),
+    looper,
+    range: { min: 60, max: 200 },
+  })
+  t.is(looper.tempo, 200)
+  sync.dispose()
+})
+
+test('with a follower, one tempo follower keeps the looper in range', (t) => {
+  const engine = new FakeEngine()
+  const looper = new Looper(engine, { tempo: 100 })
+  const link = new FakeLink('follower', { tempo: 120 })
+  const said: string[] = []
+  const follower = new SyncFollower(link, {
+    self: 'tsynth',
+    name: 'tSynth',
+    appTempo: () => looper.tempo,
+    setTempo(tempo) {
+      looper.followTempo(tempo)
+    },
+    say(message) {
+      said.push(message)
+    },
+  })
+  const sync = new LoopSync({ link, clock: fakeClock(), looper, follower })
+  t.is(looper.tempo, 120)
+  t.is(looper.grid, sync)
+  link.change(300, 'tdrums')
+  t.is(looper.tempo, 240)
+  t.false(follower.inTime)
+  link.change(90, 'tdrums')
+  t.is(looper.tempo, 90)
+  t.true(said.includes('tdrums set the tempo to 90 BPM'))
+  // The looper's own change goes through the follower to the link.
+  looper.setTempo(110)
+  t.deepEqual(link.tempos, [110])
+  sync.dispose()
+  t.is(looper.grid, undefined)
+  t.is(looper.onTempo, undefined)
+  follower.dispose()
 })
