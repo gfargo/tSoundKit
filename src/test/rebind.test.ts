@@ -153,7 +153,7 @@ test('the maintainer example: F5 is turned down, the rest is used', (t) => {
 test('a key another shared action has is turned down, naming both', (t) => {
   const { map, problems } = resolveKeyMap(keyMap(), { record: 'Space' })
   t.deepEqual(problems, [
-    `"keys": record can't be on Space, which is already playStop, so record stays on Enter`,
+    `"keys": record can't be on Space: Space already does "Play / stop", so record stays on Enter`,
   ])
   t.is(actionKeyLabel(map, 'record'), 'Enter')
 })
@@ -165,9 +165,9 @@ test("a key the app's own keys have is turned down, naming both", (t) => {
     { own: DRUM_KEYS, app: 'tDrums' }
   )
   t.deepEqual(problems, [
-    `"keys": playStop can't be on P, which is already tDrums's pasteRow (paste the row), so playStop stays on Space`,
-    `"keys": tapTempo can't be on Q, which is already tDrums's pads (play), so tapTempo stays on 0`,
-    `"keys": exportMidi can't be on Shift+P, which is already tDrums's copyRow (copy the row), so exportMidi stays on 9`,
+    `"keys": playStop can't be on P: P already does "paste the row" in tDrums, so playStop stays on Space`,
+    `"keys": tapTempo can't be on Q: Q already does "play" in tDrums, so tapTempo stays on 0`,
+    `"keys": exportMidi can't be on Shift+P: Shift+P already does "copy the row" in tDrums, so exportMidi stays on 9`,
   ])
   t.deepEqual(map, drums())
 })
@@ -188,7 +188,7 @@ test('of two moved actions on one key, the later one keeps it', (t) => {
     record: 'r',
   })
   t.deepEqual(problems, [
-    `"keys": record can't be on R, which is already playStop, so record stays on Enter`,
+    `"keys": record can't be on R: R already does "Play / stop", so record stays on Enter`,
   ])
   t.is(actionKeyLabel(map, 'playStop'), 'R')
 })
@@ -201,8 +201,8 @@ test('a binding turned down puts its keys back, which may turn down another', (t
     { own: DRUM_KEYS, app: 'tDrums' }
   )
   t.deepEqual(problems, [
-    `"keys": record can't be on P, which is already tDrums's pasteRow (paste the row), so record stays on Enter`,
-    `"keys": playStop can't be on Enter, which is already record, so playStop stays on Space`,
+    `"keys": record can't be on P: P already does "paste the row" in tDrums, so record stays on Enter`,
+    `"keys": playStop can't be on Enter: Enter already does "Record, close the loop, overdub", so playStop stays on Space`,
   ])
   t.deepEqual(map, drums())
 })
@@ -223,7 +223,7 @@ test('unknown actions, missing ones and bad values are named', (t) => {
   t.deepEqual(problems, [
     `"keys": "recrod" isn't an action, so it was skipped`,
     `"keys": "play-stop" (did you mean "playStop"?) isn't an action, so it was skipped`,
-    `"keys": tDrums has no quantize, so it was skipped`,
+    `"keys": tDrums has no quantize ("Snap new notes to a grid"), so it was skipped`,
     `"keys": record must be a key or a list of keys, so record stays on Enter`,
     `"keys": click must be a key or a list of keys, so click stays on B`,
     `"keys": tapTempo has "xy", which isn't a key, so tapTempo stays on 0`,
@@ -241,8 +241,8 @@ test('Ctrl+C and Ctrl+Z stay quit and suspend', (t) => {
   t.deepEqual(problems, [
     `"keys": quit always stays on Ctrl+C, so it was skipped`,
     `"keys": suspend always stays on Ctrl+Z, so it was skipped`,
-    `"keys": record can't be on Ctrl+C, which always does quit, so record stays on Enter`,
-    `"keys": playStop can't be on Ctrl+Shift+Z, which always does suspend, so playStop stays on Space`,
+    `"keys": record can't be on Ctrl+C: Ctrl+C always does "Quit", so record stays on Enter`,
+    `"keys": playStop can't be on Ctrl+Shift+Z: Ctrl+Shift+Z always does "Suspend (fg brings it back)", so playStop stays on Space`,
   ])
   t.deepEqual(map, keyMap())
 })
@@ -254,6 +254,21 @@ test('a moved tempo key still takes Shift for bigger steps', (t) => {
   // Record takes the key alone, so Shift+R stays free.
   t.is(actionFor(map, 'r', key()), 'record')
   t.is(actionFor(map, 'R', key({ shift: true })), undefined)
+})
+
+test('a tempo key that needs Shift is turned down, as Shift steps by 5', (t) => {
+  const { map, problems } = resolveKeyMap(keyMap(), {
+    tempoUp: 'Shift+]',
+    tempoDown: ['[', '_'],
+  })
+  t.deepEqual(problems, [
+    `"keys": tempoUp can't be on Shift+]: Shift with a tempo key steps by 5 (bind ] for both steps), so tempoUp stays on =`,
+    `"keys": tempoDown can't be on Shift+-: Shift with a tempo key steps by 5 (bind - for both steps), so tempoDown stays on -`,
+  ])
+  t.is(actionKeyLabel(map, 'tempoUp'), '=')
+  t.is(actionKeyLabel(map, 'tempoDown'), '-')
+  // Any other action may need Shift.
+  t.deepEqual(resolveKeyMap(keyMap(), { tapTempo: 'Shift+T' }).problems, [])
 })
 
 test('presses match the moved keys, and the old ones no longer', (t) => {
@@ -314,7 +329,7 @@ test('a keyboard layout is applied first: its own keys are checked where they ar
     resolveKeyMap(keyMap(), keys, { own: ownKeys('azerty'), app: 'tBand' })
       .problems,
     [
-      `"keys": record can't be on M, which is already tBand's layers (The Layers screen), so record stays on Enter`,
+      `"keys": record can't be on M: M already does "The Layers screen" in tBand, so record stays on Enter`,
     ]
   )
 })
@@ -348,7 +363,7 @@ test('applyKeysSetting changes the map in place, from its first keys each time',
       { own: DRUM_KEYS, app: 'tDrums' }
     ),
     [
-      `"keys": playStop can't be on Enter, which is already record, so playStop stays on Space`,
+      `"keys": playStop can't be on Enter: Enter already does "Record, close the loop, overdub", so playStop stays on Space`,
     ]
   )
   t.is(sharedAction('r', key()), undefined)
@@ -390,4 +405,26 @@ test('the keys setting is read from the settings file and its shape checked', (t
   }
 
   t.is(keysSettingReason({ record: 'r', help: ['h', '?'] }), undefined)
+})
+
+test('problems name what a key already does in words, not action names', (t) => {
+  const { problems } = resolveKeyMap(
+    keyMap(),
+    { record: 'm' },
+    {
+      own: {
+        addMarker: { keys: [{ char: 'm' }], label: 'Cut here (add a marker)' },
+      },
+      app: 'tSampler',
+    }
+  )
+  t.deepEqual(problems, [
+    `"keys": record can't be on M: M already does "Cut here (add a marker)" in tSampler, so record stays on Enter`,
+  ])
+  t.false(problems[0]!.includes('addMarker'))
+  // An app's own label for a shared action is the one problems use.
+  const relabelled = keyMap({ playStop: { label: 'Play the take' } })
+  t.deepEqual(resolveKeyMap(relabelled, { record: 'Space' }).problems, [
+    `"keys": record can't be on Space: Space already does "Play the take", so record stays on Enter`,
+  ])
 })

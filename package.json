@@ -44,11 +44,13 @@
     "./synth": "./dist/synth.js",
     "./tempo": "./dist/tempo.js",
     "./terminal": "./dist/terminal.js",
+    "./testing": "./dist/testing.js",
     "./text": "./dist/text.js",
     "./theme": "./dist/theme.js",
     "./too-small": "./dist/too-small.js",
     "./undo": "./dist/undo.js",
     "./wav": "./dist/wav.js",
+    "./wav-export": "./dist/wav-export.js",
     "./package.json": "./package.json"
   },
   "bin": {

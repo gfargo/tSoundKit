@@ -3,12 +3,14 @@ import test from 'ava'
 import type { Key } from 'ink'
 import { render } from 'ink-testing-library'
 import React from 'react'
+import { keyMap, resolveKeyMap } from '../keymap.js'
 import { splitKeys } from '../keys.js'
 import {
   isTooSmall,
   TOO_SMALL_KEYS,
   TooSmallScreen,
   tooSmallAllows,
+  tooSmallKeys,
 } from '../too-small.js'
 
 const plain: Key = {
@@ -97,4 +99,48 @@ test('Ctrl+C in a run of keys still gets through', (t) => {
     allowed.map(([each]) => each),
     ['c']
   )
+})
+
+test('with a key map, the silence keys are where the user put them', (t) => {
+  const { map } = resolveKeyMap(keyMap(), { silence: ['q', 'Esc'] })
+  t.true(tooSmallAllows('q', plain, map))
+  t.true(tooSmallAllows('', { ...plain, escape: true }, map))
+  t.true(tooSmallAllows('c', { ...plain, ctrl: true }, map))
+  t.true(tooSmallAllows('z', { ...plain, ctrl: true }, map))
+  t.true(tooSmallAllows('a', { ...plain, eventType: 'release' }, map))
+  t.false(tooSmallAllows(' ', plain, map))
+  t.false(tooSmallAllows('w', plain, map))
+  t.false(tooSmallAllows('q', plain))
+
+  // Moved off Esc, Esc no longer silences behind the screen.
+  const moved = resolveKeyMap(keyMap(), { silence: 'q' }).map
+  t.true(tooSmallAllows('q', plain, moved))
+  t.false(tooSmallAllows('', { ...plain, escape: true }, moved))
+
+  // A map without silence still lets Ctrl+C and Ctrl+Z through.
+  const none = keyMap({ silence: undefined })
+  t.false(tooSmallAllows('', { ...plain, escape: true }, none))
+  t.true(tooSmallAllows('c', { ...plain, ctrl: true }, none))
+})
+
+test('the screen names the bound silence keys', (t) => {
+  const { map } = resolveKeyMap(keyMap(), { silence: ['q', 'Esc'] })
+  t.is(tooSmallKeys(map), 'Q or Esc silences, Ctrl+Z suspends, Ctrl+C quits.')
+  t.is(tooSmallKeys(keyMap()), TOO_SMALL_KEYS)
+  t.is(tooSmallKeys(), 'Esc silences, Ctrl+Z suspends, Ctrl+C quits.')
+  t.is(
+    tooSmallKeys(keyMap({ silence: undefined })),
+    'Ctrl+Z suspends, Ctrl+C quits.'
+  )
+  const { lastFrame } = render(
+    <TooSmallScreen
+      app="tFx"
+      columns={30}
+      rows={10}
+      minimum={MINIMUM}
+      keys={map}
+    />
+  )
+  const text = stripVTControlCharacters(lastFrame() ?? '').replaceAll('\n', ' ')
+  t.true(text.endsWith('Q or Esc silences, Ctrl+Z suspends, Ctrl+C quits.'))
 })
