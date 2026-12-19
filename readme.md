@@ -752,7 +752,7 @@ import {
   dueForLink,
   joinSync,
   nextBarAt,
-  syncStatus,
+  syncText,
 } from '@gfargo/tsoundkit/sync'
 
 const link = await joinSync({ app: 'tdrums', tempo: 100 })
@@ -767,13 +767,55 @@ link.onChange(({ grid, reason, app }) => {
 })
 link.setTempo(120) // every app follows
 link.apps // ['tdrums', 'tpiano']
-syncStatus(link) // 'Sync: leading (tpiano)'
+syncText(link, { self: 'tdrums' }) // 'sync: leading (tpiano)'
 link.close()
 ```
 
 Grid times are when a beat is heard, so a sound for a grid line has to be scheduled early by the output's delay. `heardOnLink(link, stream, time)` gives when a sound scheduled for `time` on the stream's clock is heard, on the link's clock, and `dueForLink(link, stream, time)` goes the other way; `heardShift(link, stream)` is the difference. They read the stream's `now()` and `heardDelay` each time, as the stream's clock moves to follow its player.
 
-`syncStatus(link)` words what the link is doing the same way in every app: "Sync: leading (tpiano, tband)", "Sync: leading, no other apps yet", "Sync: following tdrums", or "Sync: out of time" with `inTime: false` when the app can't play at the grid's tempo. With `room` it gives the longest wording that fits, down to "Sync: lead", "Sync: follow" or "Sync: off"; `syncStatusChoices` lists them all.
+`syncText(link, { self, inTime, room })` words what the link is doing the same way in every app, lowercase like the header's other parts ("sound: off"). `self` is the app's own name on the link, so it is never listed among the others. With `room` it gives the longest wording that fits, and never less than the shortest:
+
+| State                                         | Longest                          | Shorter                               | Shortest     |
+| --------------------------------------------- | -------------------------------- | ------------------------------------- | ------------ |
+| Leading, others linked                        | sync: leading (tpiano, tband)    | sync: leading (2 apps), sync: leading | sync: lead   |
+| Leading alone                                 | sync: leading, no other apps yet | sync: leading                         | sync: lead   |
+| Following                                     | sync: following tdrums           | sync: following                       | sync: follow |
+| Out of time (`inTime: false`)                 | sync: out of time                |                                       | sync: drift  |
+| `'joining'`, while `joinSync` hasn't answered | sync: joining                    |                                       |              |
+| `'off'`, when it couldn't link                | sync: off                        |                                       |              |
+
+`syncWords` lists them all, longest first, and `syncPart` gives them as a header part, with the shortest as its `short` and out of time as a problem. `syncStatus` and `syncStatusChoices` keep the older capitalised wording ("Sync: leading (tpiano)") unchanged for apps and tests that match it; new code should use `syncText`.
+
+### Following the others
+
+`followSync` is the `--sync` wiring every app shares: it joins, then keeps the app in time with a `SyncFollower`. The follower takes the grid's tempo when another app changes it (only within the app's `range`), says who changed it ("tdrums set the tempo to 120 BPM"), who joined or left ("tpiano joined in time", "tpiano left") and when this app takes the lead ("The leader quit, so tBass leads now"), and raises a problem when the grid's tempo is out of range ("The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep in time"), resolved once it comes back. Where play starts and how the bars line up stay with the app: `nextBar(lead)` is the grid's first bar at least `lead` seconds away, `nearestLine(time, beatsPerBar)` the nearest bar line (or beat, when the grid's bars are another length), and `realign` is called after each change.
+
+```ts
+import { followSync } from '@gfargo/tsoundkit/sync'
+
+const { follower, notice } = await followSync({
+  self: 'tbass',
+  name: 'tBass',
+  tempo: bank.tempo,
+  beatsPerBar: 4,
+  range: { min: 40, max: 240 },
+  appTempo: () => machine.bank.tempo,
+  setTempo: (tempo) => machine.setTempo(tempo, { remote: true }),
+  realign: (_change, inTime) => inTime && machine.alignBars(),
+  say: (message) => machine.say(message),
+  problem: (message) => machine.problem(message, 'sync tempo'),
+  resolve: () => machine.resolve('sync tempo'),
+  changed: () => machine.changed(),
+})
+// notice: "Couldn't reach the other apps to sync, so tBass plays on its own"
+
+machine.onTempo = (tempo) => follower?.tempoChanged(tempo) // the app's own change
+machine.start(follower?.nextBar(output.latency + 0.05)) // on the grid's next bar
+header.push(follower?.part({ drop: 2 })) // "sync: leading (tpiano)"
+follower?.close() // on quit
+```
+
+`appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself.
 
 ### Waiting for the bar
 

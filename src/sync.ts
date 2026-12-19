@@ -3,6 +3,8 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import type { HeaderPart } from './header.js'
+import { cellWidth } from './text.js'
 
 /**
 Play tPiano, tDrums, tBand and tBass together in separate terminals. The first app
@@ -964,4 +966,487 @@ export const barWait = ({
 }: BarWait & { room?: number }): string | undefined => {
   const choices = barWaitChoices(wait)
   return choices.find((text) => text.length <= room) ?? choices.at(-1)
+}
+
+/**
+What an app shows about linking, for `syncWords`: the link, or `joining`
+while `joinSync` hasn't answered yet, or `off` when it couldn't link.
+Undefined when the app wasn't asked to link, which shows nothing.
+*/
+export type SyncShown =
+  | 'joining'
+  | 'off'
+  | undefined
+  | { readonly role: SyncRole; readonly apps: readonly string[] }
+
+export type SyncWordsOptions = {
+  /**
+  False when the app can't play at the grid's tempo: "sync: out of time".
+  */
+  inTime?: boolean
+  /**
+  This app's name on the link, such as `tdrums`, so it is never listed
+  among the others. Without it, a leader leaves out the first app listed,
+  which is itself.
+  */
+  self?: string
+}
+
+/**
+The apps listed, with this one, `self`, taken out once: two copies of an
+app can be linked.
+*/
+const withoutSelf = (
+  apps: readonly string[],
+  self: string | undefined
+): string[] => {
+  const rest = [...apps]
+  const index = self === undefined ? -1 : rest.indexOf(self)
+  if (index !== -1) {
+    rest.splice(index, 1)
+  }
+
+  return rest
+}
+
+/**
+Every app linked but this one, in the order the link lists them.
+*/
+const othersOf = (
+  role: SyncRole,
+  apps: readonly string[],
+  self: string | undefined
+): string[] => {
+  if (self === undefined) {
+    return role === 'leader' ? apps.slice(1) : [...apps]
+  }
+
+  return withoutSelf(apps, self)
+}
+
+/**
+What the link is doing, longest first, in the family's header wording:
+lowercase, like "sound: off", so it reads as one of the header's parts.
+A screen shows the longest that fits (`syncText` picks it).
+
+- leading: "sync: leading (tpiano, tband)", "sync: leading (2 apps)",
+  "sync: leading", "sync: lead"; alone, "sync: leading, no other apps yet"
+- following: "sync: following tdrums", "sync: following", "sync: follow"
+- out of time (`inTime` false): "sync: out of time", "sync: drift"
+- `joining`: "sync: joining"; `off`: "sync: off"
+
+None for undefined.
+*/
+export const syncWords = (
+  shown: SyncShown,
+  { inTime = true, self }: SyncWordsOptions = {}
+): string[] => {
+  if (shown === undefined) {
+    return []
+  }
+
+  if (shown === 'joining') {
+    return ['sync: joining']
+  }
+
+  if (shown === 'off') {
+    return ['sync: off']
+  }
+
+  if (!inTime) {
+    return ['sync: out of time', 'sync: drift']
+  }
+
+  const others = othersOf(shown.role, shown.apps, self)
+  if (shown.role === 'leader') {
+    if (others.length === 0) {
+      return ['sync: leading, no other apps yet', 'sync: leading', 'sync: lead']
+    }
+
+    const counted =
+      others.length > 1 ? [`sync: leading (${others.length} apps)`] : []
+    return [
+      `sync: leading (${others.join(', ')})`,
+      ...counted,
+      'sync: leading',
+      'sync: lead',
+    ]
+  }
+
+  // The leader comes first in the list it shares.
+  const leader = others[0]
+  return leader === undefined
+    ? ['sync: following', 'sync: follow']
+    : [`sync: following ${leader}`, 'sync: following', 'sync: follow']
+}
+
+/**
+What the link is doing, the same way in every app: the longest of
+`syncWords` that fits in `room` cells, and never shorter than the
+shortest. Undefined when there is nothing to show.
+*/
+export const syncText = (
+  shown: SyncShown,
+  { room = Infinity, ...options }: SyncWordsOptions & { room?: number } = {}
+): string | undefined => {
+  const words = syncWords(shown, options)
+  return words.find((text) => cellWidth(text) <= room) ?? words.at(-1)
+}
+
+/**
+The sync part of the header: the longest wording, with the shortest as
+its short text. Out of time is a problem, drawn in the error colour and
+never dropped. `drop` and `shorten` place it among the app's parts.
+*/
+export const syncPart = (
+  shown: SyncShown,
+  {
+    drop,
+    shorten,
+    ...options
+  }: SyncWordsOptions & { drop?: number; shorten?: number } = {}
+): HeaderPart | undefined => {
+  const words = syncWords(shown, options)
+  const text = words[0]
+  if (text === undefined) {
+    return undefined
+  }
+
+  const short = words.at(-1)
+  return {
+    text,
+    ...(short !== text && { short }),
+    ...(drop !== undefined && { drop }),
+    ...(shorten !== undefined && { shorten }),
+    ...(options.inTime === false && { problem: true }),
+  }
+}
+
+/**
+A tempo for a message: whole, or to a tenth when it has one.
+*/
+const tempoText = (tempo: number): string => String(Math.round(tempo * 10) / 10)
+
+/**
+The lines an app says about linking, the same in every app. `name` is how
+the app writes its own name, such as `tBass`; the others are named as the
+link lists them.
+*/
+export const syncMessages = {
+  /**
+  "tdrums set the tempo to 120 BPM"
+  */
+  tempo: (app: string, tempo: number): string =>
+    `${app} set the tempo to ${tempoText(tempo)} BPM`,
+  /**
+  "The leader quit, so tBass leads now"
+  */
+  leading: (name: string): string => `The leader quit, so ${name} leads now`,
+  /**
+  "The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep
+  in time"
+  */
+  outOfTime: (
+    name: string,
+    tempo: number,
+    { min, max }: { min: number; max: number }
+  ): string =>
+    `The others play at ${tempoText(tempo)} BPM; ${name} goes from ${min} to ${max}, so it can't keep in time`,
+  /**
+  "Couldn't reach the other apps to sync, so tBass plays on its own"
+  */
+  unreachable: (name: string): string =>
+    `Couldn't reach the other apps to sync, so ${name} plays on its own`,
+}
+
+/**
+Who joined or left, from the lists of apps linked before and after:
+"tdrums, tbass joined in time" or "tpiano left". This app, `self`, is
+left out of both (once: a second tBand joining is news to the first).
+Undefined when nothing changed.
+*/
+export const appsNews = (
+  before: readonly string[],
+  after: readonly string[],
+  self?: string
+): string | undefined => {
+  const left = withoutSelf(before, self)
+  const joined: string[] = []
+  for (const app of withoutSelf(after, self)) {
+    const index = left.indexOf(app)
+    if (index === -1) {
+      joined.push(app)
+    } else {
+      left.splice(index, 1)
+    }
+  }
+
+  if (joined.length > 0) {
+    return `${joined.join(', ')} joined in time`
+  }
+
+  if (left.length > 0) {
+    return `${left.join(', ')} left`
+  }
+
+  return undefined
+}
+
+/**
+What following needs of a link: tSoundKit's `SyncLink`, or a stand-in in
+an app's tests.
+*/
+export type SyncPort = {
+  readonly grid: SyncGrid
+  readonly role: SyncRole
+  readonly apps: readonly string[]
+  readonly now: number
+  setTempo(tempo: number): void
+  onChange(listener: (change: SyncChange) => void): () => void
+  close(): void
+}
+
+/**
+The tempos most apps play, in BPM.
+*/
+const APP_TEMPOS = { min: 40, max: 240 }
+
+export type SyncFollowOptions = {
+  /**
+  This app's name on the link, such as `tbass`.
+  */
+  self: string
+  /**
+  How the app writes its own name in a message, such as `tBass`.
+  */
+  name: string
+  /**
+  The app's tempo now.
+  */
+  appTempo: () => number
+  /**
+  Take the grid's tempo without sending it back to the link (most apps
+  have a `remote` flag for this). Only called with a tempo in `range`.
+  */
+  setTempo: (tempo: number) => void
+  /**
+  The tempos the app plays, in BPM: 40 to 240 by default. Outside them
+  the app can't keep in time.
+  */
+  range?: { min: number; max: number }
+  /**
+  Line the bars up with the grid's after any change: a new tempo, a new
+  leader, or the clocks measured again. `inTime` says whether to.
+  */
+  realign?: (change: SyncChange, inTime: boolean) => void
+  /**
+  A line worth showing: a tempo change, an app joining or leaving, this
+  app taking the lead.
+  */
+  say?: (message: string) => void
+  /**
+  The grid's tempo is out of `range`: shown until `resolve`. `say` when
+  not given.
+  */
+  problem?: (message: string) => void
+  resolve?: () => void
+  /**
+  Anything changed: redraw the status.
+  */
+  changed?: () => void
+}
+
+/**
+Keeps an app in time with the others (`--sync`), the same way in every
+app: it takes the grid's tempo when another app changes it, passes its
+own changes on, says who changed the tempo, who joined or left and when
+it takes the lead, says when it can't keep in time, and words its status.
+Where play starts and how the bars line up stay with the app: `nextBar`
+and `nearestLine` give the grid's times, and `realign` is called after
+each change.
+*/
+export class SyncFollower {
+  /**
+  Whether the app can play at the grid's tempo.
+  */
+  inTime = true
+  readonly link: SyncPort
+  private readonly options: SyncFollowOptions
+  private readonly range: { min: number; max: number }
+  private readonly stopListening: () => void
+  private apps: string[]
+  private gridTempo: number
+
+  constructor(link: SyncPort, options: SyncFollowOptions) {
+    this.link = link
+    this.options = options
+    this.range = options.range ?? APP_TEMPOS
+    this.apps = [...link.apps]
+    this.gridTempo = link.grid.tempo
+    // Leading, the grid has this app's own tempo; following, the leader's,
+    // which this app takes.
+    this.follow(link.grid.tempo)
+    this.stopListening = link.onChange((change) => {
+      this.heard(change)
+    })
+  }
+
+  /**
+  The app changed its own tempo: pass it on to the others.
+  */
+  tempoChanged(tempo: number): void {
+    this.link.setTempo(tempo)
+  }
+
+  /**
+  When play should start, on the link's clock: the grid's first bar at
+  least `lead` seconds away (the output's latency and a little to get the
+  first notes rendered).
+  */
+  nextBar(lead = 0): number {
+    return nextBarAt(this.link.grid, this.link.now, lead)
+  }
+
+  /**
+  The grid line nearest `time` on the link's clock: a bar line, or a beat
+  when the grid's bars aren't `beatsPerBar` long.
+  */
+  nearestLine(time: number, beatsPerBar = this.link.grid.beatsPerBar): number {
+    const { grid } = this.link
+    const spacing =
+      grid.beatsPerBar === beatsPerBar ? barSeconds(grid) : 60 / grid.tempo
+    return grid.anchor + Math.round((time - grid.anchor) / spacing) * spacing
+  }
+
+  /**
+  The status, longest first, for a header that picks what fits.
+  */
+  words(): string[] {
+    return syncWords(this.link, {
+      inTime: this.inTime,
+      self: this.options.self,
+    })
+  }
+
+  /**
+  The status in the most words that fit in `room` cells.
+  */
+  status(room = Infinity): string {
+    return syncText(this.link, {
+      inTime: this.inTime,
+      self: this.options.self,
+      room,
+    })!
+  }
+
+  /**
+  The status as a header part.
+  */
+  part(place: { drop?: number; shorten?: number } = {}): HeaderPart {
+    return syncPart(this.link, {
+      inTime: this.inTime,
+      self: this.options.self,
+      ...place,
+    })!
+  }
+
+  /**
+  Stop following. The link stays open for whoever owns it.
+  */
+  dispose(): void {
+    this.stopListening()
+  }
+
+  /**
+  Stop following and leave the link.
+  */
+  close(): void {
+    this.dispose()
+    this.link.close()
+  }
+
+  private follow(tempo: number): void {
+    const { min, max } = this.range
+    const taken = Math.min(max, Math.max(min, tempo))
+    if (Math.abs(taken - this.options.appTempo()) > 1e-6) {
+      this.options.setTempo(taken)
+    }
+
+    const wasInTime = this.inTime
+    this.inTime = tempo >= min - 1e-9 && tempo <= max + 1e-9
+    if (wasInTime && !this.inTime) {
+      const message = syncMessages.outOfTime(this.options.name, tempo, {
+        min,
+        max,
+      })
+      ;(this.options.problem ?? this.options.say)?.(message)
+    } else if (!wasInTime && this.inTime) {
+      this.options.resolve?.()
+    }
+  }
+
+  private heard(change: SyncChange): void {
+    const { grid, reason, app } = change
+    const { self, name, say } = this.options
+    const moved = Math.abs(grid.tempo - this.gridTempo) > 1e-6
+    this.gridTempo = grid.tempo
+    this.follow(grid.tempo)
+    this.options.realign?.(change, this.inTime)
+    if (reason === 'tempo') {
+      // A change this app made comes back from the leader: say nothing.
+      if (moved && app !== undefined && app !== self && this.inTime) {
+        say?.(syncMessages.tempo(app, grid.tempo))
+      }
+    } else if (reason === 'leader' && this.link.role === 'leader') {
+      say?.(syncMessages.leading(name))
+    } else if (reason === 'apps') {
+      const news = appsNews(this.apps, this.link.apps, self)
+      if (news !== undefined) {
+        say?.(news)
+      }
+    }
+
+    this.apps = [...this.link.apps]
+    this.options.changed?.()
+  }
+}
+
+export type FollowSyncOptions = SyncFollowOptions &
+  Omit<SyncOptions, 'app'> & {
+    /**
+    Joins the link: `joinSync` by default, a stand-in in tests.
+    */
+    join?: (options: SyncOptions) => Promise<SyncPort>
+  }
+
+/**
+Join the other apps and follow them (`--sync`): `joinSync`, then a
+`SyncFollower` on the link. When the link can't be made, `notice` says
+so in the shared wording and the app plays on its own.
+*/
+export const followSync = async ({
+  tempo,
+  beatsPerBar,
+  clock,
+  address,
+  join = joinSync,
+  ...options
+}: FollowSyncOptions): Promise<
+  | { follower: SyncFollower; notice?: undefined }
+  | { follower?: undefined; notice: string }
+> => {
+  let link: SyncPort
+  try {
+    link = await join({
+      app: options.self,
+      tempo,
+      ...(beatsPerBar !== undefined && { beatsPerBar }),
+      ...(clock !== undefined && { clock }),
+      ...(address !== undefined && { address }),
+    })
+  } catch {
+    return { notice: syncMessages.unreachable(options.name) }
+  }
+
+  return { follower: new SyncFollower(link, options) }
 }
