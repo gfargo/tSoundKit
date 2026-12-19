@@ -252,6 +252,20 @@ test('nothingSavedText says why, then that nothing was saved', (t) => {
     nothingSavedText(exists, { file: '/music/take.wav' }),
     'take.wav is there already; nothing was saved'
   )
+  // A plain wx open names the file itself.
+  const wx = folder()
+  fs.writeFileSync(path.join(wx, 'song.mid'), '')
+  let refused: unknown
+  try {
+    fs.writeFileSync(path.join(wx, 'song.mid'), 'new', { flag: 'wx' })
+  } catch (error) {
+    refused = error
+  }
+
+  t.is(
+    nothingSavedText(refused),
+    'song.mid is there already; nothing was saved'
+  )
   t.is(
     nothingSavedText(
       new Error('Too long for a WAV file: 25 minutes, and the most is 20')
