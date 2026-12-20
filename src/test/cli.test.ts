@@ -287,6 +287,71 @@ test.serial(
   }
 )
 
+test('a help function is built only for --help, and given to parse', (t) => {
+  const helps: Array<string | undefined> = []
+  let built = 0
+  const launch = {
+    ...LAUNCH,
+    help() {
+      built++
+      return 'Usage\n  $ tbass with your keys'
+    },
+  }
+  const parseWith =
+    (words: readonly string[]) =>
+    (_argv?: readonly string[], help?: string) => {
+      helps.push(help)
+      return {
+        ...meow(help ?? '', {
+          importMeta: import.meta,
+          argv: [...words],
+          flags: FLAGS,
+          autoHelp: false,
+        }),
+        showHelp() {
+          helps.push('shown')
+        },
+      }
+    }
+
+  readFlags(parseWith(['-t', '3']), launch, fakeIo(['-t', '3']))
+  t.is(built, 0)
+  t.deepEqual(helps, [''])
+  helps.length = 0
+  readFlags(
+    parseWith(['-t', '3', '--help']),
+    launch,
+    fakeIo(['-t', '3', '--help'])
+  )
+  t.is(built, 1)
+  t.deepEqual(helps, ['Usage\n  $ tbass with your keys', 'shown'])
+})
+
+test.serial(
+  'the help function reaches parse for --help after a mistake',
+  (t) => {
+    const helps: Array<string | undefined> = []
+    readFlags(
+      (argv, help) => {
+        helps.push(help)
+        if (argv === undefined) {
+          throw new Error('The flag --tempo can only be set once.')
+        }
+
+        return {
+          flags: { help: true },
+          showHelp() {
+            helps.push('shown')
+          },
+        }
+      },
+      { ...LAUNCH, help: () => 'the help' },
+      fakeIo(['-t', '1', '-t', '2', '--help'])
+    )
+    t.deepEqual(helps, ['the help', 'the help', 'shown'])
+  }
+)
+
 test('checkTerminal stops the full-screen app in a pipe, with exit code 1', (t) => {
   const pipe = fakeIo(['-t', '90'], false)
   t.throws(() => {

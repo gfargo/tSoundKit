@@ -431,6 +431,8 @@ startupProblems.push(
 const footer = `${actionKeyLabel(KEYS, 'record', { first: true })} rec` // 'Ctrl+R rec'
 ```
 
+An app's `--help` follows the same keys when it is built with `boundKeysHelp` (see [The `--help` text](#the---help-text)); built when the command line loads, before the settings are read, it can only list the defaults.
+
 `parseKey(text)` reads one key on its own, giving `{ binding }` or `{ problem }`. An app that never reads `keys` works as before.
 
 ### Where the apps differ
@@ -1816,6 +1818,18 @@ checkTerminal(LAUNCH)
 
 `readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line before `--`, where meow alone reads it only when it's the only word, and the help wins over every mistake on the line: `tbass --tmepo 1 --help` and `tbass -t 1 -t 2 --help` print the help. Where meow throws, `readFlags` calls `parse` again for `--help` alone, passing it `['--help']` and holding those words in `process.argv` for the call, so a `parse` that leaves `argv` to meow works as it is. `--version` works the same way.
 
+Give `LAUNCH` a `help` function and the help text is built only when `--help` is asked for: `readFlags` calls it, and passes the text to `parse` as its second argument for meow (an empty one on a plain start). Building it late lets the help read the settings file first, so it lists the keys the user bound with the `keys` setting rather than the defaults; `boundKeysHelp` below does that. Nothing else runs before the help prints, so `--help` stays quick and opens no sound or terminal.
+
+```ts
+const cli = readFlags(
+  (_argv, help = '') => meow(help, { importMeta: import.meta, flags: FLAGS }),
+  {
+    ...LAUNCH,
+    help: boundKeysHelp(KEYS, { file, own: APP_KEYS, app: 'tBass' }, helpText),
+  }
+)
+```
+
 `checkTerminal(LAUNCH)` prints `tbass needs an interactive terminal` and exits with 1 when the words open the full-screen app without a terminal on stdin and stdout. Call it after the app's own flag checks and before anything that draws, plays or asks the terminal a question. `runBin` sets `NODE_ENV` to `production` before the app loads React. Given `LAUNCH` as a second argument, it checks the terminal before loading, the old order.
 
 The value checks word their problems the way the settings file does: `flagProblem('countIn', value, reason)` gives `--count-in` and the reason, `wholeNumberProblem('pattern', value, 1, 8)` gives `--pattern must be a whole number from 1 to 8`, and `wholeNumberReason(value, 0, 2, 'bars')` gives `must be a whole number of bars from 0 to 2`. `flagName('sliceMode')` is `--slice-mode`. `repeatedFlagProblem`, `parseProblem`, `unknownFlagsOf` and `unknownFlagProblem` are the pieces `readFlags` is made of.
@@ -1826,6 +1840,7 @@ The value checks word their problems the way the settings file does: `flagProble
 
 ```ts
 import {
+  boundKeysHelp,
   keyReleaseHelpText,
   keysHelpText,
   settingsHelpText,
@@ -1833,7 +1848,8 @@ import {
   syncHelpText,
 } from '@gfargo/tsoundkit/help-text'
 
-const HELP = `
+// A function, so the keys are read after the keys setting moved them.
+const helpText = (): string => `
   Usage
     $ tbass                    Play
 
@@ -1843,6 +1859,7 @@ ${settingsHelpText({
   file: defaultSettingsPath(),
   flags: ['output', 'stream', 'latency', 'undo', 'count-in'],
   more: '"exportFolder" sets where exports with no file named go.',
+  boundKeys: true,
 })}
 
 ${syncHelpText('tBass')}
@@ -1853,7 +1870,8 @@ ${keysHelpText(helpSections())}
 ```
 
 - `soundHelpText(app, { verb, more, files, install })`: how the app streams its sound, naming the players from `streamPlayers` ("pacat or aplay on Linux, SoX (play) or ffplay anywhere"), and how to install SoX. `files: { each: 'hit', after: ', with looser timing' }` adds the file players from `filePlayers`, for an app that falls back to them.
-- `settingsHelpText({ file, flags, example, more, theme, playerBuffer, keys, keysExample })`: which flags the settings file gives defaults for, the app's own settings, the shared `theme`, `playerBuffer` and `keys` settings (each can be left out), and that flags typed on the command line win. The `keys` sentence reads `"keys" changes which key does a shared action, e.g. {"keys": {"record": "Ctrl+R"}}. This help lists the default keys.` Give `keysExample: { action: 'loop', key: 'Ctrl+L' }` for an example that suits the app, when it doesn't record.
+- `settingsHelpText({ file, flags, example, more, theme, playerBuffer, keys, keysExample })`: which flags the settings file gives defaults for, the app's own settings, the shared `theme`, `playerBuffer` and `keys` settings (each can be left out), and that flags typed on the command line win. The `keys` sentence reads `"keys" changes which key does a shared action, e.g. {"keys": {"record": "Ctrl+R"}}. This help lists the default keys.`, or, with `boundKeys: true` for a help built with `boundKeysHelp`, `This help lists the keys as it sets them.` Give `keysExample: { action: 'loop', key: 'Ctrl+L' }` for an example that suits the app, when it doesn't record.
+- `boundKeysHelp(map, { file, own, app }, text)`: the help with the user's keys, for `readFlags`' `help`. It returns a function that reads only the `keys` setting in the settings `file`, applies it to `map` with `applyKeysSetting` (pass the `own` and `app` the app passes there on start), and then returns `text(map)`. Write the help as a function, as in the example above, so the rows of `keysHelpText(helpSections())` and any `actionKeyLabel(map, action)` in the prose are read after the keys move. When the file can't be read, isn't JSON or its `keys` setting has the wrong shape, the help lists the default keys and ends with one line saying why: `! …/settings.json isn't valid JSON, so it was skipped. This help lists the default keys.` A binding the app turns down keeps its default key, and its problem ends the help the same way, as the app shows it on start. It never throws over the settings.
 - `syncHelpText(app, { starts, more })`: start the apps with `--sync`, naming the app first and then every other app that syncs (`SYNC_APPS`).
 - `keyReleaseHelpText(title, lead, more)`: `lead`, then the terminals that report key releases (`KEY_RELEASE_TERMINALS`), then that they are estimated elsewhere.
 - `keysHelpText(sections, { keyWidth })`: a "Keys: play" paragraph for each group of the help screen's sections, after a blank line each. Keys as wide as the column (17 by default) go on a line of their own.
@@ -1875,6 +1893,20 @@ test('a flag typed twice exits 2 with one line', (t) => {
   const { code, stderr } = runCli(bin, ['-t', '1', '-t', '2'])
   t.is(code, 2)
   t.is(stderr.trim(), '--tempo can be given only once')
+})
+```
+
+The settings the run reads are in `config/<app>/settings.json` under its home folder, so a `home` of your own can hold some, as for a `--help` that follows the `keys` setting:
+
+```ts
+test('--help lists a key bound with the keys setting', (t) => {
+  const home = temporaryFolder('tbass-help-', t)
+  fs.mkdirSync(path.join(home, 'config', 'tbass'), { recursive: true })
+  fs.writeFileSync(
+    path.join(home, 'config', 'tbass', 'settings.json'),
+    '{"keys": {"record": "Ctrl+R"}}'
+  )
+  t.regex(runCli(bin, ['--help'], { home }).stdout, /^ {4}Ctrl\+R +record/mv)
 })
 ```
 

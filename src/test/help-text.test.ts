@@ -1,6 +1,11 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'ava'
+import { actionKeyLabel, keyMap } from '../keymap.js'
+import { temporaryFolder, type Teardown } from '../testing/folders.js'
 import {
   andList,
+  boundKeysHelp,
   filePlayersText,
   HELP_TEXT_WIDTH,
   helpParagraph,
@@ -202,4 +207,88 @@ test('the other apps that sync, for the --sync flag', (t) => {
     syncPartnersText('tBass', { self: true }),
     'tPiano, tDrums, tBand, tSynth or a second tBass'
   )
+})
+
+test('the keys sentence says whether the help follows the keys setting', (t) => {
+  const flat = (boundKeys: boolean) =>
+    settingsHelpText({ file: 'f', flags: ['output'], boundKeys }).replaceAll(
+      /\n\s+/gv,
+      ' '
+    )
+  t.true(flat(false).includes('This help lists the default keys.'))
+  t.true(flat(true).includes('This help lists the keys as it sets them.'))
+})
+
+/**
+The help `boundKeysHelp` builds from a settings file holding `content`
+(none: no file), and the texts it built.
+*/
+const boundHelp = (t: Teardown, content?: string) => {
+  const folder = temporaryFolder('tsoundkit-help-', t)
+  const file = path.join(folder, 'settings.json')
+  if (content !== undefined) {
+    fs.writeFileSync(file, content)
+  }
+
+  const map = keyMap({})
+  const built: string[] = []
+  const help = boundKeysHelp(
+    map,
+    {
+      file,
+      app: 'tBass',
+      own: { note: { keys: [{ char: 'a' }], label: 'play a note' } },
+    },
+    (keys) => {
+      const text = keysHelpText([
+        [
+          'Loop',
+          [
+            ['Space', 'play / stop'],
+            [actionKeyLabel(keys, 'record'), 'record'],
+          ],
+        ],
+      ])
+      built.push(text)
+      return `\n  Usage\n    $ tbass\n${text}\n`
+    }
+  )
+  return { help, built, file }
+}
+
+test('boundKeysHelp builds the help only when asked, with the keys bound', (t) => {
+  const { help, built } = boundHelp(t, '{"keys": {"record": "Ctrl+R"}}')
+  t.deepEqual(built, [])
+  const text = help()
+  t.true(text.includes('    Ctrl+R           record'))
+  t.false(text.includes('!'))
+})
+
+test('boundKeysHelp with no settings file lists the default keys', (t) => {
+  const text = boundHelp(t).help()
+  t.true(text.includes('    Enter            record'))
+  t.false(text.includes('!'))
+})
+
+test('a settings file that is not JSON gives the defaults and one line', (t) => {
+  const { help, file } = boundHelp(t, '{"keys": ')
+  const text = help()
+  t.true(text.includes('    Enter            record'))
+  t.true(
+    text.endsWith(
+      `\n\n  ! ${file} isn't valid JSON, so it was skipped. This help lists the default keys.\n`
+    )
+  )
+})
+
+test('a keys setting of the wrong shape gives the defaults and one line', (t) => {
+  const text = boundHelp(t, '{"keys": {"record": 5}}').help()
+  t.true(text.includes('    Enter            record'))
+  t.regex(text, /\n {2}! "keys" in .* This help lists the default keys\.\n$/v)
+})
+
+test('a binding the app turns down keeps its key, and says why', (t) => {
+  const text = boundHelp(t, '{"keys": {"record": "a"}}').help()
+  t.true(text.includes('    Enter            record'))
+  t.regex(text, /\n {2}! "keys" in .*record can't be on A.*\n$/v)
 })

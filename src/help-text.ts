@@ -1,6 +1,11 @@
 import type { HelpEntry, HelpSection } from './ink.js'
+import {
+  applyKeysSetting,
+  type KeyMap,
+  type ResolveKeysOptions,
+} from './keymap.js'
 import { filePlayers, streamPlayers } from './players.js'
-import { MAX_PLAYER_BUFFER } from './settings.js'
+import { loadSettings, MAX_PLAYER_BUFFER, sharedSettings } from './settings.js'
 import { cellWidth } from './text.js'
 
 /*
@@ -314,6 +319,12 @@ export type SettingsHelpOptions = {
   `{ action: 'loop', key: 'Ctrl+L' }`.
   */
   readonly keysExample?: { readonly action: string; readonly key: string }
+  /**
+  Whether this help lists the keys the `keys` setting moved, as it does
+  when built with `boundKeysHelp`. Default false: it lists the default keys,
+  and says so.
+  */
+  readonly boundKeys?: boolean
 }
 
 /**
@@ -331,6 +342,7 @@ export const settingsHelpText = ({
   playerBuffer = true,
   keys = true,
   keysExample = { action: 'record', key: 'Ctrl+R' },
+  boundKeys = false,
 }: SettingsHelpOptions): string =>
   helpParagraph(
     'Settings',
@@ -342,7 +354,7 @@ export const settingsHelpText = ({
       playerBuffer &&
         `"playerBuffer" (1-${MAX_PLAYER_BUFFER}) makes the player's buffer bigger for fewer dropouts.`,
       keys &&
-        `"keys" changes which key does a shared action, e.g. {"keys": {${JSON.stringify(keysExample.action)}: ${JSON.stringify(keysExample.key)}}}. This help lists the default keys.`,
+        `"keys" changes which key does a shared action, e.g. {"keys": {${JSON.stringify(keysExample.action)}: ${JSON.stringify(keysExample.key)}}}. ${boundKeys ? 'This help lists the keys as it sets them.' : 'This help lists the default keys.'}`,
       'Flags typed on the command line win.',
     ]
       .filter((part) => typeof part === 'string' && part !== '')
@@ -412,3 +424,70 @@ export const keysHelpText = (
         .join('\n')}`
     })
     .join('\n')
+
+export type BoundKeysHelpOptions = ResolveKeysOptions & {
+  /**
+  The app's settings file, whose `keys` setting the help follows. It is
+  also the `source` problems name, unless `source` is given.
+  */
+  readonly file: string
+}
+
+const KEYS_SETTING = sharedSettings(['keys'])
+
+/**
+The `--help` text with the keys the user bound, for `readFlags`' `help`:
+a function that reads the `keys` setting in `file`, applies it to `map`
+with `applyKeysSetting` as the app does on start (so `own` and `app` are
+the ones the app passes there), and then builds the text with `text(map)`.
+It reads only that one setting, and opens no sound or terminal.
+
+Where the file can't be read, isn't JSON, or its `keys` setting can't be
+used, the help lists the default keys, with one line at the end that says
+why: `! … isn't valid JSON, so it was skipped. This help lists the default
+keys.` A binding the app turns down keeps its default key, and its problem
+is a line at the end too, as the app shows it on start. It never throws for
+the settings.
+
+```ts
+const cli = readFlags(
+  (_argv, help = '') => meow(help, { importMeta: import.meta, flags: FLAGS }),
+  {
+    ...LAUNCH,
+    help: boundKeysHelp(KEYS, { file: defaultSettingsPath(), own: APP_KEYS, app: 'tBass' }, () => helpText()),
+  }
+)
+```
+
+`map` is changed in place, as `applyKeysSetting` does; the app applies the
+setting again on start, from the map's defaults.
+*/
+export const boundKeysHelp =
+  <M extends Partial<KeyMap>>(
+    map: M,
+    { file, source = file, ...options }: BoundKeysHelpOptions,
+    text: (map: M) => string
+  ): (() => string) =>
+  () => {
+    let notes: string[]
+    try {
+      const { values, problems } = loadSettings(file, KEYS_SETTING.schema, {
+        checks: KEYS_SETTING.checks,
+      })
+      notes =
+        problems.length > 0
+          ? problems.map(
+              (problem) => `${problem}. This help lists the default keys.`
+            )
+          : applyKeysSetting(map, values.keys, { ...options, source })
+    } catch (error) {
+      notes = [
+        `Couldn't read the "keys" setting in ${file} (${(error as Error).message}). This help lists the default keys.`,
+      ]
+    }
+
+    const help = text(map)
+    return notes.length === 0
+      ? help
+      : `${help.trimEnd()}\n\n${notes.map((note) => `${TITLE_INDENT}! ${note}`).join('\n')}\n`
+  }
