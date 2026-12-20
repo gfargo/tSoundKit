@@ -76,7 +76,8 @@ up to a second; X and Wayland desktops default to 500 to 660 ms.
 const MAX_INITIAL_DELAY_MS = 1200
 
 const defaultTimers: TrackerTimers = {
-  set: (callback, ms) => setTimeout(callback, ms),
+  // A key still held as the app quits doesn't hold the process.
+  set: (callback, ms) => setTimeout(callback, ms).unref(),
   clear(handle) {
     clearTimeout(handle as NodeJS.Timeout)
   },

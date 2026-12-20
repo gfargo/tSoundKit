@@ -1154,17 +1154,17 @@ test('openStream passes finishMs on to the players it starts', async (t) => {
     ],
     available: () => true,
     settleMs: 200,
-    finishMs: 150,
+    finishMs: 50,
   })
   t.is(stream?.name, 'node')
   const closedAt = Date.now()
   stream?.close()
   await new Promise((resolve) => {
-    setTimeout(resolve, 1000)
+    setTimeout(resolve, 300)
   })
-  // With the default of 2 seconds it would still be running.
+  // With the default, FINISH_MS, it would still be running.
   t.true(existsSync(stopped))
-  t.true(Number(readFileSync(stopped, 'utf8')) - closedAt < 900)
+  t.true(Number(readFileSync(stopped, 'utf8')) - closedAt < 250)
 })
 
 test('openStream passes bufferScale on to the players it lists', async (t) => {

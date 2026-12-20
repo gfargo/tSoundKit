@@ -74,16 +74,25 @@ export type Sink = {
 }
 
 /**
+How long a player may take to play out what it holds once the stream has
+closed, in ms, before it is stopped. A player plays out its own buffer, a
+tenth of a second or two, and exits. The app's process ends only once the
+player has, so one that is slow to let go holds up the quit no longer than
+this.
+*/
+export const FINISH_MS = 500
+
+/**
 A sink that writes to a child process's standard input.
 */
 export const processSink = (
   child: ChildProcess,
   {
-    finishMs = 2000,
+    finishMs = FINISH_MS,
   }: {
     /**
     How long a player may take to play out what it holds after `finish`
-    before it is stopped.
+    before it is stopped. Default `FINISH_MS`.
     */
     finishMs?: number
   } = {}
@@ -795,7 +804,7 @@ export type LaunchOptions = {
   settleMs?: number
   /**
   How long a player may take to play out what it holds when the stream
-  closes, in ms.
+  closes, in ms. Default `FINISH_MS`.
   */
   finishMs?: number
   spawn?: typeof spawnProcess
@@ -1223,7 +1232,7 @@ export type OpenStreamOptions = Omit<AudioStreamOptions, 'name' | 'sink'> & {
   settleMs?: number
   /**
   How long a player may take to play out what it holds when the stream
-  closes, in ms. Ignored when `launch` is given.
+  closes, in ms. Default `FINISH_MS`. Ignored when `launch` is given.
   */
   finishMs?: number
   /**
