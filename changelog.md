@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.32.1](https://github.com/gfargo/tSoundKit/compare/v0.32.0...v0.32.1) (2026-12-20)
+
+
+### 🐞 Bug Fixes
+
+* **terminal:** end the process without process.exit(), so a quit can't hang on Node 24 ([#176](https://github.com/gfargo/tSoundKit/issues/176)) ([7d08c53](https://github.com/gfargo/tSoundKit/commit/7d08c536a16266e6391d6d9bcfbb9548f16629d3))
+
+
+### 📦 Code Refactoring
+
+* clear lint warnings ([#174](https://github.com/gfargo/tSoundKit/issues/174)) ([f166813](https://github.com/gfargo/tSoundKit/commit/f166813f8ae342c1bc43636b934f86090641f860))
+
+
+### ✅ Tests
+
+* time a cancelled job from the cancel, against a 30 s job, so a busy runner can't fail it ([#177](https://github.com/gfargo/tSoundKit/issues/177)) ([067ce06](https://github.com/gfargo/tSoundKit/commit/067ce067f995a7f5f1c25981c87053dfa16e929f))
+
 ## [0.32.0](https://github.com/gfargo/tSoundKit/compare/v0.31.1...v0.32.0) (2026-12-20)
 
 
