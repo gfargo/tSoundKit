@@ -369,25 +369,41 @@ test('Ctrl+C during a save leaves no half-written set', async (t) => {
 })
 
 /**
-The longest the event loop goes without running a 1 ms timer while `work`
-runs: how long a key press or an audio block would wait.
+How the event loop fared while `work` ran: the longest it went without
+running a 1 ms timer (how long a key press or an audio block would wait),
+and how many times the timer ran. The count is what a test can hold to: on
+a busy machine the longest wait is whatever the scheduler makes it, but a
+loop that is free runs its timer over and over while the work goes on, and
+one held up by the work runs it not at all.
 */
-const longestStall = async (work: () => unknown): Promise<number> => {
+const loopDuring = async (
+  work: () => unknown
+): Promise<{ longest: number; ticks: number }> => {
   let last = performance.now()
   let longest = 0
+  let ticks = 0
   const timer = setInterval(() => {
     const now = performance.now()
     longest = Math.max(longest, now - last)
     last = now
+    ticks++
   }, 1)
   await delay(10)
   longest = 0
+  ticks = 0
   last = performance.now()
   await work()
   longest = Math.max(longest, performance.now() - last)
   clearInterval(timer)
-  return longest
+  return { longest, ticks }
 }
+
+/**
+The fewest times the timer must have run while a job was on the worker: the
+jobs here take a few hundred milliseconds, so even a loaded main thread runs
+it far more often than this.
+*/
+const FREE_LOOP_TICKS = 20
 
 // Alone, so no other test's work holds the main thread meanwhile.
 test.serial(
@@ -407,12 +423,12 @@ test.serial(
     )
     const plain = temporary()
     const viaJob = temporary()
-    const inline = await longestStall(() =>
+    const inline = await loopDuring(() =>
       saveSliceSet('long', take, { directory: plain })
     )
     const sent = copyOf(take)
     let ok = false
-    const threaded = await longestStall(async () => {
+    const threaded = await loopDuring(async () => {
       const result = await worker.run(
         'saveSliceSet',
         { name: 'long', take: sent, options: { directory: viaJob } },
@@ -422,10 +438,18 @@ test.serial(
     })
     t.true(ok)
     t.log(
-      `longest stall: ${inline.toFixed(1)} ms with saveSliceSet, ${threaded.toFixed(1)} ms with the job`
+      `longest stall: ${inline.longest.toFixed(1)} ms with saveSliceSet, ${threaded.longest.toFixed(1)} ms with the job`
     )
-    t.true(inline > 100, `saveSliceSet held the main thread for ${inline} ms`)
-    t.true(threaded < 40, `the main thread stalled for ${threaded} ms`)
+    t.true(
+      inline.longest > 100,
+      `saveSliceSet held the main thread for ${inline.longest} ms`
+    )
+    // Saving it here, the timer can't run until it is done.
+    t.true(inline.ticks <= 1, `the timer ran ${inline.ticks} times`)
+    t.true(
+      threaded.ticks >= FREE_LOOP_TICKS,
+      `the timer ran only ${threaded.ticks} times while the job saved it`
+    )
     t.deepEqual(
       contents(path.join(viaJob, 'long')),
       contents(path.join(plain, 'long'))

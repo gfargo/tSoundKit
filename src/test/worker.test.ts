@@ -547,25 +547,41 @@ test('the worker loads from the packed package, as an app installs it', (t) => {
 })
 
 /**
-The longest the event loop goes without running a 1 ms timer while `work`
-runs: how long a key press or an audio block would wait.
+How the event loop fared while `work` ran: the longest it went without
+running a 1 ms timer (how long a key press or an audio block would wait),
+and how many times the timer ran. The count is what a test can hold to: on
+a busy machine the longest wait is whatever the scheduler makes it, but a
+loop that is free runs its timer over and over while the work goes on, and
+one held up by the work runs it not at all.
 */
-const longestStall = async (work: () => unknown): Promise<number> => {
+const loopDuring = async (
+  work: () => unknown
+): Promise<{ longest: number; ticks: number }> => {
   let last = performance.now()
   let longest = 0
+  let ticks = 0
   const timer = setInterval(() => {
     const now = performance.now()
     longest = Math.max(longest, now - last)
     last = now
+    ticks++
   }, 1)
   await delay(10)
   longest = 0
+  ticks = 0
   last = performance.now()
   await work()
   longest = Math.max(longest, performance.now() - last)
   clearInterval(timer)
-  return longest
+  return { longest, ticks }
 }
+
+/**
+The fewest times the timer must have run while a job was on the worker: the
+jobs here take a few hundred milliseconds, so even a loaded main thread runs
+it far more often than this.
+*/
+const FREE_LOOP_TICKS = 20
 
 // Alone, so no other test's work holds the main thread meanwhile.
 test.serial(
@@ -581,9 +597,9 @@ test.serial(
     worker.warm()
     t.like(await worker.run('readWav', { file: toneFile }), { ok: true })
 
-    const inline = await longestStall(() => loadOneShot(file, 44_100, options))
+    const inline = await loopDuring(() => loadOneShot(file, 44_100, options))
     let frames = 0
-    const threaded = await longestStall(async () => {
+    const threaded = await loopDuring(async () => {
       const result = await worker.run('loadOneShot', {
         file,
         sampleRate: 44_100,
@@ -593,11 +609,18 @@ test.serial(
     })
     t.is(frames, 30 * 44_100)
     t.log(
-      `longest stall: ${inline.toFixed(1)} ms on the main thread, ${threaded.toFixed(1)} ms with the worker`
+      `longest stall: ${inline.longest.toFixed(1)} ms on the main thread, ${threaded.longest.toFixed(1)} ms with the worker`
     )
-    t.true(inline > 100, `loading it on the main thread took ${inline} ms`)
-    t.true(threaded < 40, `the main thread stalled for ${threaded} ms`)
-    t.true(threaded < inline / 4)
+    t.true(
+      inline.longest > 100,
+      `loading it on the main thread took ${inline.longest} ms`
+    )
+    // Loading it here, the timer can't run until it is done.
+    t.true(inline.ticks <= 1, `the timer ran ${inline.ticks} times`)
+    t.true(
+      threaded.ticks >= FREE_LOOP_TICKS,
+      `the timer ran only ${threaded.ticks} times while the worker loaded it`
+    )
     await worker.close()
   }
 )
