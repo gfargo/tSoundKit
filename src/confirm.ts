@@ -100,7 +100,8 @@ export class ConfirmTwice {
     repeatGapMs = 150,
     onCancel,
     now = Date.now,
-    setTimer = (callback, ms) => setTimeout(callback, ms),
+    // A question left open as the app quits doesn't hold the process.
+    setTimer = (callback, ms) => setTimeout(callback, ms).unref(),
     clearTimer = (timer) => {
       clearTimeout(timer)
     },

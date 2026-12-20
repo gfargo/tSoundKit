@@ -154,9 +154,74 @@ export type RunUntilExitOptions = {
   onError?: (error: unknown) => void
   /**
   For tests: where the signals come from and how the process exits.
+  Default for `exit`: `endProcess`, or `process.exit()` at once for a second
+  signal while `shutDown` is still running.
   */
   signalSource?: SignalSource
   exit?: (code: number) => void
+}
+
+/**
+How long the process has to end on its own after `endProcess`, once the app
+has closed everything, before it is made to.
+*/
+export const FORCED_EXIT_MS = 2000
+
+export type EndProcessOptions = {
+  /**
+  How long to wait before ending the process with `process.exit()`, should
+  something still hold it open. Default `FORCED_EXIT_MS`.
+  */
+  ms?: number
+  /**
+  For tests: where the status is set.
+  */
+  target?: { exitCode?: typeof process.exitCode }
+  /**
+  For tests: how the process is made to end when it doesn't on its own.
+  */
+  exit?: (code: number) => void
+}
+
+/**
+End the process with `code` the way a program ends when it reaches its end,
+once nothing is left running, rather than with `process.exit()` at once.
+`runUntilExit` ends the app with it; call it yourself where an app ends
+itself after its threads or players have run, such as after an export.
+
+`process.exit()` can hang for good on Node 24, and on Node 26 before
+26.15.1: it waits for V8's own background threads to stop, and a compile
+job on one of them may be waiting for the main thread to collect garbage,
+which it no longer does (nodejs/node#64274). It is likeliest just after a
+lot of work, such as sound made on worker threads and moved to the main
+thread. A process that ends on its own takes V8 down first, which frees
+that thread.
+
+Should something still hold the process open after `ms`, such as a player
+that hasn't let go, the process is made to end then, with the same status.
+That timer doesn't hold the process open itself.
+
+```ts
+if (problem !== undefined) {
+  console.error(problem)
+  endProcess(1)
+  return
+}
+```
+*/
+export const endProcess = (
+  code: number,
+  {
+    ms = FORCED_EXIT_MS,
+    target = process,
+    // eslint-disable-next-line unicorn/no-process-exit -- the fallback
+    exit = (status) => process.exit(status),
+  }: EndProcessOptions = {}
+): void => {
+  target.exitCode = code
+  setTimeout(() => {
+    exit(code)
+  }, ms).unref()
 }
 
 const reportError = (error: unknown) => {
@@ -180,10 +245,16 @@ exit the process with the right status.
 - `shutDown` returns `false` or throws: the status is 1.
 
 Worker pools still open (`worker`, `worker-pool`) are closed after
-`shutDown`, so no job is left running. A second signal while an async
-`shutDown` is still running exits at once with that signal's status, for a
-shutdown that hangs. The signal handlers are removed before the process
-exits.
+`shutDown`, so no job is left running. The signal handlers are removed, and
+then the process ends with `endProcess`: it sets the status and lets the
+process end on its own once nothing is left running, rather than calling
+`process.exit()`, which can hang on Node 24. So `shutDown` has to close
+whatever would keep the process alive (players, sockets, timers that aren't
+unref'd), or quitting takes `FORCED_EXIT_MS` longer.
+
+A second signal while an async `shutDown` is still running ends the process
+with that signal's status: at once when `exit` is left as it is, for a
+shutdown that hangs.
 
 ```ts
 const app = render(<App />, { exitOnCtrlC: false })
@@ -201,16 +272,28 @@ export const runUntilExit = async (
     signals = Object.keys(EXIT_SIGNALS) as ExitSignal[],
     onError = reportError,
     signalSource = process,
-    // eslint-disable-next-line unicorn/no-process-exit -- ending the app is the point
-    exit = (code) => process.exit(code),
+    exit,
   }: RunUntilExitOptions = {}
 ): Promise<void> => {
+  const end =
+    exit ??
+    ((code: number) => {
+      endProcess(code)
+    })
+  // A shutdown that is still running holds the process open, so there is
+  // nothing to wait for.
+  const endNow =
+    exit ??
+    ((code: number) => {
+      // eslint-disable-next-line unicorn/no-process-exit -- a second signal
+      process.exit(code)
+    })
   let caught: ExitSignal | undefined
   let shuttingDown = false
   const listeners = signals.map((signal) => {
     const listener = () => {
       if (shuttingDown) {
-        exit(EXIT_SIGNALS[signal])
+        endNow(EXIT_SIGNALS[signal])
         return
       }
 
@@ -262,8 +345,8 @@ export const runUntilExit = async (
 
   removeListeners()
   if (saved === false || failed) {
-    exit(1)
+    end(1)
   } else {
-    exit(caught === undefined ? 0 : EXIT_SIGNALS[caught])
+    end(caught === undefined ? 0 : EXIT_SIGNALS[caught])
   }
 }

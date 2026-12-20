@@ -78,6 +78,9 @@ export class FxSink {
     const socket = net.createConnection(this.options.address ?? fxAddress())
     this.socket = socket
     socket.setNoDelay(true)
+    // The app's own input keeps it running; a link left open as it quits
+    // doesn't hold the process, as sync's sockets don't.
+    socket.unref()
     const reader = new FrameReader({
       onMessage: (message) => {
         const value = message as { type?: unknown }
