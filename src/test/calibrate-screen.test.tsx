@@ -15,6 +15,7 @@ import {
   ClickTrack,
   clickTrackClock,
   describeLatency,
+  fitFooter,
   LatencyCheck,
   problemLines,
   resultDetail,
@@ -289,6 +290,74 @@ test.serial('the screen while the clicks play, at 50 columns', async (t) => {
   run.app.unmount()
 })
 
+test.serial('fitFooter takes the longest form that fits', (t) => {
+  const forms = ['one two three', 'one two', 'one']
+  t.is(fitFooter(forms, Infinity), 'one two three')
+  t.is(fitFooter(forms, 13), 'one two three')
+  t.is(fitFooter(forms, 12), 'one two')
+  t.is(fitFooter(forms, 3), 'one')
+  t.is(fitFooter(forms, 1), 'one', 'cut at the edge when none fits')
+})
+
+type FooterState = 'noSound' | 'tapping' | 'measured' | 'failed'
+
+const FULL_FOOTERS: Record<FooterState, string> = {
+  noSound: 'Enter plays  Esc goes on  Ctrl+C quits',
+  tapping: 'Space taps  Esc skips  Ctrl+C quits',
+  measured: 'Enter saves  Esc skips  R measures again  Ctrl+C quits',
+  failed: 'R tries again  Enter plays  Esc goes on  Ctrl+C quits',
+}
+
+/**
+The screen in one of its four states, in a window `width` columns wide.
+*/
+const screenIn = async (
+  state: FooterState,
+  width: number,
+  goOn: string | undefined
+) => {
+  const run = screen(width, {
+    goOn,
+    ...(state === 'noSound' && { start: undefined }),
+  })
+  if (state === 'measured') {
+    await run.tapAlong(0.08)
+  } else if (state === 'failed') {
+    run.moveTo(run.check().clicks.at(-1)! + 1)
+    await until(() => run.frame().includes('Nothing was saved.'))
+  }
+
+  return run
+}
+
+test.serial('every footer fits whole at 50, 60 and 80 columns', async (t) => {
+  // A long `goOn` is only at risk where the window is narrowest.
+  for (const [goOn, widths] of [
+    ['plays', [50, 60, 80]],
+    ['starts tPiano', [50]],
+  ] as const) {
+    for (const width of widths) {
+      for (const state of Object.keys(FULL_FOOTERS) as FooterState[]) {
+        // eslint-disable-next-line no-await-in-loop
+        const run = await screenIn(state, width, goOn)
+        const footer = run.frame().split('\n').at(-1)!.trim()
+        const label = `${state}, "${goOn}", ${width} columns: ${footer}`
+        t.false(footer.includes('…'), `cut: ${label}`)
+        t.true(footer.length + 2 <= width, `too wide: ${label}`)
+        t.regex(footer, /Esc/v, label)
+        // With room to spare, the whole wording.
+        t.is(
+          footer,
+          width === 80 && goOn === 'plays' ? FULL_FOOTERS[state] : footer,
+          label
+        )
+
+        run.app.unmount()
+      }
+    }
+  }
+})
+
 test.serial('a measurement waits for Enter to be saved', async (t) => {
   const run = screen(60)
   await run.tapAlong(0.08)
@@ -380,7 +449,7 @@ test.serial(
         ' Tap along to at least 8 clicks.',
         ' Nothing was saved.',
         '',
-        ' R tries again  Enter plays  Esc goes on  Ctrl+C…',
+        ' R again  Enter plays  Esc on  Ctrl+C quits',
       ].join('\n')
     )
     run.app.stdin.write('r')
