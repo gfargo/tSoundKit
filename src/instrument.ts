@@ -133,6 +133,57 @@ const attackPeak = (data: Float32Array, sampleRate: number): number => {
 }
 
 /**
+The difference function of `window` samples from `start`, for lags up to
+`longest`, in its cumulative mean normalized form.
+*/
+const normalizedDifference = (
+  data: Float32Array,
+  { start, window, longest }: { start: number; window: number; longest: number }
+): Float64Array => {
+  const normalized = new Float64Array(longest + 1)
+  normalized[0] = 1
+  let running = 0
+  for (let lag = 1; lag <= longest; lag++) {
+    let sum = 0
+    for (let index = start; index < start + window; index++) {
+      const difference = data[index]! - data[index + lag]!
+      sum += difference * difference
+    }
+
+    running += sum
+    normalized[lag] = running === 0 ? 1 : (sum * lag) / running
+  }
+
+  return normalized
+}
+
+/**
+The lag at the bottom of the first dip of `normalized` under `threshold`
+from `shortest` up to `longest`, or -1 when there is none.
+*/
+const firstDip = (
+  normalized: Float64Array,
+  shortest: number,
+  longest: number,
+  threshold: number
+): number => {
+  for (let lag = shortest; lag < longest; lag++) {
+    if (normalized[lag]! >= threshold) {
+      continue
+    }
+
+    // Follow the dip down to its bottom.
+    while (lag + 1 < longest && normalized[lag + 1]! < normalized[lag]!) {
+      lag++
+    }
+
+    return lag
+  }
+
+  return -1
+}
+
+/**
 The pitch of a sound, such as a sung or played note, or undefined when it
 has none clear enough: a drum hit, noise or silence. Looks at a stretch just
 after the sound's attack, where a note is steadiest, with the YIN method.
@@ -170,37 +221,8 @@ export const detectPitch = (
     return undefined
   }
 
-  // The difference function, then its cumulative mean normalized form.
-  const normalized = new Float64Array(longest + 1)
-  normalized[0] = 1
-  let running = 0
-  for (let lag = 1; lag <= longest; lag++) {
-    let sum = 0
-    for (let index = start; index < start + window; index++) {
-      const difference = data[index]! - data[index + lag]!
-      sum += difference * difference
-    }
-
-    running += sum
-    normalized[lag] = running === 0 ? 1 : (sum * lag) / running
-  }
-
-  const threshold = 1 - minClarity
-  let best = -1
-  for (let lag = shortest; lag < longest; lag++) {
-    if (normalized[lag]! >= threshold) {
-      continue
-    }
-
-    // Follow the dip down to its bottom.
-    while (lag + 1 < longest && normalized[lag + 1]! < normalized[lag]!) {
-      lag++
-    }
-
-    best = lag
-    break
-  }
-
+  const normalized = normalizedDifference(data, { start, window, longest })
+  const best = firstDip(normalized, shortest, longest, 1 - minClarity)
   if (best < 0) {
     return undefined
   }
@@ -338,10 +360,12 @@ doesn't soften the seam. Undefined when the pitched loop would end past
 */
 const pitchLooped = (
   { sound, loopFrom }: LoopedSound,
-  from: number,
-  to: number,
-  sampleRate: number,
-  maxSeconds: number
+  {
+    from,
+    to,
+    sampleRate,
+    maxSeconds,
+  }: { from: number; to: number; sampleRate: number; maxSeconds: number }
 ): LoopedSound | undefined => {
   const ratio = 2 ** ((to - from) / 12)
   const end = Math.round(sound.length / ratio)
@@ -619,13 +643,12 @@ export class SampledInstrument {
       const pitched =
         this.mode === 'keys'
           ? looped
-          : pitchLooped(
-              looped,
-              zone!.note,
-              midi,
-              this.sampleRate,
-              this.#maxSeconds
-            )
+          : pitchLooped(looped, {
+              from: zone!.note,
+              to: midi,
+              sampleRate: this.sampleRate,
+              maxSeconds: this.#maxSeconds,
+            })
       note = pitched ?? { sound: this.soundFor(midi)! }
     }
 

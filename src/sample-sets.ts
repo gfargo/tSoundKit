@@ -474,35 +474,65 @@ export const setPickerKey = <Mode extends string>(
   }
 
   if (press.name === 'tab' && modes.length > 1) {
-    const at = state.mode === undefined ? -1 : modes.indexOf(state.mode)
-    const step = press.shift ? -1 : 1
-    const mode = modes[(at + step + modes.length) % modes.length]!
-    return { kind: 'move', state: { ...state, mode } }
+    return stepMode(state, press, modes)
   }
 
   if (moves) {
-    const last = state.sets.length - 1
-    const index = Math.max(
-      0,
-      Math.min(last, state.index + (press.name === 'up' ? -1 : 1))
-    )
-    return last < 0 || index === state.index
-      ? { kind: 'none' }
-      : { kind: 'move', state: { ...state, index } }
+    return moveMark(state, press)
   }
 
   if (press.name === 'return') {
-    const set = state.sets[state.index]
-    if (set === undefined) {
-      return { kind: 'close' }
-    }
-
-    return state.mode === undefined
-      ? { kind: 'choose', set }
-      : { kind: 'choose', set, mode: state.mode }
+    return chooseMarked(state)
   }
 
   return { kind: 'none' }
+}
+
+/**
+Tab steps to the next way of playing a set, Shift+Tab to the one before.
+*/
+const stepMode = <Mode extends string>(
+  state: SetPickerState<Mode>,
+  press: KeyPress<string>,
+  modes: readonly Mode[]
+): SetPickerStep<Mode> => {
+  const at = state.mode === undefined ? -1 : modes.indexOf(state.mode)
+  const step = press.shift ? -1 : 1
+  const mode = modes[(at + step + modes.length) % modes.length]!
+  return { kind: 'move', state: { ...state, mode } }
+}
+
+/**
+↑ ↓ move the mark one set, stopping at the ends.
+*/
+const moveMark = <Mode extends string>(
+  state: SetPickerState<Mode>,
+  press: KeyPress<string>
+): SetPickerStep<Mode> => {
+  const last = state.sets.length - 1
+  const index = Math.max(
+    0,
+    Math.min(last, state.index + (press.name === 'up' ? -1 : 1))
+  )
+  return last < 0 || index === state.index
+    ? { kind: 'none' }
+    : { kind: 'move', state: { ...state, index } }
+}
+
+/**
+Enter chooses the marked set, in the mode it is marked in.
+*/
+const chooseMarked = <Mode extends string>(
+  state: SetPickerState<Mode>
+): SetPickerStep<Mode> => {
+  const set = state.sets[state.index]
+  if (set === undefined) {
+    return { kind: 'close' }
+  }
+
+  return state.mode === undefined
+    ? { kind: 'choose', set }
+    : { kind: 'choose', set, mode: state.mode }
 }
 
 /**
