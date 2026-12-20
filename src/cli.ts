@@ -19,6 +19,17 @@ export type AppLaunch = Omit<
 >
 
 /**
+What `readFlags` takes about the app: `AppLaunch`, and the `--help` text
+as a function, built only when `--help` is asked for. Building it can read
+the settings file, so the help names the keys the user bound (see
+`boundKeysHelp` in `help-text`), and a start without `--help` never builds
+it.
+*/
+export type FlagsLaunch = AppLaunch & {
+  readonly help?: () => string
+}
+
+/**
 Where `readFlags` and `checkTerminal` print and how they stop. Tests replace
 it; apps leave it out.
 */
@@ -251,13 +262,14 @@ when the whole line can't be read. `parse` gets the words; one that leaves
 them to meow reads `process.argv`, which holds them for the call.
 */
 const parseOnly = <T extends ParsedCli>(
-  parse: (argv?: readonly string[]) => T,
-  word: '--help' | '--version'
+  parse: (argv?: readonly string[], help?: string) => T,
+  word: '--help' | '--version',
+  help: string | undefined
 ): T | undefined => {
   const saved = process.argv
   process.argv = [...saved.slice(0, 2), word]
   try {
-    return parse([word])
+    return parse([word], help)
   } catch {
     return undefined
   } finally {
@@ -283,25 +295,43 @@ at all, `parse` is called again for `--help` (or `--version`) alone: it is
 given those words, and `process.argv` holds them for the call, so a `parse`
 that leaves `argv` to meow works too.
 
+With `launch.help` given, the help text is built only for `--help`, and
+`parse` gets it as its second argument, to give meow: the whole text when
+`--help` is on the line, and an empty one otherwise, so a plain start
+doesn't build it.
+
+```ts
+readFlags((_argv, help = '') => meow(help, { importMeta: import.meta, flags: FLAGS }), {
+  ...LAUNCH,
+  help: () => helpText(),
+})
+```
+
 Call `checkTerminal(launch)` after the app's own flag checks, so that a
 mistyped flag in a script is named as such and not as a missing terminal.
 */
 export const readFlags = <T extends ParsedCli>(
-  parse: (argv?: readonly string[]) => T,
-  launch?: AppLaunch,
+  parse: (argv?: readonly string[], help?: string) => T,
+  launch?: FlagsLaunch,
   io: CliIo = processIo()
 ): T => {
   const word = launch === undefined ? undefined : helpOrVersion(io.words)
+  const help =
+    launch?.help === undefined
+      ? undefined
+      : word === '--help'
+        ? launch.help()
+        : ''
   let cli: T
   try {
-    cli = parse()
+    cli = parse(undefined, help)
   } catch (error) {
     const problem = parseProblem(error)
     if (problem === undefined) {
       throw error
     }
 
-    const only = word === undefined ? undefined : parseOnly(parse, word)
+    const only = word === undefined ? undefined : parseOnly(parse, word, help)
     if (only !== undefined && word !== undefined && showOnly(only, word)) {
       return only
     }
