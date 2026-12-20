@@ -1,5 +1,11 @@
-import { useApp, useInput, type RenderOptions } from 'ink'
-import React, { useEffect, useReducer, useState } from 'react'
+import {
+  Box as InkBox,
+  useApp,
+  useBoxMetrics,
+  useInput,
+  type RenderOptions,
+} from 'ink'
+import React, { useEffect, useReducer, useRef, useState } from 'react'
 import {
   LATENCY_CHECK_TEMPO,
   LatencyCheck,
@@ -16,7 +22,7 @@ import {
   type CalibrationOutcome,
   type SaveOutcome,
 } from './calibrate-parts.js'
-import { Box, Text } from './ink.js'
+import { Text } from './ink.js'
 import { normalizeKey, splitKeys, type KeyPress } from './keys.js'
 import { renderApp } from './start.js'
 import {
@@ -24,7 +30,7 @@ import {
   suspendToShell,
   type SuspendTerminal,
 } from './terminal.js'
-import { homeShort } from './text.js'
+import { cellWidth, homeShort } from './text.js'
 import { ink } from './theme.js'
 
 /**
@@ -116,6 +122,13 @@ const DEFAULT_SAVED_MEANS = 'What you record then lines up with what you heard.'
 const NO_OUTPUT = "There's no sound output to measure, so nothing was saved."
 
 const NO_PROBLEMS: readonly string[] = []
+
+/**
+The longest of a footer's forms, longest first, that fits `width` columns;
+the shortest when none does (it is cut at the edge then).
+*/
+export const fitFooter = (forms: readonly string[], width: number): string =>
+  forms.find((form) => cellWidth(form) <= width) ?? forms.at(-1)!
 
 /**
 The latency check every app shows before its main screen (`--calibrate`):
@@ -269,10 +282,12 @@ export function CalibrateScreen({
     }
   })
 
+  const frameRef = useRef(null)
+  const { width, hasMeasured } = useBoxMetrics(frameRef)
   const brand = color ?? ink('cyan')
   const problemColor = warning ?? ink('yellow')
   let body: React.ReactNode
-  let keys: string
+  let keys: readonly string[]
   if (check === undefined) {
     body = (
       <>
@@ -287,7 +302,11 @@ export function CalibrateScreen({
         )}
       </>
     )
-    keys = `Enter ${goOn}  Esc goes on  Ctrl+C quits`
+    keys = [
+      `Enter ${goOn}  Esc goes on  Ctrl+C quits`,
+      `Enter ${goOn}  Esc on  Ctrl+C quits`,
+      `Enter ${goOn}  Esc on`,
+    ]
   } else if (result === undefined) {
     body = (
       <>
@@ -309,7 +328,10 @@ export function CalibrateScreen({
         </Text>
       </>
     )
-    keys = `${tapKeys} taps  Esc skips  Ctrl+C quits`
+    keys = [
+      `${tapKeys} taps  Esc skips  Ctrl+C quits`,
+      `${tapKeys} taps  Esc skips`,
+    ]
   } else if (result.ok) {
     body = (
       <>
@@ -327,7 +349,11 @@ export function CalibrateScreen({
         </Text>
       </>
     )
-    keys = 'Enter saves  Esc skips  R measures again  Ctrl+C quits'
+    keys = [
+      'Enter saves  Esc skips  R measures again  Ctrl+C quits',
+      'Enter saves  Esc skips  R again  Ctrl+C quits',
+      'Enter saves  Esc skips  R again',
+    ]
   } else {
     body = (
       <>
@@ -344,11 +370,15 @@ export function CalibrateScreen({
         <Text dimColor>Nothing was saved.</Text>
       </>
     )
-    keys = `R tries again  Enter ${goOn}  Esc goes on  Ctrl+C quits`
+    keys = [
+      `R tries again  Enter ${goOn}  Esc goes on  Ctrl+C quits`,
+      `R again  Enter ${goOn}  Esc on  Ctrl+C quits`,
+      `R again  Enter ${goOn}  Esc on`,
+    ]
   }
 
   return (
-    <Box flexDirection="column" paddingX={1}>
+    <InkBox ref={frameRef} flexDirection="column" paddingX={1} width="100%">
       <Text wrap="truncate-end">
         <Text bold color={brand}>
           {app}
@@ -365,9 +395,9 @@ export function CalibrateScreen({
       )}
       <Text> </Text>
       <Text dimColor wrap="truncate-end">
-        {keys}
+        {fitFooter(keys, hasMeasured ? width - 2 : Infinity)}
       </Text>
-    </Box>
+    </InkBox>
   )
 }
 
