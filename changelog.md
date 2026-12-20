@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.1](https://github.com/gfargo/tSoundKit/compare/v0.31.0...v0.31.1) (2026-12-20)
+
+
+### 🐞 Bug Fixes
+
+* **calibrate:** footers that fit a 50-column window ([#170](https://github.com/gfargo/tSoundKit/issues/170)) ([923809e](https://github.com/gfargo/tSoundKit/commit/923809e07b61cfc18a336be8173a821082e3d27e))
+
 ## [0.31.0](https://github.com/gfargo/tSoundKit/compare/v0.30.1...v0.31.0) (2026-12-19)
 
 
