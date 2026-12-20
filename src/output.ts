@@ -359,6 +359,69 @@ export const outputNameProblem = (
 const blankToUndefined = (value: string | undefined): string | undefined =>
   value === undefined || value.trim() === '' ? undefined : value
 
+/**
+How an app's stream is timed and fed, from the options it opens its sound
+with.
+*/
+const timingOf = (
+  options: OpenOutputOptions<unknown>
+): Omit<AudioStreamOptions, 'renderer' | 'name'> => ({
+  sampleRate: options.sampleRate,
+  channels: options.channels ?? 2,
+  ...(options.lead !== undefined && { lead: options.lead }),
+  ...(options.limiter !== undefined && { limiter: options.limiter }),
+  ...(options.clock !== undefined && { clock: options.clock }),
+  ...(options.timers !== undefined && { timers: options.timers }),
+})
+
+/**
+The stream players worth trying: a player picked with --output, --stream or
+--player is the only one tried, and none are with a file player picked.
+*/
+const playersToTry = ({
+  custom,
+  fileCommand,
+  known,
+  prefer,
+}: {
+  custom: StreamPlayer | undefined
+  fileCommand: string | undefined
+  known: readonly StreamPlayer[]
+  prefer: string | undefined
+}): StreamPlayer[] => {
+  if (custom) {
+    return [custom]
+  }
+
+  return fileCommand === undefined
+    ? known.filter((player) => prefer === undefined || player.name === prefer)
+    : []
+}
+
+/**
+Why nothing could be played, said as what to do: the player asked for is
+named when it can't be used, or else what to install.
+*/
+const whatToInstall = ({
+  prefer,
+  appName,
+  platform,
+  players,
+  available,
+}: {
+  prefer: string | undefined
+  appName: string
+  platform: NodeJS.Platform | undefined
+  players: Parameters<typeof unavailablePlayer>[1]['players']
+  available: (player: Named) => boolean
+}): string => {
+  const named =
+    prefer === undefined
+      ? undefined
+      : unavailablePlayer(prefer, { appName, players, available, platform })
+  return named ?? installHint(appName, platform)
+}
+
 const availableFor = (
   options: Pick<OpenOutputOptions, 'available' | 'isInstalled'>
 ): ((player: Named) => boolean) => {
@@ -444,14 +507,7 @@ export const openOutput = async <F = never>(
   const fileCommand = blankToUndefined(files?.command)
   const available = availableFor(options)
   const { send, played } = sending(renderer, options)
-  const timing: Omit<AudioStreamOptions, 'renderer' | 'name'> = {
-    sampleRate: options.sampleRate,
-    channels: options.channels ?? 2,
-    ...(options.lead !== undefined && { lead: options.lead }),
-    ...(options.limiter !== undefined && { limiter: options.limiter }),
-    ...(options.clock !== undefined && { clock: options.clock }),
-    ...(options.timers !== undefined && { timers: options.timers }),
-  }
+  const timing = timingOf(options)
 
   const opening = (
     stream: AudioStream,
@@ -503,13 +559,7 @@ export const openOutput = async <F = never>(
   })
   const custom =
     streamCommand === undefined ? undefined : parseStreamPlayer(streamCommand)
-  // A player picked with --output, --stream or --player is the only one
-  // tried.
-  const players: StreamPlayer[] = custom
-    ? [custom]
-    : fileCommand === undefined
-      ? known.filter((player) => prefer === undefined || player.name === prefer)
-      : []
+  const players = playersToTry({ custom, fileCommand, known, prefer })
   let output: AppOutput | undefined
   const opened = await openStream({
     ...timing,
@@ -568,19 +618,18 @@ export const openOutput = async <F = never>(
   // Nothing could be tried: say what to install, or why the player asked
   // for can't be used.
   if (!tried && problems.length === 0) {
-    const named =
-      prefer === undefined
-        ? undefined
-        : unavailablePlayer(prefer, {
-            appName,
-            players: [
-              ...known,
-              ...(files === undefined ? [] : filePlayers(platform)),
-            ],
-            available,
-            platform,
-          })
-    problems.push(named ?? installHint(appName, platform))
+    problems.push(
+      whatToInstall({
+        prefer,
+        appName,
+        platform,
+        players: [
+          ...known,
+          ...(files === undefined ? [] : filePlayers(platform)),
+        ],
+        available,
+      })
+    )
   }
 
   return asOpened(silent(tried ? 'failed' : 'noPlayer'), problems)

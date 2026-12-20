@@ -124,6 +124,32 @@ const NO_OUTPUT = "There's no sound output to measure, so nothing was saved."
 const NO_PROBLEMS: readonly string[] = []
 
 /**
+What the screen says when there is no sound output to measure: why, and
+what went wrong trying.
+*/
+function NoOutput({
+  unavailable,
+  problems,
+}: {
+  readonly unavailable: string | undefined
+  readonly problems: readonly string[]
+}) {
+  return (
+    <>
+      {unavailable === undefined || unavailable === '' ? null : (
+        <Text wrap="wrap">{unavailable}</Text>
+      )}
+      <Text wrap="wrap">{NO_OUTPUT}</Text>
+      {problems.length === 0 ? null : (
+        <Text dimColor wrap="wrap">
+          {problems.join('; ')}
+        </Text>
+      )}
+    </>
+  )
+}
+
+/**
 The longest of a footer's forms, longest first, that fits `width` columns;
 the shortest when none does (it is cut at the edge then).
 */
@@ -289,19 +315,7 @@ export function CalibrateScreen({
   let body: React.ReactNode
   let keys: readonly string[]
   if (check === undefined) {
-    body = (
-      <>
-        {unavailable === undefined || unavailable === '' ? null : (
-          <Text wrap="wrap">{unavailable}</Text>
-        )}
-        <Text wrap="wrap">{NO_OUTPUT}</Text>
-        {problems.length === 0 ? null : (
-          <Text dimColor wrap="wrap">
-            {problems.join('; ')}
-          </Text>
-        )}
-      </>
-    )
+    body = <NoOutput unavailable={unavailable} problems={problems} />
     keys = [
       `Enter ${goOn}  Esc goes on  Ctrl+C quits`,
       `Enter ${goOn}  Esc on  Ctrl+C quits`,

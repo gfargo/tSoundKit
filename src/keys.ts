@@ -184,6 +184,37 @@ export function normalizeKey(
   key: Key,
   options: NormalizeKeyOptions = {}
 ): KeyPress<KeyName | 'delete' | PageKeyName> {
+  const name = nameOfKey(input, key, options)
+  let char = name === undefined ? input : ''
+  let { shift } = key
+  if (char.length === 1) {
+    ;[char, shift] =
+      key.eventType === undefined
+        ? fromLegacyText(char, shift)
+        : fromKittyText(char, key)
+  } else if (char.length > 1) {
+    // A paste or an unknown sequence: not a key we act on.
+    char = ''
+  }
+
+  return {
+    char,
+    name,
+    shift,
+    ctrl: key.ctrl,
+    meta: key.meta,
+    type: key.eventType,
+  }
+}
+
+/**
+The name Ink's flags give a key, or undefined for one typed as text.
+*/
+function nameOfKey(
+  input: string,
+  key: Key,
+  options: NormalizeKeyOptions
+): KeyName | 'delete' | PageKeyName | undefined {
   let name: KeyName | 'delete' | PageKeyName | undefined
   if (key.upArrow) {
     name = 'up'
@@ -213,26 +244,7 @@ export function normalizeKey(
     name = 'space'
   }
 
-  let char = name === undefined ? input : ''
-  let { shift } = key
-  if (char.length === 1) {
-    ;[char, shift] =
-      key.eventType === undefined
-        ? fromLegacyText(char, shift)
-        : fromKittyText(char, key)
-  } else if (char.length > 1) {
-    // A paste or an unknown sequence: not a key we act on.
-    char = ''
-  }
-
-  return {
-    char,
-    name,
-    shift,
-    ctrl: key.ctrl,
-    meta: key.meta,
-    type: key.eventType,
-  }
+  return name
 }
 
 /**

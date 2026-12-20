@@ -1053,6 +1053,74 @@ const BLOCKS: Record<string, [number, number, number, number, number]> = {
 const round = (value: number): number => Math.round(value * 100) / 100
 
 /**
+The shape a box-drawing or block character is drawn as in the cell at
+(`x`, `y`), or undefined for any other.
+*/
+const shapeOf = (
+  character: string,
+  { x, y, fg }: { x: number; y: number; fg: string }
+): string | undefined => {
+  const box = BOX[character]
+  if (box) {
+    const [arms, heavy] = box
+    const [cx, cy] = [x + CELL_WIDTH / 2, y + CELL_HEIGHT / 2]
+    const ends = [
+      [cx, y],
+      [x + CELL_WIDTH, cy],
+      [cx, y + CELL_HEIGHT],
+      [x, cy],
+    ]
+    const lines = [...arms]
+      .map((arm, index) =>
+        arm === '1'
+          ? `M${round(cx)} ${round(cy)}L${ends[index]!.map((value) => round(value)).join(' ')}`
+          : ''
+      )
+      .join('')
+    return `<path d="${lines}" stroke="${fg}" stroke-width="${heavy ? 2.4 : 1.1}" stroke-linecap="square"/>`
+  }
+
+  const block = BLOCKS[character]
+  if (block) {
+    const [left, up, across, down, opacity] = block
+    return `<rect x="${round(x + left * CELL_WIDTH)}" y="${round(y + up * CELL_HEIGHT)}" width="${round(across * CELL_WIDTH)}" height="${round(down * CELL_HEIGHT)}" fill="${fg}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}/>`
+  }
+
+  return undefined
+}
+
+/**
+One `<tspan>` of a row's text: a word placed on its column, in its colour
+and style.
+*/
+const tspanOf = ({
+  fg,
+  style,
+  text,
+  x,
+}: {
+  fg: string
+  style: CellStyle
+  text: string
+  x: number
+}): string => {
+  const attributes = [`x="${x}"`, `fill="${fg}"`]
+  if (style.bold) {
+    attributes.push('font-weight="bold"')
+  }
+
+  if (style.italic) {
+    attributes.push('font-style="italic"')
+  }
+
+  if (style.underline) {
+    attributes.push('text-decoration="underline"')
+  }
+
+  return `<tspan ${attributes.join(' ')}>${escapeXml(text)}</tspan>`
+}
+
+/**
 The screen without its blank rows at the top and bottom, and its blank
 columns on the right.
 */
@@ -1114,35 +1182,9 @@ export const renderSvg = (
         continue
       }
 
-      const box = BOX[character]
-      if (box) {
-        const [arms, heavy] = box
-        const [cx, cy] = [x + CELL_WIDTH / 2, y + CELL_HEIGHT / 2]
-        const ends = [
-          [cx, y],
-          [x + CELL_WIDTH, cy],
-          [cx, y + CELL_HEIGHT],
-          [x, cy],
-        ]
-        const lines = [...arms]
-          .map((arm, index) =>
-            arm === '1'
-              ? `M${round(cx)} ${round(cy)}L${ends[index]!.map((value) => round(value)).join(' ')}`
-              : ''
-          )
-          .join('')
-        shapes.push(
-          `<path d="${lines}" stroke="${fg}" stroke-width="${heavy ? 2.4 : 1.1}" stroke-linecap="square"/>`
-        )
-        continue
-      }
-
-      const block = BLOCKS[character]
-      if (block) {
-        const [left, up, across, down, opacity] = block
-        shapes.push(
-          `<rect x="${round(x + left * CELL_WIDTH)}" y="${round(y + up * CELL_HEIGHT)}" width="${round(across * CELL_WIDTH)}" height="${round(down * CELL_HEIGHT)}" fill="${fg}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ''}/>`
-        )
+      const shape = shapeOf(character, { x, y, fg })
+      if (shape !== undefined) {
+        shapes.push(shape)
         continue
       }
 
@@ -1163,22 +1205,7 @@ export const renderSvg = (
     }
 
     const baseline = round(y + CELL_HEIGHT * 0.74)
-    const tspans = spans.map(({ fg, style, text, x }) => {
-      const attributes = [`x="${x}"`, `fill="${fg}"`]
-      if (style.bold) {
-        attributes.push('font-weight="bold"')
-      }
-
-      if (style.italic) {
-        attributes.push('font-style="italic"')
-      }
-
-      if (style.underline) {
-        attributes.push('text-decoration="underline"')
-      }
-
-      return `<tspan ${attributes.join(' ')}>${escapeXml(text)}</tspan>`
-    })
+    const tspans = spans.map((span) => tspanOf(span))
     texts.push(`<text y="${baseline}">${tspans.join('')}</text>`)
   }
 
