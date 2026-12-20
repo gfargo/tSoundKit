@@ -313,17 +313,18 @@ for (const [where, options] of both) {
 test('a running job that is cancelled ends at once, and its thread is replaced', async (t) => {
   const pool = createWorkerPool({ modules: [testJobs], cancelGraceMs: 20 })
   const controller = new AbortController()
-  const started = performance.now()
-  const long = pool.run('spin', { ms: 5000 }, { signal: controller.signal })
+  const long = pool.run('spin', { ms: 30_000 }, { signal: controller.signal })
   await delay(100)
+  const cancelled = performance.now()
   controller.abort()
   t.like(await long, { ok: false, reason: 'cancelled' })
-  // The next job doesn't wait for the five seconds.
+  // The next job doesn't wait out the thirty seconds. The bound is loose, as
+  // a busy runner can take seconds to start the new thread.
   t.deepEqual(await pool.run('echo', { value: 'next' }), {
     ok: true,
     value: 'next',
   })
-  t.true(performance.now() - started < 3000)
+  t.true(performance.now() - cancelled < 15_000)
   await pool.close()
 })
 
