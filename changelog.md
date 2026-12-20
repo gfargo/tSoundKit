@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/gfargo/tSoundKit/compare/v0.31.1...v0.32.0) (2026-12-20)
+
+
+### 🌟 New Features
+
+* **cli:** --help lists the keys bound in the keys setting ([#172](https://github.com/gfargo/tSoundKit/issues/172)) ([7067b4a](https://github.com/gfargo/tSoundKit/commit/7067b4a51524bcb8a4049ef694ef74daecf6c3b5))
+
 ## [0.31.1](https://github.com/gfargo/tSoundKit/compare/v0.31.0...v0.31.1) (2026-12-20)
 
 
