@@ -3,15 +3,7 @@ import test from 'ava'
 
 const root = new URL('../../', import.meta.url)
 const read = (name: string) => fs.readFileSync(new URL(name, root), 'utf8')
-const APPS = [
-  'tDrums',
-  'tPiano',
-  'tBass',
-  'tBand',
-  'tSampler',
-  'tSynth',
-  'tFx',
-]
+const APPS = ['tDrums', 'tPiano', 'tBass', 'tBand', 'tSampler', 'tSynth', 'tFx']
 
 test('the readme intro names every app', (t) => {
   const intro = read('readme.md')
