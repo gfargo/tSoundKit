@@ -5,7 +5,7 @@
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The audio and keyboard toolkit behind [tPiano](https://github.com/gfargo/tPiano), [tDrums](https://github.com/gfargo/tDrums), [tBand](https://github.com/gfargo/tBand) and [tBass](https://github.com/gfargo/tBass), four instruments that play live sound in a terminal.
+The audio and keyboard toolkit behind [tDrums](https://github.com/gfargo/tDrums), [tPiano](https://github.com/gfargo/tPiano), [tBass](https://github.com/gfargo/tBass), [tBand](https://github.com/gfargo/tBand), [tSampler](https://github.com/gfargo/tSampler), [tSynth](https://github.com/gfargo/tSynth) and [tFx](https://github.com/gfargo/tFx), terminal apps that play, cut and shape live sound.
 
 Making sound in a terminal app means streaming raw audio to whatever player the machine has, keeping it loud without clipping, and telling a held key from a tapped one when most terminals never say a key was let go. tSoundKit does those jobs once, so each app can stick to its own instrument.
 
@@ -19,7 +19,7 @@ Making sound in a terminal app means streaming raw audio to whatever player the 
 - **A synth to play:** band-limited oscillators, envelopes, a ladder filter, an LFO and voices that share them, with patches as plain JSON, an arpeggiator and chords from one key
 - **Effects to play through:** reverb, delay, filter, drive, compressor, duck, EQ and bit crush that ease between settings without clicks, follow the tempo, and save as chains of plain JSON
 - **Terminal manners:** `NO_COLOR`, a working Ctrl+Z, and a one-line error instead of a crash when there's no terminal
-- **Small and fast:** no runtime dependencies, one entry point per part, and the hot paths measured and tuned
+- **Small and fast:** two small runtime dependencies (`string-width` and `cli-truncate`), one entry point per part, and the hot paths measured and tuned
 
 ## Install
 

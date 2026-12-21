@@ -3,7 +3,7 @@ import test from 'ava'
 
 const root = new URL('../../', import.meta.url)
 const read = (name: string) => fs.readFileSync(new URL(name, root), 'utf8')
-const APPS = ['tPiano', 'tDrums', 'tBand', 'tBass']
+const APPS = ['tDrums', 'tPiano', 'tBass', 'tBand', 'tSampler', 'tSynth', 'tFx']
 
 test('the readme intro names every app', (t) => {
   const intro = read('readme.md')
@@ -13,8 +13,6 @@ test('the readme intro names every app', (t) => {
   for (const app of APPS) {
     t.true(intro!.includes(`[${app}](https://github.com/gfargo/${app})`), app)
   }
-
-  t.true(intro!.includes('four instruments'))
 })
 
 test('the package description names every app', (t) => {
