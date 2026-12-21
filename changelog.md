@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.2](https://github.com/gfargo/tSoundKit/compare/v0.32.1...v0.32.2) (2026-12-21)
+
+
+### 📝 Documentation
+
+* list every app and the real runtime dependencies ([#178](https://github.com/gfargo/tSoundKit/issues/178)) ([3725ffb](https://github.com/gfargo/tSoundKit/commit/3725ffbf406d783929e4a2a61b6774b9b472ce24))
+
 ## [0.32.1](https://github.com/gfargo/tSoundKit/compare/v0.32.0...v0.32.1) (2026-12-20)
 
 
