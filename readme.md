@@ -52,7 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
-| `@gfargo/tsoundkit/midi-input`  | Play from a MIDI keyboard: notes, the sustain pedal and knobs as events, from devices plugged in now or later, without failing where there is no MIDI           |
+| `@gfargo/tsoundkit/midi-input`  | Play from a MIDI controller: its keys, pads, pedal and knobs as events, told apart, from devices plugged in now or later, and no failing without MIDI           |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
@@ -713,8 +713,9 @@ if (problem) board.problem(problem)
 
 const stop = input?.listen({
   event(event) {
-    // 'noteOn' (note, velocity 1-127, key), 'noteOff' (note, key),
-    // 'pedal' (down), 'control' (controller, value) or 'pitchBend' (-1 to 1)
+    // 'noteOn' (note, velocity 1-127, key, source), 'noteOff' (note, key,
+    // source), 'pedal' (down), 'control' (controller, value, control) or
+    // 'pitchBend' (-1 to 1)
   },
   devices({ connected, gone }) {},
   problem(text) {},
@@ -723,13 +724,61 @@ midiPart(input?.devices ?? []) // a header part: 'midi: KeyStep 37'
 input?.close() // on the way out: an open device keeps the process alive
 ```
 
-`want` is the shared `midi` setting: `auto` (the default) for every device, `off` for none, or part of a device's name in any case. `midiReason` checks it. With `auto`, a machine without MIDI isn't a problem and nothing is said; a device asked for by name that can't play is named in `problem`.
+`want` is the shared `midi` setting: `auto` (the default) for every device, `off` for none, or part of a device's name in any case, and it can [name parts of the device](#keys-pads-and-knobs). `midiReason` checks it. With `auto`, a machine without MIDI isn't a problem and nothing is said; a device asked for by name that can't play is named in `problem`.
 
 - Every `noteOn` is followed by exactly one `noteOff` with the same `key`, even when a pad sends two in a row or the device is unplugged with keys down. `key` tells the same note on two devices or channels apart, so keep held notes by it.
 - `pedal` comes only when the pedal goes down or up, not for each step of one that says how far down it is, and with several pedals it is down while any of them is.
 - "All notes off" lets go of its channel's notes. Clocks, aftertouch and program changes are left out.
 - Devices are looked for every second (`pollMs`). One in use by another app, as Windows allows only one, is named once and tried again when it is plugged in again.
 - On Linux it needs ALSA's sequencer (`/dev/snd/seq`), and `auto` leaves out the "Midi Through" loopback.
+
+### Keys, pads and knobs
+
+A note's `source` is `'keys'` or `'pads'`, and a control event's `control` says which one it is, where that is known: `{ kind: 'knob', number: 3 }`, or `{ kind: 'button', name: 'play' }`. The kinds are `knob`, `fader`, `button` and `wheel`; numbers count from 1 on the left.
+
+```ts
+input?.listen({
+  event(event) {
+    if (event.type === 'noteOn' && event.source === 'pads') hitPad(event.note)
+    if (event.type === 'control' && event.control?.kind === 'knob') {
+      turn(event.control.number, event.value / 127)
+    }
+  },
+})
+```
+
+The `midi` setting can limit an app to parts of a controller, after a colon and joined by `+`: `keys`, `pads`, `knobs`, `faders` and `buttons`. So one controller can play several apps at once:
+
+| Setting                  | Listens to                                       |
+| ------------------------ | ------------------------------------------------ |
+| `auto`                   | Everything on every device                       |
+| `auto:pads` (or `:pads`) | The pads of every device                         |
+| `launchkey:keys`         | The keys of devices with "launchkey" in the name |
+| `auto:knobs+faders`      | Knobs and faders                                 |
+| `off`                    | Nothing                                          |
+
+- `keys` takes in the sustain pedal, the pitch wheel and the modulation wheel. `knobs` takes in every control that isn't known.
+- An app that only wants some of it passes `only: ['pads']` to `openMidiInput`. Parts in the setting win over it. `input.listensTo` says what came of it, and `readMidiSetting` takes a setting apart.
+- An unknown part after `auto:` is refused by `midiReason`. After a name it is taken as more of the name, since names on Linux have colons.
+- Versions before this one take `auto:pads` as the name of a device, and find none.
+- Windows lets only one app open a device, so there one controller can't play two apps.
+
+`auto` skips a controller's ports that aren't for playing, such as the one for a DAW, and so does a name that also matches one to play from. A name that only matches such a port, such as `daw out`, still opens it. `wantedMidiPorts(want, names)` gives the ports a setting picks.
+
+Devices are recognised by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), as they start up with factory settings. Nothing is sent to them and none needs a DAW mode. They come from the makers' documents and other programs' scripts, listed in each profile, and only a Launchkey MK3 49's port names and keys have been checked on the device:
+
+| Profile                     | Pads       | Controls known                                |
+| --------------------------- | ---------- | --------------------------------------------- |
+| Launchkey MK1/MK2, MK3, MK4 | Channel 10 | Knobs, faders, the buttons under them, others |
+| Launchkey Mini, MK3, MK4    | Channel 10 | Knobs, some buttons                           |
+| Launchpad                   | All of it  |                                               |
+| MPK mini MK3, MPK mini Plus | Channel 10 | Knobs, the Plus's transport buttons           |
+| MPD218, other MPDs          | All of it  | The MPD218's knobs                            |
+| LPD8 (the first)            | All of it  | Knobs                                         |
+| MiniLab 3                   | Channel 10 | Knobs, faders, transport buttons              |
+| KeyStep, KeyStep 37         | None       | The 37's knobs                                |
+
+With any other device, notes on channel 10 are pads and the rest are keys, and only the modulation wheel is named. Pads set to the keys' channel can't be told from keys: a MPK mini MK2 is reported to come that way, and its pads have to be set to channel 10. Chords played from a Launchkey's pads in a chord mode count as keys.
 
 ## Exporting WAV files
 
@@ -807,7 +856,7 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)), `exportFolder` (where exports go, see [Saved files and exports](#saved-files-and-exports)), and `midi` (which MIDI devices play the app, see [Playing from a MIDI keyboard](#playing-from-a-midi-keyboard)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)), `exportFolder` (where exports go, see [Saved files and exports](#saved-files-and-exports)), and `midi` (which MIDI devices, or parts of them, play the app, see [Playing from a MIDI keyboard](#playing-from-a-midi-keyboard)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
 
 `playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
 
