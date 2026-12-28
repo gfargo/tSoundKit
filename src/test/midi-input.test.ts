@@ -176,6 +176,39 @@ test('names a device without what ALSA adds to it', (t) => {
   t.is(midiDeviceName('KeyStep 37'), 'KeyStep 37')
 })
 
+test("a known device's port to play from goes by the device's name", (t) => {
+  for (const [port, name] of [
+    ['Launchkey MK3 49 LKMK3 MIDI Out', 'Launchkey MK3 49'],
+    ['Launchkey MK3 49 LKMK3 DAW Out', 'Launchkey MK3 49 LKMK3 DAW Out'],
+    ['Launchkey MK4 49 MIDI Out', 'Launchkey MK4 49'],
+    ['Launchkey MK2 49 Launchkey MIDI', 'Launchkey MK2 49'],
+    ['Launchkey MIDI', 'Launchkey'],
+    ['Launchkey Mini MK3 MIDI Port', 'Launchkey Mini MK3'],
+    ['Minilab3 MIDI', 'Minilab3'],
+    ['CASIO USB-MIDI', 'CASIO USB-MIDI'],
+    ['Some Synth MIDI Out', 'Some Synth MIDI Out'],
+  ] as const) {
+    t.is(midiDeviceName(port), name)
+  }
+})
+
+test('one Launchkey is one device, by a short name', (t) => {
+  const midi = fakeMidi(
+    'Launchkey MK3 49 LKMK3 MIDI Out',
+    'Launchkey MK3 49 LKMK3 DAW Out'
+  )
+  for (const want of ['auto', 'launchkey', 'Launchkey MK3 49']) {
+    const { input } = listening(midi, want)
+    t.deepEqual(input.devices, ['Launchkey MK3 49'])
+    t.deepEqual(input.available, [
+      'Launchkey MK3 49',
+      'Launchkey MK3 49 LKMK3 DAW Out',
+    ])
+    t.is(midiPart(input.devices)?.text, 'midi: Launchkey MK3 49')
+    input.close()
+  }
+})
+
 test('auto takes every device but the loopback, off none, a name its own', (t) => {
   t.true(wantsMidiPort('auto', 'KeyStep 37'))
   t.true(wantsMidiPort('AUTO', 'KeyStep 37'))

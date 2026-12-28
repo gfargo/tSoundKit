@@ -382,6 +382,9 @@ test("an unknown device's DAW port is left out only beside one to play", (t) => 
   t.deepEqual(wantedMidiPorts('auto', ports), [ports[0]!])
   t.deepEqual(wantedMidiPorts('auto', [ports[1]!]), [ports[1]!])
   t.false(isMidiSidePort('My DAW'))
+  // The user names these, so the name says nothing.
+  const buses = ['IAC Driver Bus 1', 'IAC Driver DAW']
+  t.deepEqual(wantedMidiPorts('auto', buses), buses)
   t.deepEqual(wantedMidiPorts('auto', ['DAW', 'KeyStep 37']), [
     'DAW',
     'KeyStep 37',

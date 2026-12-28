@@ -190,6 +190,8 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
           quantise: 75,
           metronome: 76,
           undo: 77,
+          // As the guide's figure has them. Bitwig's script has these two the
+          // other way round.
           'track left': 102,
           'track right': 103,
           'scene launch': 104,
@@ -442,7 +444,8 @@ const OTHER_PORT =
 /**
 Whether a port isn't for playing. One of a device that isn't known counts
 only when the device has another port to play from, among `ports`: a port
-called "My DAW" on its own may well play.
+called "My DAW" on its own may well play. So may any bus of a Mac's IAC
+driver, which the user names.
 */
 export const isMidiSidePort = (
   port: string,
@@ -451,6 +454,10 @@ export const isMidiSidePort = (
   const profile = midiProfile(port)
   if (profile) {
     return profile.skip?.test(port) ?? false
+  }
+
+  if (/^iac driver\b/iv.test(port)) {
+    return false
   }
 
   const at = port.search(OTHER_PORT)

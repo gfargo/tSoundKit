@@ -252,16 +252,34 @@ export type MidiPort = {
 export type MidiDriver = { readonly Input: new () => MidiPort }
 
 /**
-A port's name to show: ALSA repeats the device's name and adds numbers, as
-in `Launchkey:Launchkey MIDI 1 20:0`.
+ALSA repeats the device's name and adds numbers, as in `Launchkey:Launchkey
+MIDI 1 20:0`.
 */
-export const midiDeviceName = (port: string): string => {
+const withoutAlsa = (port: string): string => {
   const name = port.replace(/ \d+:\d+$/v, '')
   const colon = name.indexOf(':')
   const device = name.slice(0, colon)
   const rest = name.slice(colon + 1)
   return colon > 0 && rest.startsWith(device) ? rest : name
 }
+
+/**
+A port's name to show, without what the system adds to it. A known device's
+port to play from goes by the device alone, so `Launchkey MK3 49 LKMK3 MIDI
+Out` is `Launchkey MK3 49`; its other ports keep their names, to be told apart.
+*/
+export const midiDeviceName = (port: string): string => {
+  const name = withoutAlsa(port)
+  return midiProfile(port) && !isMidiSidePort(port)
+    ? name.replace(PLAYING_PORT, '')
+    : name
+}
+
+/**
+What makers put after a device's name for the port to play from.
+*/
+const PLAYING_PORT =
+  /(?: (?:lkmk\d|lk mini|launchkey|lpx|lpminimk3))? midi(?: (?:out|port))?$/iv
 
 /**
 ALSA's loopback, which is always there and isn't a device.
