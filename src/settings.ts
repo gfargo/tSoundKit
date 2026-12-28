@@ -113,8 +113,8 @@ Every shared setting: `SHARED_SETTINGS`, how much bigger to make the
 player's buffer (`playerBuffer`, passed to `streamPlayers` as
 `bufferScale`), the user's own keys for the shared actions (`keys`,
 read with `resolveKeyMap` from `keymap`), the folder exports go in
-(`exportFolder`, made a full path by `loadSettings`), and which MIDI devices
-play the app (`midi`, passed to `openMidiInput` as `want`). An app takes the
+(`exportFolder`, made a full path by `loadSettings`), and which MIDI devices,
+or parts of them, play the app (`midi`, passed to `openMidiInput` as `want`). An app takes the
 newer ones by name, from here or with `sharedSettings`.
 */
 export const ALL_SHARED_SETTINGS = {

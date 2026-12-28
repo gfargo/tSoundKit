@@ -1,6 +1,24 @@
 import fs from 'node:fs'
 import process from 'node:process'
 import { DROP_FIRST, type HeaderPart } from './header.js'
+import {
+  isMidiSidePort,
+  midiControl,
+  midiProfile,
+  midiSource,
+  type MidiControl,
+  type MidiProfile,
+  type MidiSource,
+} from './midi-profiles.js'
+
+export {
+  MIDI_PROFILES,
+  midiProfile,
+  type MidiControl,
+  type MidiControlGroup,
+  type MidiProfile,
+  type MidiSource,
+} from './midi-profiles.js'
 
 /**
 Play an app from a MIDI keyboard, or any other MIDI device: open the devices
@@ -14,19 +32,75 @@ can't load it plays on without MIDI.
 
 /**
 What the `midi` setting and `--midi` take besides part of a device's name:
-`auto` listens to every device, `off` to none.
+`auto` listens to every device, `off` to none. Any but `off` can say which
+parts of the device to listen to: see `readMidiSetting`.
 */
 export const MIDI_AUTO = 'auto'
 export const MIDI_OFF = 'off'
 
 /**
+The parts of a controller an app can listen to. `keys` takes in what is
+played along with them: the sustain pedal, the pitch wheel and the modulation
+wheel. `knobs` takes in every control that no profile names, as it can't be
+told what it is.
+*/
+export const MIDI_GROUPS = [
+  'keys',
+  'pads',
+  'knobs',
+  'faders',
+  'buttons',
+] as const
+
+export type MidiGroup = (typeof MIDI_GROUPS)[number]
+
+const isGroup = (text: string): text is MidiGroup =>
+  (MIDI_GROUPS as readonly string[]).includes(text)
+
+/**
+What a `midi` setting asks for: the device, as `auto`, `off` or part of a
+name, and after a colon the parts of it, joined by `+`, as in `auto:pads` or
+`launchkey:knobs+faders`. Without a device, as in `:pads`, it is `auto`.
+
+ALSA's names have colons too, so what follows one is read as parts only when
+every word of it is one. Anything else is all part of the name.
+*/
+export const readMidiSetting = (
+  value: string
+): { readonly device: string; readonly only?: readonly MidiGroup[] } => {
+  const text = value.trim()
+  const colon = text.lastIndexOf(':')
+  const groups =
+    colon === -1
+      ? []
+      : text
+          .slice(colon + 1)
+          .toLowerCase()
+          .split('+')
+  const only = groups.filter((group) => isGroup(group))
+  if (only.length === 0 || only.length < groups.length) {
+    return { device: text }
+  }
+
+  const device = text.slice(0, colon).trim()
+  return { device: device === '' ? MIDI_AUTO : device, only }
+}
+
+/**
 Why a `midi` setting can't be used, worded to follow its name, or undefined
 when it is fine or not set.
 */
-export const midiReason = (value: string | undefined): string | undefined =>
-  value?.trim() === ''
-    ? 'must be auto, off or part of a MIDI device name'
+export const midiReason = (value: string | undefined): string | undefined => {
+  if (value?.trim() === '') {
+    return 'must be auto, off or part of a MIDI device name'
+  }
+
+  // What follows `auto:` can't be a name, so it is a part that isn't one.
+  return value !== undefined &&
+    /^\s*auto:/iv.test(readMidiSetting(value).device)
+    ? `can only listen to ${MIDI_GROUPS.join(', ')}, joined by +, as in auto:keys+pads`
     : undefined
+}
 
 /**
 Where an event came from: the device, by the name to show for it, and the
@@ -47,6 +121,13 @@ type NoteEvent = From & {
   The MIDI note: 60 is middle C.
   */
   readonly note: number
+  /**
+  Whether a key or a drum pad played it, from the device's profile. For one
+  that isn't known, notes on channel 10 are pads and the rest are keys.
+  `MidiInput` always says; it is optional so events an app makes itself, as
+  its tests do, needn't.
+  */
+  readonly source?: MidiSource
 }
 
 export type MidiInputEvent =
@@ -69,6 +150,11 @@ export type MidiInputEvent =
       readonly type: 'control'
       readonly controller: number
       readonly value: number
+      /**
+      Which knob, fader, button or wheel it is, where the device's profile
+      says.
+      */
+      readonly control?: MidiControl
     })
   /**
   The pitch wheel, from -1 to 1, 0 in the middle.
@@ -166,10 +252,10 @@ export type MidiPort = {
 export type MidiDriver = { readonly Input: new () => MidiPort }
 
 /**
-A port's name to show: ALSA repeats the device's name and adds numbers, as
-in `Launchkey:Launchkey MIDI 1 20:0`.
+ALSA repeats the device's name and adds numbers, as in `Launchkey:Launchkey
+MIDI 1 20:0`.
 */
-export const midiDeviceName = (port: string): string => {
+const withoutAlsa = (port: string): string => {
   const name = port.replace(/ \d+:\d+$/v, '')
   const colon = name.indexOf(':')
   const device = name.slice(0, colon)
@@ -178,18 +264,54 @@ export const midiDeviceName = (port: string): string => {
 }
 
 /**
+A port's name to show, without what the system adds to it. A known device's
+port to play from goes by the device alone, so `Launchkey MK3 49 LKMK3 MIDI
+Out` is `Launchkey MK3 49`; its other ports keep their names, to be told apart.
+*/
+export const midiDeviceName = (port: string): string => {
+  const name = withoutAlsa(port)
+  return midiProfile(port) && !isMidiSidePort(port)
+    ? name.replace(PLAYING_PORT, '')
+    : name
+}
+
+/**
+What makers put after a device's name for the port to play from.
+*/
+const PLAYING_PORT =
+  /(?: (?:lkmk\d|lk mini|launchkey|lpx|lpminimk3))? midi(?: (?:out|port))?$/iv
+
+/**
 ALSA's loopback, which is always there and isn't a device.
 */
 const isLoopback = (port: string): boolean => /^midi through\b/iv.test(port)
 
 /**
-Whether the `midi` setting `want` listens to a port.
+Whether the `midi` setting `want` can listen to a port. `auto` leaves out the
+ports of known devices that aren't for playing. `wantedMidiPorts` picks from
+all the ports there are, and is what `MidiInput` goes by.
 */
 export const wantsMidiPort = (want: string, port: string): boolean => {
-  const wanted = want.trim().toLowerCase()
+  const wanted = readMidiSetting(want).device.toLowerCase()
   return wanted === MIDI_AUTO
-    ? !isLoopback(port)
+    ? !isLoopback(port) && !isMidiSidePort(port)
     : wanted !== MIDI_OFF && port.toLowerCase().includes(wanted)
+}
+
+/**
+The ports the `midi` setting `want` listens to, among all there are. One that
+isn't for playing, such as a controller's port for a DAW, is left out by
+`auto`, and by a name that also matches a port to play from. A name that
+matches only such ports, such as `daw`, still gets them.
+*/
+export const wantedMidiPorts = (
+  want: string,
+  ports: readonly string[]
+): string[] => {
+  const matching = ports.filter((port) => wantsMidiPort(want, port))
+  const playing = matching.filter((port) => !isMidiSidePort(port, ports))
+  const isAuto = readMidiSetting(want).device.toLowerCase() === MIDI_AUTO
+  return isAuto || playing.length > 0 ? playing : matching
 }
 
 export type MidiInputListener = {
@@ -209,10 +331,15 @@ export type MidiInputListener = {
 
 export type MidiInputOptions = {
   /**
-  The `midi` setting: `auto`, `off` or part of a device's name. Default
-  `auto`.
+  The `midi` setting: `auto`, `off` or part of a device's name, with the
+  parts of it to listen to, if any, as in `auto:pads`. Default `auto`.
   */
   want?: string
+  /**
+  What the app listens to when the setting doesn't say, such as `['pads']`.
+  Default everything.
+  */
+  only?: readonly MidiGroup[]
   /**
   How often to look for devices plugged in or out, in ms. Default 1000.
   */
@@ -222,7 +349,37 @@ export type MidiInputOptions = {
 type OpenPort = {
   readonly name: string
   readonly device: string
+  readonly profile: MidiProfile | undefined
   readonly port: MidiPort
+}
+
+type HeldNote = NoteEvent & { readonly port: OpenPort }
+
+/**
+The part of a controller that a control belongs to.
+*/
+const groupOf = (control: MidiControl | undefined): MidiGroup => {
+  if (control === undefined) {
+    return 'knobs'
+  }
+
+  switch (control.kind) {
+    case 'wheel': {
+      return 'keys'
+    }
+
+    case 'knob': {
+      return 'knobs'
+    }
+
+    case 'fader': {
+      return 'faders'
+    }
+
+    case 'button': {
+      return 'buttons'
+    }
+  }
 }
 
 /**
@@ -255,6 +412,7 @@ input?.close()
 */
 export class MidiInput {
   private readonly want: string
+  private readonly only: ReadonlySet<MidiGroup>
   private readonly scanner: MidiPort
   private readonly timer: ReturnType<typeof setInterval>
   private readonly listeners = new Set<MidiInputListener>()
@@ -265,7 +423,7 @@ export class MidiInput {
   one is tried again only once something changes.
   */
   private seen: string[] = []
-  private readonly held = new Map<string, NoteEvent & { port: OpenPort }>()
+  private readonly held = new Map<string, HeldNote>()
   /**
   The pedals that are down, by port and channel.
   */
@@ -276,9 +434,14 @@ export class MidiInput {
 
   constructor(
     private readonly driver: MidiDriver,
-    { want = MIDI_AUTO, pollMs = 1000 }: MidiInputOptions = {}
+    {
+      want = MIDI_AUTO,
+      only = MIDI_GROUPS,
+      pollMs = 1000,
+    }: MidiInputOptions = {}
   ) {
     this.want = want
+    this.only = new Set(readMidiSetting(want).only ?? only)
     this.scanner = new driver.Input()
     this.look()
     this.timer = setInterval(() => {
@@ -292,6 +455,13 @@ export class MidiInput {
   */
   get devices(): readonly string[] {
     return this.ports.map(({ device }) => device)
+  }
+
+  /**
+  The parts of them it hands on, from the setting or else the app.
+  */
+  get listensTo(): readonly MidiGroup[] {
+    return MIDI_GROUPS.filter((group) => this.only.has(group))
   }
 
   /**
@@ -345,7 +515,7 @@ export class MidiInput {
     }
 
     const names = this.portNames()
-    const wanted = names.filter((name) => wantsMidiPort(this.want, name))
+    const wanted = wantedMidiPorts(this.want, names)
     const now = countNames(wanted)
     const before = countNames(this.seen)
     this.seen = wanted
@@ -369,7 +539,9 @@ export class MidiInput {
     const opened: OpenPort[] = []
     const problems: string[] = []
     for (const [index, name] of names.entries()) {
-      if (!changed.has(name)) {
+      // A port can stop being wanted while it is there, as a DAW's port does
+      // once the one to play from appears.
+      if (!changed.has(name) || !now.has(name)) {
         continue
       }
 
@@ -433,7 +605,12 @@ export class MidiInput {
 
   private openPort(index: number, name: string): OpenPort {
     const port = new this.driver.Input()
-    const opened: OpenPort = { name, device: midiDeviceName(name), port }
+    const opened: OpenPort = {
+      name,
+      device: midiDeviceName(name),
+      profile: midiProfile(name),
+      port,
+    }
     try {
       port.on('message', (_deltaTime, bytes) => {
         this.hear(opened, bytes)
@@ -476,11 +653,16 @@ export class MidiInput {
     switch (message.type) {
       case 'noteOn': {
         const { note, velocity } = message
+        const source = midiSource(port.profile, channel)
+        if (!this.only.has(source)) {
+          break
+        }
+
         const key = this.keyOf(port, channel, note)
         // Struck again without being let go, as some pads do.
         this.releaseNotes((held) => held.key === key)
-        this.held.set(key, { ...from, key, note, port })
-        this.emit({ type: 'noteOn', ...from, key, note, velocity })
+        this.held.set(key, { ...from, key, note, source, port })
+        this.emit({ type: 'noteOn', ...from, key, note, source, velocity })
         break
       }
 
@@ -496,7 +678,10 @@ export class MidiInput {
       }
 
       case 'pitchBend': {
-        this.emit({ type: 'pitchBend', ...from, value: message.value })
+        if (this.only.has('keys')) {
+          this.emit({ type: 'pitchBend', ...from, value: message.value })
+        }
+
         break
       }
     }
@@ -509,6 +694,10 @@ export class MidiInput {
     value: number
   ): void {
     if (controller === SUSTAIN || controller === RESET_CONTROLLERS) {
+      if (!this.only.has('keys')) {
+        return
+      }
+
       this.changePedals(() => {
         const channels = this.pedals.get(port) ?? new Set()
         this.pedals.set(port, channels)
@@ -529,12 +718,18 @@ export class MidiInput {
       return
     }
 
+    const control = midiControl(port.profile, channel, controller)
+    if (!this.only.has(groupOf(control))) {
+      return
+    }
+
     this.emit({
       type: 'control',
       device: port.device,
       channel,
       controller,
       value,
+      ...(control && { control }),
     })
   }
 
@@ -542,10 +737,8 @@ export class MidiInput {
     return `midi ${this.portIds.get(port)} ${channel} ${note}`
   }
 
-  private releaseNotes(
-    which: (held: NoteEvent & { port: OpenPort }) => boolean
-  ): void {
-    const released: Array<NoteEvent & { port: OpenPort }> = []
+  private releaseNotes(which: (held: HeldNote) => boolean): void {
+    const released: HeldNote[] = []
     for (const held of this.held.values()) {
       if (which(held)) {
         released.push(held)
@@ -554,8 +747,8 @@ export class MidiInput {
 
     for (const held of released) {
       this.held.delete(held.key)
-      const { device, channel, key, note } = held
-      this.emit({ type: 'noteOff', device, channel, key, note })
+      const { device, channel, key, note, source } = held
+      this.emit({ type: 'noteOff', device, channel, key, note, source })
     }
   }
 
@@ -628,7 +821,8 @@ export const openMidiInput = async ({
   problem?: string
 }> => {
   const want = (options.want ?? MIDI_AUTO).trim()
-  const setting = want.toLowerCase()
+  const { device } = readMidiSetting(want)
+  const setting = device.toLowerCase()
   if (setting === MIDI_OFF) {
     return {}
   }
@@ -667,7 +861,7 @@ export const openMidiInput = async ({
       : `there is ${available.join(', ')}`
   return {
     input,
-    problem: `No MIDI device matches "${want}" yet (${there}). It connects once it's plugged in`,
+    problem: `No MIDI device matches "${device}" yet (${there}). It connects once it's plugged in`,
   }
 }
 

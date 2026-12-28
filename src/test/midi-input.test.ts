@@ -6,8 +6,11 @@ import {
   midiReason,
   openMidiInput,
   readMidiMessage,
+  readMidiSetting,
+  wantedMidiPorts,
   wantsMidiPort,
   type MidiDriver,
+  type MidiGroup,
   type MidiInputEvent,
   type MidiPort,
 } from '../midi-input.js'
@@ -83,8 +86,12 @@ const fakeMidi = (...plugged: string[]) => {
   }
 }
 
-const listening = (midi: ReturnType<typeof fakeMidi>, want?: string) => {
-  const input = new MidiInput(midi.driver, { want, pollMs: 60_000 })
+const listening = (
+  midi: ReturnType<typeof fakeMidi>,
+  want?: string,
+  only?: readonly MidiGroup[]
+) => {
+  const input = new MidiInput(midi.driver, { want, only, pollMs: 60_000 })
   const events: MidiInputEvent[] = []
   const changes: Array<{
     connected: readonly string[]
@@ -167,6 +174,39 @@ test('names a device without what ALSA adds to it', (t) => {
   t.is(midiDeviceName('Launchkey:Launchkey MIDI 1 20:0'), 'Launchkey MIDI 1')
   t.is(midiDeviceName('loopMIDI: port'), 'loopMIDI: port')
   t.is(midiDeviceName('KeyStep 37'), 'KeyStep 37')
+})
+
+test("a known device's port to play from goes by the device's name", (t) => {
+  for (const [port, name] of [
+    ['Launchkey MK3 49 LKMK3 MIDI Out', 'Launchkey MK3 49'],
+    ['Launchkey MK3 49 LKMK3 DAW Out', 'Launchkey MK3 49 LKMK3 DAW Out'],
+    ['Launchkey MK4 49 MIDI Out', 'Launchkey MK4 49'],
+    ['Launchkey MK2 49 Launchkey MIDI', 'Launchkey MK2 49'],
+    ['Launchkey MIDI', 'Launchkey'],
+    ['Launchkey Mini MK3 MIDI Port', 'Launchkey Mini MK3'],
+    ['Minilab3 MIDI', 'Minilab3'],
+    ['CASIO USB-MIDI', 'CASIO USB-MIDI'],
+    ['Some Synth MIDI Out', 'Some Synth MIDI Out'],
+  ] as const) {
+    t.is(midiDeviceName(port), name)
+  }
+})
+
+test('one Launchkey is one device, by a short name', (t) => {
+  const midi = fakeMidi(
+    'Launchkey MK3 49 LKMK3 MIDI Out',
+    'Launchkey MK3 49 LKMK3 DAW Out'
+  )
+  for (const want of ['auto', 'launchkey', 'Launchkey MK3 49']) {
+    const { input } = listening(midi, want)
+    t.deepEqual(input.devices, ['Launchkey MK3 49'])
+    t.deepEqual(input.available, [
+      'Launchkey MK3 49',
+      'Launchkey MK3 49 LKMK3 DAW Out',
+    ])
+    t.is(midiPart(input.devices)?.text, 'midi: Launchkey MK3 49')
+    input.close()
+  }
 })
 
 test('auto takes every device but the loopback, off none, a name its own', (t) => {
@@ -377,4 +417,162 @@ test('the header part names one device and counts more', (t) => {
   t.is(midiPart([]), undefined)
   t.is(midiPart(['KeyStep 37'])?.text, 'midi: KeyStep 37')
   t.is(midiPart(['A', 'B'])?.text, 'midi: 2 devices')
+})
+
+const MK4_MIDI = 'Launchkey MK4 49 MIDI Out'
+const MK4_DAW = 'Launchkey MK4 49 DAW Out'
+
+test('a setting can name parts of a device, and names keep their colons', (t) => {
+  t.deepEqual(readMidiSetting('auto'), { device: 'auto' })
+  t.deepEqual(readMidiSetting(' Auto:Pads '), {
+    device: 'Auto',
+    only: ['pads'],
+  })
+  t.deepEqual(readMidiSetting(':keys'), { device: 'auto', only: ['keys'] })
+  t.deepEqual(readMidiSetting('launchkey:knobs+faders'), {
+    device: 'launchkey',
+    only: ['knobs', 'faders'],
+  })
+  t.deepEqual(readMidiSetting('Launchkey:Launchkey MIDI 1 20:0:pads'), {
+    device: 'Launchkey:Launchkey MIDI 1 20:0',
+    only: ['pads'],
+  })
+  for (const name of [
+    'Launchkey:Launchkey MIDI 1 20:0',
+    'loopMIDI: pads',
+    'launchkey:drums',
+    'launchkey:',
+    'pads',
+  ]) {
+    t.deepEqual(readMidiSetting(name), { device: name })
+  }
+})
+
+test('a part that is not one is refused where it cannot be a name', (t) => {
+  t.is(midiReason('auto:pads+keys'), undefined)
+  t.is(midiReason(':pads'), undefined)
+  t.is(midiReason('Launchkey:Launchkey MIDI 1 20:0'), undefined)
+  t.regex(midiReason('auto:drums')!, /keys, pads, knobs, faders, buttons/v)
+  t.truthy(midiReason('auto:pads+drums'))
+})
+
+test('auto leaves out the port for a DAW, a name can still pick it', (t) => {
+  const ports = [MK4_MIDI, MK4_DAW]
+  t.deepEqual(wantedMidiPorts('auto', ports), [MK4_MIDI])
+  t.deepEqual(wantedMidiPorts('auto:pads', ports), [MK4_MIDI])
+  t.deepEqual(wantedMidiPorts('launchkey', ports), [MK4_MIDI])
+  t.deepEqual(wantedMidiPorts('daw out', ports), [MK4_DAW])
+  t.deepEqual(wantedMidiPorts('daw out:buttons', ports), [MK4_DAW])
+  t.deepEqual(wantedMidiPorts('off:pads', ports), [])
+  t.false(wantsMidiPort('auto', MK4_DAW))
+  t.true(wantsMidiPort('launchkey', MK4_DAW))
+})
+
+test('notes say what played them and controls which they are', (t) => {
+  const midi = fakeMidi(MK4_MIDI)
+  const { input, events } = listening(midi)
+  midi.send(MK4_MIDI, 0x90, 60, 100)
+  midi.send(MK4_MIDI, 0x99, 36, 100)
+  midi.send(MK4_MIDI, 0x89, 36, 0)
+  midi.send(MK4_MIDI, 0xb0, 21, 5)
+  midi.send(MK4_MIDI, 0xb0, 50, 5)
+  input.close()
+  t.deepEqual(
+    events.map((event) => ('source' in event ? event.source : undefined)),
+    ['keys', 'pads', 'pads', undefined, undefined, 'keys']
+  )
+  t.like(events[3], { type: 'control', control: { kind: 'knob', number: 1 } })
+  t.false('control' in events[4]!)
+})
+
+test('each part can be listened to alone', (t) => {
+  const heard = (want: string) => {
+    const midi = fakeMidi(MK4_MIDI)
+    const listener = listening(midi, want)
+    midi.send(MK4_MIDI, 0x90, 60, 100)
+    midi.send(MK4_MIDI, 0x80, 60, 0)
+    midi.send(MK4_MIDI, 0x99, 36, 100)
+    midi.send(MK4_MIDI, 0x89, 36, 0)
+    midi.send(MK4_MIDI, 0xb0, 64, 127)
+    midi.send(MK4_MIDI, 0xb0, 121, 0)
+    midi.send(MK4_MIDI, 0xe0, 0, 64)
+    midi.send(MK4_MIDI, 0xb0, 1, 9)
+    midi.send(MK4_MIDI, 0xb0, 21, 9)
+    midi.send(MK4_MIDI, 0xb0, 50, 9)
+    midi.send(MK4_MIDI, 0xb0, 71, 9)
+    midi.send(MK4_MIDI, 0xbf, 75, 127)
+    listener.input.close()
+    return listener.events.map((event) =>
+      event.type === 'control'
+        ? `control ${event.controller}`
+        : 'note' in event
+          ? `${event.type} ${event.note}`
+          : event.type
+    )
+  }
+
+  const keys = [
+    'noteOn 60',
+    'noteOff 60',
+    'pedal',
+    'pedal',
+    'pitchBend',
+    'control 1',
+  ]
+  t.deepEqual(heard('auto:keys'), keys)
+  t.deepEqual(heard('auto:pads'), ['noteOn 36', 'noteOff 36'])
+  // A control no profile names counts as a knob.
+  t.deepEqual(heard('auto:knobs'), ['control 21', 'control 50'])
+  t.deepEqual(heard('launchkey:faders+buttons'), ['control 71', 'control 75'])
+  t.is(heard('auto').length, keys.length + 6)
+})
+
+test("the setting's parts win over the app's own", (t) => {
+  const parts = (want?: string) => {
+    const { input } = listening(fakeMidi(MK4_MIDI), want, ['pads'])
+    input.close()
+    return input.listensTo
+  }
+
+  t.deepEqual(parts(), ['pads'])
+  t.deepEqual(parts('launchkey'), ['pads'])
+  t.deepEqual(parts('auto:knobs+keys'), ['keys', 'knobs'])
+})
+
+test('all notes off reaches the pads when only they are listened to', (t) => {
+  const midi = fakeMidi(MK4_MIDI)
+  const { input, heard } = listening(midi, 'auto:pads')
+  midi.send(MK4_MIDI, 0x99, 36, 100)
+  midi.send(MK4_MIDI, 0xb9, 123, 0)
+  t.deepEqual(heard(), ['noteOn 36', 'noteOff 36'])
+  input.close()
+})
+
+test('the port to play from takes over from the one for a DAW', (t) => {
+  const midi = fakeMidi(MK4_DAW)
+  const { input } = listening(midi, 'launchkey')
+  t.deepEqual(midi.openNames(), [MK4_DAW])
+  midi.ports.push(MK4_MIDI)
+  input.look()
+  t.deepEqual(midi.openNames(), [MK4_MIDI])
+  midi.ports.pop()
+  input.look()
+  t.deepEqual(midi.openNames(), [MK4_DAW])
+  input.close()
+  t.is(midi.inputs(), 0)
+})
+
+test('a name with parts that matches nothing is named without them', async (t) => {
+  const { driver } = fakeMidi('KeyStep 37')
+  const { input, problem } = await openMidiInput({
+    want: 'launchkey:pads',
+    load: async () => driver,
+    hasMidi: () => true,
+  })
+  input?.close()
+  t.regex(problem!, /matches "launchkey" yet/v)
+  t.deepEqual(
+    await openMidiInput({ want: 'off:pads', load: async () => driver }),
+    {}
+  )
 })
