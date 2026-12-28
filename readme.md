@@ -803,13 +803,13 @@ Any MIDI device plays. These are also known by the names of their ports (`MIDI_P
 \* Its documents don't give the channel, so this is the rule for any device.
 
 - With any other device, notes on channel 10 are pads and the rest are keys, and only the modulation wheel is named. Its other knobs and faders still arrive, as controls without a name.
-- Many controllers keep presets that change what they send, and a profile only fits the one named in it. Those whose documents don't say what their knobs send, or whose presets differ too much, have only their ports and pads known.
+- Many controllers keep presets that change what they send, and a profile fits only the factory settings. Those whose documents don't say what their knobs send, or whose presets differ too much, have only their ports and pads known.
 - Pads on the keys' channel can't be told from keys. The Impact LX+ comes that way, and a MPK mini MK2 is reported to. Set the pads to channel 10 on the device to tell them apart.
 - A few devices need a setting first: the Komplete Kontrol its MIDI mode, and the SPD-SX its USB mode set to audio and MIDI.
 - The APC Key 25 mk2's pads are on a port for Live that `auto` leaves out. `--midi "apc key 25 mk2 control"` listens to it instead of the keys.
 - Chords played from a Launchkey's or FLkey's pads in a chord mode count as keys.
 
-**To report a device**, checked or missing, [open an issue](https://github.com/gfargo/tSoundKit/issues/new) with its exact model, your system, and what this prints as you play the lowest and highest key, each pad, and each knob, fader and button from left to right. Run it in a folder where `@gfargo/tsoundkit` and `@julusian/midi` are installed. It only listens, and the first line names every port:
+**To report a device**, checked or missing, [open an issue](https://github.com/gfargo/tSoundKit/issues/new) with its exact model, your system, and what this prints as you play the lowest and highest key, each pad, and each knob, fader and button from left to right. Run it in a folder where `@gfargo/tsoundkit` and `@julusian/midi` are installed. It only listens, and the first line names every port. Ctrl+C ends it:
 
 ```bash
 node --input-type=module -e "import midi from '@julusian/midi'; import { openMidiInput } from '@gfargo/tsoundkit/midi-input'; const ports = new midi.Input(); console.log(Array.from({ length: ports.getPortCount() }, (_, index) => ports.getPortName(index))); const { input } = await openMidiInput(); input?.listen({ event: (event) => console.log(JSON.stringify(event)) })"
