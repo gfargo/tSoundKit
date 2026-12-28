@@ -766,20 +766,56 @@ The `midi` setting can limit an app to parts of a controller, after a colon and 
 
 `auto` skips a controller's ports that aren't for playing, such as the one for a DAW, and so does a name that also matches one to play from. A name that only matches such a port, such as `daw out`, still opens it. `wantedMidiPorts(want, names)` gives the ports a setting picks. A known device is shown by its own name, so `Launchkey MK3 49 LKMK3 MIDI Out` is `Launchkey MK3 49` in `devices`, `device` and the header.
 
-Devices are recognised by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), as they start up with factory settings. Nothing is sent to them and none needs a DAW mode. They come from the makers' documents and other programs' scripts, listed in each profile, and only a Launchkey MK3 49 has been checked on the device: its port names, keys, pads, knobs, faders, wheels, and play, stop, record and loop buttons, but not its other buttons:
+### Supported devices
 
-| Profile                     | Pads       | Controls known                                |
-| --------------------------- | ---------- | --------------------------------------------- |
-| Launchkey MK1/MK2, MK3, MK4 | Channel 10 | Knobs, faders, the buttons under them, others |
-| Launchkey Mini, MK3, MK4    | Channel 10 | Knobs, some buttons                           |
-| Launchpad                   | All of it  |                                               |
-| MPK mini MK3, MPK mini Plus | Channel 10 | Knobs, the Plus's transport buttons           |
-| MPD218, other MPDs          | All of it  | The MPD218's knobs                            |
-| LPD8 (the first)            | All of it  | Knobs                                         |
-| MiniLab 3                   | Channel 10 | Knobs, faders, transport buttons              |
-| KeyStep, KeyStep 37         | None       | The 37's knobs                                |
+Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. Nothing is sent to it, and none needs a DAW mode.
 
-With any other device, notes on channel 10 are pads and the rest are keys, and only the modulation wheel is named. Pads set to the keys' channel can't be told from keys: a MPK mini MK2 is reported to come that way, and its pads have to be set to channel 10. Chords played from a Launchkey's pads in a chord mode count as keys.
+**Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels, and play, stop, record and loop buttons. The buttons under its faders sent nothing, and the rest weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
+
+| Device                                          | Pads              | Controls named                      | Checked on the device |
+| ----------------------------------------------- | ----------------- | ----------------------------------- | --------------------- |
+| Novation Launchkey MK3                          | Channel 10        | Knobs, faders, buttons              | The 49, as above      |
+| Novation Launchkey MK1, MK2, MK4                | Channel 10        | Knobs, faders, buttons              | No                    |
+| Novation Launchkey Mini, Mini MK3, Mini MK4     | Channel 10        | Knobs, some buttons                 | No                    |
+| Novation FLkey                                  | Channel 10        | Knobs, faders                       | No                    |
+| Novation Launchpad                              | All of it         |                                     | No                    |
+| Novation Launch Control XL (not the 3)          | Its buttons       | Knobs, faders, arrow buttons        | No                    |
+| Akai MPK mini MK3, MPK mini Plus                | Channel 10        | Knobs, the Plus's transport buttons | No                    |
+| Akai MPK mini IV                                | Channel 10 \*     | Mod wheel                           | No                    |
+| Akai MPD218, other MPDs                         | All of it         | The MPD218's knobs                  | No                    |
+| Akai LPD8 (the first)                           | All of it         | Knobs                               | No                    |
+| Akai APC Key 25 mk2                             | A port of its own |                                     | No                    |
+| Arturia MiniLab 3                               | Channel 10        | Knobs, faders, transport buttons    | No                    |
+| Arturia KeyLab Essential                        | Channel 10        | Mod wheel                           | No                    |
+| Arturia KeyLab mkII                             | Channel 10 \*     | Mod wheel                           | No                    |
+| Arturia BeatStep (not the Pro)                  | All of it         | Knobs                               | No                    |
+| Arturia KeyStep, KeyStep 37                     | None              | The 37's knobs                      | No                    |
+| M-Audio Oxygen Pro, Oxygen MKV                  | Channel 10 \*     | Mod wheel                           | No                    |
+| M-Audio Keystation MK3                          | None              | Mod wheel                           | No                    |
+| Alesis V49 MKII                                 | Channel 10 \*     | Mod wheel                           | No                    |
+| Nektar Impact LX+, GX                           | Count as keys     | Mod wheel                           | No                    |
+| Native Instruments Komplete Kontrol A, M, S MK2 | None              | Knobs, the S series' buttons        | No                    |
+| Roland A-49                                     | None              | Knobs                               | No                    |
+| Roland SPD-SX                                   | All of it         |                                     | No                    |
+| Korg nanoPAD                                    | All of it         |                                     | No                    |
+| Korg nanoKEY2, microKEY                         | None              | Mod wheel                           | No                    |
+
+\* Its documents don't give the channel, so this is the rule for any device.
+
+- With any other device, notes on channel 10 are pads and the rest are keys, and only the modulation wheel is named. Its other knobs and faders still arrive, as controls without a name.
+- Many controllers keep presets that change what they send, and a profile only fits the one named in it. Those whose documents don't say what their knobs send, or whose presets differ too much, have only their ports and pads known.
+- Pads on the keys' channel can't be told from keys. The Impact LX+ comes that way, and a MPK mini MK2 is reported to. Set the pads to channel 10 on the device to tell them apart.
+- A few devices need a setting first: the Komplete Kontrol its MIDI mode, and the SPD-SX its USB mode set to audio and MIDI.
+- The APC Key 25 mk2's pads are on a port for Live that `auto` leaves out. `--midi "apc key 25 mk2 control"` listens to it instead of the keys.
+- Chords played from a Launchkey's or FLkey's pads in a chord mode count as keys.
+
+**To report a device**, checked or missing, [open an issue](https://github.com/gfargo/tSoundKit/issues/new) with its exact model, your system, and what this prints as you play the lowest and highest key, each pad, and each knob, fader and button from left to right. Run it in a folder where `@gfargo/tsoundkit` and `@julusian/midi` are installed. It only listens, and the first line names every port:
+
+```bash
+node --input-type=module -e "import midi from '@julusian/midi'; import { openMidiInput } from '@gfargo/tsoundkit/midi-input'; const ports = new midi.Input(); console.log(Array.from({ length: ports.getPortCount() }, (_, index) => ports.getPortName(index))); const { input } = await openMidiInput(); input?.listen({ event: (event) => console.log(JSON.stringify(event)) })"
+```
+
+**To add one**, add its profile to `src/midi-profiles.ts` and a fixture to `src/test/midi-profiles.test.ts` that says where each value was read or on which device it was seen. Leave out what neither settles: a control without a name still works, and one with the wrong name doesn't.
 
 ## Exporting WAV files
 

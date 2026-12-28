@@ -323,6 +323,362 @@ const FIXTURES: readonly Fixture[] = [
     controls: { '1 74': 'knob 1', '1 73': 'knob 5', '1 83': 'knob 16' },
     controlsSource: 'KeyStep 37 manual 1.1',
   },
+  {
+    profile: 'FLkey',
+    ports: [
+      {
+        play: ['FLkey 61 FLkey MIDI Out'],
+        side: ['FLkey 61 FLkey DAW Out'],
+        source: 'macOS: a picture in the FLkey 49/61 user guide, p. 11',
+      },
+      {
+        play: ['FLkey Mini MIDI Out'],
+        side: ['FLkey Mini DAW Out'],
+        source: 'macOS: a picture in the FLkey Mini user guide v4, p. 10',
+      },
+      {
+        play: ['FLkey MIDI'],
+        side: ['MIDIIN2 (FLkey MIDI)'],
+        source:
+          "Windows: made up from the guides' MIDIIN2; not confirmed on the device",
+      },
+    ],
+    keys: [1, 2],
+    pads: [10],
+    padsSource:
+      "FLkey 37 user guide v4, p. 39: keys on 1, chords on 2, drums on 10. The Mini's guide says nothing of its own",
+    controls: {
+      '1 21': 'knob 1',
+      '1 28': 'knob 8',
+      '1 71': 'fader 1',
+      '1 79': 'fader 9',
+    },
+    controlsSource:
+      "Novation's Components guide, article 6741279709714; the faders are from a new custom mode",
+  },
+  {
+    profile: 'Launch Control XL',
+    ports: [
+      {
+        play: ['Launch Control XL'],
+        source: "macOS and Windows: programmer's reference guide, p. 3",
+      },
+    ],
+    pads: [1],
+    padsSource:
+      'its buttons send notes on channel 1: Components guide, article 4411807214226',
+    controls: {
+      '1 13': 'knob 1',
+      '1 29': 'knob 9',
+      '1 56': 'knob 24',
+      '1 77': 'fader 1',
+      '1 84': 'fader 8',
+      '1 104': 'button up',
+      '1 107': 'button track right',
+    },
+    controlsSource:
+      'the default user template in the Components guide, article 4411807214226',
+  },
+  {
+    profile: 'APC Key 25 mk2',
+    ports: [
+      { play: ['APC Key 25 mk2 Keys'], source: `macOS and Linux: ${BITWIG}` },
+      { play: ['APC Key 25 mk2'], source: `Windows: ${BITWIG}` },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource:
+      'communication protocol v1.1, p. 15: this port has only the keys and the pedal',
+    controls: { '1 48': '' },
+    controlsSource:
+      'communication protocol v1.1, p. 15: the knobs are on the other port',
+  },
+  {
+    profile: 'APC Key 25 mk2 control port',
+    ports: [
+      {
+        play: [],
+        side: ['APC Key 25 mk2 Control'],
+        source: `macOS and Linux: ${BITWIG}`,
+      },
+      {
+        play: [],
+        side: ['MIDIIN2 (APC Key 25 mk2)'],
+        source: `Windows: ${BITWIG}`,
+      },
+    ],
+    pads: [1],
+    padsSource:
+      'communication protocol v1.1, p. 15: notes 0 to 39 on channel 1',
+    controls: { '1 48': '' },
+    controlsSource: 'communication protocol v1.1, p. 15: relative, so left out',
+  },
+  {
+    profile: 'MPK mini IV',
+    ports: [
+      {
+        play: ['MPK Mini IV MIDI Port'],
+        side: [
+          'MPK Mini IV DAW Port',
+          'MPK Mini IV Plugin Port',
+          'MPK Mini IV Software Control Port',
+          'MPK Mini IV Din Port',
+        ],
+        source: 'macOS: user guide v1.4, p. 8',
+      },
+      {
+        play: ['MPK mini IV'],
+        side: ['MIDIIN2 (MPK mini IV)'],
+        source: `Windows: ${BITWIG}`,
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'not given; the usual rule',
+    controls: { '1 1': 'wheel mod', '1 70': '' },
+    controlsSource: 'the knobs are not given',
+  },
+  {
+    profile: 'KeyLab Essential',
+    ports: [
+      {
+        play: ['Arturia Keylab Essential Midi In'],
+        side: ['Arturia Keylab Essential MIDI IN2'],
+        source: "Arturia's article 4405741101458",
+      },
+      {
+        play: ['KL Essential 49 mk3 MIDI'],
+        side: [
+          'KL Essential 49 mk3 DINTHRU',
+          'KL Essential 49 mk3 MCU/HUI',
+          'KL Essential 49 mk3 ALV',
+        ],
+        source: 'mk3 manual 1.1.6, p. 39',
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'manual 1.0.0, p. 11, and mk3 manual 1.1.6, p. 16',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource:
+      'mk3 manual 1.1.6, p. 13; the knobs and faders are not given',
+  },
+  {
+    profile: 'KeyLab mkII',
+    ports: [
+      {
+        play: ['KeyLab mkII 49 MIDI'],
+        side: ['KeyLab mkII 49 DAW'],
+        source:
+          "macOS: as Arturia's article 4405748362002 calls them, with the size",
+      },
+      {
+        play: ['KeyLab mkII 49'],
+        side: ['MIDIIN2 (KeyLab mkII 49)'],
+        source: `Windows: ${BITWIG}`,
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'the channel is not given; the usual rule',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource: 'manual 2.2.0; the knobs and faders are not given',
+  },
+  {
+    profile: 'BeatStep',
+    ports: [
+      { play: ['Arturia BeatStep'], source: 'the name DrivenByMoss looks for' },
+    ],
+    pads: [1],
+    padsSource:
+      'manual 1.0.1, p. 13 and 37: every pad on the global channel, which is 1',
+    controls: { '1 7': 'knob 1', '1 114': 'knob 9', '1 72': 'knob 16' },
+    controlsSource: 'manual 1.0.1, p. 37',
+  },
+  {
+    profile: 'Oxygen Pro',
+    ports: [
+      {
+        play: ['Oxygen Pro 49 USB MIDI', 'Oxygen Pro 49 MIDI DIN'],
+        side: ['Oxygen Pro 49 MACKIE/HUI', 'Oxygen Pro 49 EDITOR'],
+        source:
+          'macOS: user guide v1.1, p. 110; what is plugged into its MIDI input plays too',
+      },
+      {
+        play: ['Oxygen Pro 49', 'MIDIIN2 (Oxygen Pro 49)'],
+        side: ['MIDIIN3 (Oxygen Pro 49)', 'MIDIIN4 (Oxygen Pro 49)'],
+        source: 'Windows: user guide v1.1, p. 110',
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'the channel is not given; the usual rule',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource: 'user guide v1.1, p. 11; the rest depends on the preset',
+  },
+  {
+    profile: 'Oxygen',
+    ports: [
+      {
+        play: ['Oxygen 49 USB MIDI'],
+        side: ['Oxygen 49 MACKIE/HUI', 'Oxygen 49 EDITOR'],
+        source: 'macOS: Oxygen MKV user guide v1.2, p. 33',
+      },
+      {
+        play: ['Oxygen 49'],
+        side: ['MIDIIN2 (Oxygen 49)', 'MIDIIN3 (Oxygen 49)'],
+        source: 'Windows: Oxygen MKV user guide v1.2, p. 33',
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'the channel is not given; the usual rule',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource: 'the rest depends on the preset',
+  },
+  {
+    profile: 'Keystation MK3',
+    ports: [
+      {
+        play: ['Keystation 49 MK3 Port 1'],
+        side: ['Keystation 49 MK3 Port 2'],
+        source:
+          'macOS: from "Keystation 49 MK3 (Port 2)" in user guide v1.6, p. 5',
+      },
+      {
+        play: ['Keystation 49 MK3'],
+        side: ['MIDIIN2 (Keystation 49 MK3)'],
+        source:
+          'Windows: how it names a second port; not confirmed on the device',
+      },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: 'user guide v1.6: it has none',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource: 'the modulation wheel',
+  },
+  {
+    profile: 'Alesis V49 MKII',
+    ports: [
+      {
+        play: ['V49 MKII'],
+        side: ['V49 MKII EDITOR'],
+        source: 'user guide v1.3, p. 6',
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'the channel is not given; the usual rule',
+    controls: { '1 1': 'wheel mod' },
+    controlsSource:
+      'user guide v1.3, p. 4; the knobs and buttons are not given',
+  },
+  {
+    profile: 'Nektar Impact',
+    ports: [
+      {
+        play: ['Impact LX+ MIDI 1'],
+        side: ['Impact LX+ MIDI 2'],
+        source: "macOS: Nektar's Pro Tools guide for the LX+",
+      },
+      {
+        play: ['IMPACT LX+'],
+        side: ['MIDIIN2 (IMPACT LX+)'],
+        source: "Windows: Nektar's Pro Tools guide for the LX+",
+      },
+      {
+        play: ['Impact GX Port 1'],
+        side: ['Impact GX Port 2'],
+        source: "macOS: Nektar's guide for the GX, Japanese edition, p. 16",
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource:
+      'the LX+ user guide, p. 13: the pads follow the keys, so only pads moved to channel 10 are known',
+    controls: { '1 1': 'wheel mod', '1 74': '' },
+    controlsSource:
+      'the LX+ user guide, p. 22 to 26: the knobs and faders depend on the preset',
+  },
+  {
+    profile: 'Komplete Kontrol',
+    ports: [
+      {
+        play: ['KOMPLETE KONTROL A25 MIDI'],
+        side: ['Komplete Kontrol A DAW'],
+        source: BITWIG,
+      },
+      {
+        play: ['Komplete Kontrol M32 MIDI'],
+        side: ['Komplete Kontrol M DAW'],
+        source: `M32 manual (10/2021), p. 22, and ${BITWIG}`,
+      },
+      {
+        play: ['KOMPLETE KONTROL - 1'],
+        side: ['Komplete Kontrol DAW - 1'],
+        source: `S-Series MK2 manual (04/2022), p. 29, and ${BITWIG}`,
+      },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: 'the manuals: none has any',
+    controls: {
+      '1 14': 'knob 1',
+      '1 21': 'knob 8',
+      '1 112': 'button 1',
+      '1 119': 'button 8',
+    },
+    controlsSource:
+      'A-Series manual (04/2022), p. 31, and M32 manual (10/2021), p. 30: pictures of Template 1; S-Series MK2 manual (04/2022), p. 79, for use without a computer',
+  },
+  {
+    profile: 'Roland A-49',
+    ports: [
+      {
+        play: ['A-Series Keyboard'],
+        source: "with Roland's driver: user manual, p. 18",
+      },
+      { play: ['A-49'], source: 'its product name' },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: 'user manual: it has none',
+    controls: { '1 74': 'knob 1', '1 71': 'knob 2', '1 1': 'wheel mod' },
+    controlsSource: 'user manual, p. 24',
+  },
+  {
+    profile: 'Roland SPD-SX',
+    ports: [{ play: ['SPD-SX'], source: 'its product name' }],
+    pads: [10],
+    padsSource: "Roland's article 209535646: pads 1 to 9 are notes 60 to 68",
+    controls: {},
+    controlsSource: 'it sends none of note',
+  },
+  {
+    profile: 'nanoPAD',
+    ports: [
+      { play: ['nanoPAD2 PAD'], source: "macOS: owner's manual" },
+      { play: ['nanoPAD2'], source: "Windows: owner's manual" },
+    ],
+    pads: [1, 10],
+    padsSource: 'the whole device is pads',
+    controls: {},
+    controlsSource: 'the X-Y pad is not given',
+  },
+  {
+    profile: 'nanoKEY2/microKEY',
+    ports: [
+      { play: ['nanoKEY2 KEYBOARD'], source: "macOS: owner's manual" },
+      { play: ['microKEY KEYBOARD'], source: "macOS: owner's manual" },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: "the owner's manuals: neither has any",
+    controls: { '1 1': 'wheel mod' },
+    controlsSource:
+      "nanoKEY2 parameter guide: the MOD button; microKEY owner's manual: the wheel",
+  },
 ]
 
 for (const fixture of FIXTURES) {
@@ -340,7 +696,9 @@ for (const fixture of FIXTURES) {
       }
     }
 
-    const profile = midiProfile(fixture.ports[0]!.play[0]!)
+    const profile = midiProfile(
+      [...fixture.ports[0]!.play, ...(fixture.ports[0]!.side ?? [])][0]!
+    )
     for (const channel of fixture.keys ?? []) {
       t.is(midiSource(profile, channel - 1), 'keys', `channel ${channel}`)
     }
@@ -378,7 +736,7 @@ test('an unknown device: channel 10 is pads, and only the mod wheel is known', (
 })
 
 test("an unknown device's DAW port is left out only beside one to play", (t) => {
-  const ports = ['Oxygen Pro 49 USB MIDI', 'Oxygen Pro 49 Mackie/HUI']
+  const ports = ['Some Keys 49 MIDI', 'Some Keys 49 Mackie/HUI']
   t.deepEqual(wantedMidiPorts('auto', ports), [ports[0]!])
   t.deepEqual(wantedMidiPorts('auto', [ports[1]!]), [ports[1]!])
   t.false(isMidiSidePort('My DAW'))
@@ -391,8 +749,24 @@ test("an unknown device's DAW port is left out only beside one to play", (t) => 
   ])
 })
 
-test('models whose pads cannot be told apart have no profile', (t) => {
-  for (const port of ['MPKmini2', 'Arturia MiniLab mkII', 'LPD8 mk2']) {
+test('models that no document settles have no profile', (t) => {
+  for (const port of [
+    'MPKmini2',
+    'Arturia MiniLab mkII',
+    'LPD8 mk2',
+    'nanoKONTROL2',
+    'nanoKEY Studio',
+    'Launch Control XL 3',
+    'BeatStep Pro',
+  ]) {
     t.is(midiProfile(port), undefined, `${port} has one`)
   }
+})
+
+test('the third port of a Launchpad Pro MK3 is for a DAW', (t) => {
+  // Programmer's reference guide, p. 6.
+  t.deepEqual(
+    wantedMidiPorts('auto', ['LPProMK3 MIDI', 'MIDIIN3 (LPProMK3 MIDI)']),
+    ['LPProMK3 MIDI']
+  )
 })

@@ -290,7 +290,7 @@ export const midiDeviceName = (port: string): string => {
 What makers put after a device's name for the port to play from.
 */
 const PLAYING_PORT =
-  /(?: (?:lkmk\d|lk mini|launchkey|lpx|lpminimk3))? midi(?: (?:out|port))?$/iv
+  /(?: (?:lkmk\d|lk mini|launchkey|flkey|lpx|lpminimk3|lppromk3|usb))? midi(?: (?:out|port))?$/iv
 
 /**
 ALSA's loopback, which is always there and isn't a device.
