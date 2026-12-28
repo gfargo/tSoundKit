@@ -1,3 +1,4 @@
+import process from 'node:process'
 import test from 'ava'
 import {
   MidiInput,
@@ -344,6 +345,135 @@ test('a device in use is named once and tried again when plugged in again', (t) 
   t.deepEqual(input.devices, ['Keys'])
   input.close()
 })
+
+/**
+Keep the process from running for long enough to have been stopped.
+*/
+const stayAway = () => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100)
+}
+
+const until = async (done: () => boolean) => {
+  while (!done()) {
+    // eslint-disable-next-line no-await-in-loop -- one look after another
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5)
+    })
+  }
+}
+
+test.serial(
+  'leaves out what was played while the process was stopped',
+  async (t) => {
+    const midi = fakeMidi('Keys')
+    const { input, heard, events } = listening(midi)
+    midi.send('Keys', 0x90, 60, 80)
+    midi.send('Keys', 0x90, 61, 80)
+    midi.send('Keys', 0x90, 62, 80)
+    midi.send('Keys', 0xb0, 64, 127)
+    events.length = 0
+
+    // What waited comes in before the signal, as from the native module.
+    stayAway()
+    midi.send('Keys', 0x80, 60, 0)
+    midi.send('Keys', 0x90, 61, 80)
+    midi.send('Keys', 0xb0, 64, 0)
+    midi.send('Keys', 0xb0, 64, 127)
+    midi.send('Keys', 0xb0, 64, 0)
+    for (const note of [70, 71]) {
+      midi.send('Keys', 0x90, note, 80)
+      midi.send('Keys', 0x80, note, 0)
+    }
+
+    midi.send('Keys', 0x90, 72, 80)
+    midi.send('Keys', 0xb0, 21, 99)
+    midi.send('Keys', 0xe0, 0, 100)
+    midi.send('Keys', 0xe0, 0, 64)
+    t.deepEqual(heard(), [])
+    process.emit('SIGCONT')
+    t.deepEqual(heard(), ['noteOff 60', 'noteOff 61', 'pedal up'])
+
+    // And some after it.
+    midi.send('Keys', 0x90, 73, 80)
+    midi.send('Keys', 0xb0, 1, 50)
+    midi.send('Keys', 0xb0, 1, 40)
+    await until(() => events.length > 4)
+    t.deepEqual(heard().slice(3), ['pitchBend', 'control'])
+    t.like(events[3], { value: 0 })
+    t.like(events[4], { controller: 1, value: 40 })
+
+    // From here on it plays as before, with one note off for each note on.
+    events.length = 0
+    midi.send('Keys', 0x80, 61, 0)
+    midi.send('Keys', 0x80, 72, 0)
+    midi.send('Keys', 0x80, 73, 0)
+    midi.send('Keys', 0x80, 62, 0)
+    midi.send('Keys', 0x90, 74, 80)
+    t.deepEqual(heard(), ['noteOff 62', 'noteOn 74'])
+    input.close()
+  }
+)
+
+test.serial('a pedal down when the process goes on is down once', async (t) => {
+  const midi = fakeMidi('Keys')
+  const { input, heard } = listening(midi)
+  process.emit('SIGCONT')
+  midi.send('Keys', 0xb0, 64, 127)
+  midi.send('Keys', 0xb0, 64, 0)
+  midi.send('Keys', 0xb0, 64, 127)
+  t.deepEqual(heard(), [])
+  await until(() => input.pedalDown)
+  t.deepEqual(heard(), ['pedal down'])
+  input.close()
+})
+
+test.serial(
+  'plays everything, in order, when the process was only busy',
+  async (t) => {
+    const midi = fakeMidi('Keys')
+    const { input, heard } = listening(midi)
+    stayAway()
+    midi.send('Keys', 0x90, 60, 80)
+    midi.send('Keys', 0x80, 60, 0)
+    midi.send('Keys', 0x90, 62, 80)
+    await until(() => heard().length > 2)
+    t.deepEqual(heard(), ['noteOn 60', 'noteOff 60', 'noteOn 62'])
+    input.close()
+  }
+)
+
+test.serial(
+  'someone already playing is heard soon after the process goes on',
+  async (t) => {
+    const midi = fakeMidi('Keys')
+    const { input, heard } = listening(midi)
+    process.emit('SIGCONT')
+    await until(() => {
+      midi.send('Keys', 0x90, 60, 80)
+      return heard().length > 0
+    })
+    t.is(heard()[0], 'noteOn 60')
+    input.close()
+  }
+)
+
+test.serial(
+  'closing while the process goes on again leaves nothing behind',
+  async (t) => {
+    const listeners = process.listenerCount('SIGCONT')
+    const midi = fakeMidi('Keys')
+    const { input, heard } = listening(midi)
+    midi.send('Keys', 0x90, 60, 80)
+    process.emit('SIGCONT')
+    midi.send('Keys', 0xb0, 64, 127)
+    input.close()
+    t.is(process.listenerCount('SIGCONT'), listeners)
+    await new Promise((resolve) => {
+      setTimeout(resolve, 150)
+    })
+    t.deepEqual(heard(), ['noteOn 60', 'noteOff 60'])
+  }
+)
 
 test('closing lets go of everything, so the process can end', (t) => {
   const midi = fakeMidi('A', 'B')
