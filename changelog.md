@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/gfargo/tSoundKit/compare/v0.33.0...v0.34.0) (2026-12-28)
+
+
+### 🌟 New Features
+
+* tell a MIDI controller's keys, pads and knobs apart ([#182](https://github.com/gfargo/tSoundKit/issues/182)) ([85b5a96](https://github.com/gfargo/tSoundKit/commit/85b5a96392421d6e8d16d94fad96afe2fb126ae0))
+
 ## [0.33.0](https://github.com/gfargo/tSoundKit/compare/v0.32.2...v0.33.0) (2026-12-28)
 
 
