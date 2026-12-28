@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/gfargo/tSoundKit/compare/v0.32.2...v0.33.0) (2026-12-28)
+
+
+### 🌟 New Features
+
+* play from MIDI keyboards (@gfargo/tsoundkit/midi-input) ([#180](https://github.com/gfargo/tSoundKit/issues/180)) ([692a4c0](https://github.com/gfargo/tSoundKit/commit/692a4c062069f1946db5f33329e036f89ec255cd))
+
 ## [0.32.2](https://github.com/gfargo/tSoundKit/compare/v0.32.1...v0.32.2) (2026-12-21)
 
 
