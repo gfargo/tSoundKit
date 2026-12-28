@@ -1348,6 +1348,15 @@ const parseSlot = (
       continue
     }
 
+    // JSON writes NaN as null. Neither says anything about the setting, so
+    // it goes back to its default.
+    if (
+      param.kind === 'number' &&
+      (setting === null || Number.isNaN(setting))
+    ) {
+      continue
+    }
+
     const parsed = parseSetting(param, setting)
     if (Array.isArray(parsed)) {
       problems.push(...parsed.map((problem) => `${where} ${problem}`))
@@ -1365,7 +1374,8 @@ const parseSlot = (
 
 /**
 A chain from JSON as saved, checked: unknown effects and settings are
-left out, numbers clamped into range. `problems` says what was wrong in
+left out, numbers clamped into range, and a number saved as null or NaN
+goes back to its default without a word. `problems` says what was wrong in
 words; the chain that comes back is always safe to load.
 */
 export const parseChain = (

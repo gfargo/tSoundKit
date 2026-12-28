@@ -1824,7 +1824,7 @@ A compressor or duck can listen to a sidechain instead of its own input: pass th
 
 ### Chains and looks
 
-A `Chain` runs effects in order, with any of them bypassed, and saves as plain JSON with only the settings that differ from the defaults. `parseChain` reads one back, leaves out unknown effects and settings, clamps numbers into range and lists what was wrong:
+A `Chain` runs effects in order, with any of them bypassed, and saves as plain JSON with only the settings that differ from the defaults. `parseChain` reads one back, leaves out unknown effects and settings, clamps numbers into range and lists what was wrong. A number saved as `null`, which is how JSON writes `NaN`, goes back to its default:
 
 ```ts
 import { Chain, LOOKS, parseChain } from '@gfargo/tsoundkit/fx'

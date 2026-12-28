@@ -11,6 +11,8 @@ import {
   EFFECT_KINDS,
   EFFECT_PARAMS,
   type Filter,
+  type FxParam,
+  type FxValue,
   LOOKS,
   parseChain,
   stepParam,
@@ -107,6 +109,54 @@ test('steps a setting along its knob', (t) => {
   const mix = EFFECT_PARAMS.reverb.find((param) => param.key === 'mix')!
   t.is(stepParam(mix, 0.3, 1), 0.32)
   t.is(stepParam(mix, 0, -1), 0)
+})
+
+test('steps every setting from end to end, whatever its knob starts at', (t) => {
+  const sweep = (param: FxParam, from: number, to: number, big: boolean) => {
+    const direction = Math.sign(to - from)
+    let value = from
+    for (let presses = 0; value !== to && presses < 200; presses++) {
+      const next = stepParam(param, value, direction, big) as number
+      t.true((next - value) * direction > 0, `${param.key} stuck at ${value}`)
+      value = next
+    }
+
+    t.is(value, to, param.key)
+  }
+
+  for (const param of Object.values(EFFECT_PARAMS).flat()) {
+    if (param.kind === 'choice') {
+      continue
+    }
+
+    for (const big of [false, true]) {
+      sweep(param, param.min, param.max, big)
+      sweep(param, param.max, param.min, big)
+    }
+  }
+})
+
+test('pre-delay, which starts at 0, moves by an even share of its range', (t) => {
+  const predelay = EFFECT_PARAMS.reverb.find(({ key }) => key === 'predelay')!
+  t.is(stepParam(predelay, 10, 1), 15)
+  t.is(stepParam(predelay, 10, -1), 5)
+  t.is(stepParam(predelay, 0, 1, true), 25)
+  t.is(stepParam(predelay, 250, 1), 250)
+})
+
+test('a setting that is not a number steps from its default', (t) => {
+  for (const kind of EFFECT_KINDS) {
+    for (const param of EFFECT_PARAMS[kind]) {
+      if (param.kind === 'choice') {
+        continue
+      }
+
+      const expected = stepParam(param, param.default, 1)
+      for (const broken of [NaN, null as unknown as FxValue]) {
+        t.is(stepParam(param, broken, 1), expected, `${kind} ${param.key}`)
+      }
+    }
+  }
 })
 
 test('silence stays silent and every output is a number', (t) => {
@@ -368,6 +418,20 @@ test('reading a chain says what was wrong', (t) => {
   t.is(problems.length, 5)
   t.true(problems[0]!.includes('newer version'))
   t.true(problems[1]!.startsWith('Slot 1 has an unknown effect'))
+})
+
+test('a number saved as NaN goes back to its default and the rest is kept', (t) => {
+  // JSON writes NaN as null.
+  for (const predelay of [NaN, null]) {
+    const { chain, problems } = parseChain({
+      version: CHAIN_VERSION,
+      slots: [{ effect: 'reverb', params: { predelay, decay: 5 } }],
+    })
+    t.deepEqual(problems, [])
+    t.deepEqual(chain.slots, [{ effect: 'reverb', params: { decay: 5 } }])
+    const [slot] = new Chain(context, chain).slots
+    t.is(slot!.effect.get('predelay'), 10)
+  }
 })
 
 test('every look loads cleanly', (t) => {

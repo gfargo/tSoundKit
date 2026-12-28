@@ -31,7 +31,8 @@ export type FxNumberParam = {
   readonly default: number
   /**
   `log` when each doubling should take an equal share of a knob, as for
-  frequencies and times.
+  frequencies and times. One with a `min` of 0 can't, as no number of
+  halvings reaches 0: it is stepped evenly instead.
   */
   readonly curve: 'linear' | 'log'
   /**
@@ -108,7 +109,8 @@ export const mixParam = (fallback: number) =>
 
 /**
 Move a setting `steps` presses up or down its knob, Shift-sized when `big`,
-and for a choice to the next or previous one, round the end.
+and for a choice to the next or previous one, round the end. A number that
+isn't one, such as a NaN that was saved, steps from the default.
 */
 export const stepParam = (
   param: FxParam,
@@ -124,14 +126,19 @@ export const stepParam = (
     ]!
   }
 
-  const size = big ? param.bigStep : param.step
-  const current = typeof value === 'number' ? value : param.default
-  if (param.curve === 'log') {
+  const share = big ? param.bigStep : param.step
+  const current = clampParam(
+    param,
+    Number.isFinite(value) ? (value as number) : param.default
+  )
+  if (param.curve === 'log' && param.min > 0) {
     const span = Math.log(param.max / param.min)
-    const position = Math.log(current / param.min) / span + steps * size
+    const position = Math.log(current / param.min) / span + steps * share
     return clampParam(param, param.min * Math.exp(position * span))
   }
 
+  // A log curve's step is a share of the knob, a linear one's is an amount.
+  const size = param.curve === 'log' ? share * (param.max - param.min) : share
   const raw = current + steps * size
   return clampParam(param, Number((Math.round(raw / size) * size).toFixed(4)))
 }
