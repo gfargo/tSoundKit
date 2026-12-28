@@ -10,6 +10,7 @@ import {
   type MidiProfile,
   type MidiSource,
 } from './midi-profiles.js'
+import { checkAway, RESUME_SIGNAL_MS, watchResume } from './resume-watch.js'
 
 export {
   MIDI_PROFILES,
@@ -181,6 +182,10 @@ export type MidiInputMessage =
   | { type: 'pitchBend'; channel: number; value: number }
 
 const SUSTAIN = 64
+/**
+Pedals that say how far down they are count from half way.
+*/
+const PEDAL_DOWN = 64
 const ALL_SOUND_OFF = 120
 const RESET_CONTROLLERS = 121
 /**
@@ -356,6 +361,19 @@ type OpenPort = {
 type HeldNote = NoteEvent & { readonly port: OpenPort }
 
 /**
+A message as it came from a port.
+*/
+type Heard = { readonly port: OpenPort; readonly bytes: ArrayLike<number> }
+
+/**
+After the process was stopped, what was played meanwhile comes in all at
+once. It has all come when nothing has for `CAUGHT_UP_MS`, or after
+`CATCH_UP_MS` at most, for someone who is playing by then.
+*/
+const CAUGHT_UP_MS = 100
+const CATCH_UP_MS = 500
+
+/**
 The part of a controller that a control belongs to.
 */
 const groupOf = (control: MidiControl | undefined): MidiGroup => {
@@ -431,6 +449,21 @@ export class MidiInput {
   private nextPort = 0
   private readonly portIds = new Map<OpenPort, number>()
   private closed = false
+  private readonly stopWatching: () => void
+  /**
+  What came in since the process was found to have been away, until it is
+  known whether it was stopped.
+  */
+  private waiting: Heard[] | undefined
+  private waitTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+  While what was played with the process stopped comes in: where the pedals
+  and wheels were left, to hand on at the end.
+  */
+  private missed: Map<string, Heard> | undefined
+  private missedSince = 0
+  private lastMissed = 0
+  private missedTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly driver: MidiDriver,
@@ -448,6 +481,14 @@ export class MidiInput {
       this.look()
     }, pollMs)
     this.timer.unref()
+    this.stopWatching = watchResume({
+      away: () => {
+        this.wait()
+      },
+      resumed: () => {
+        this.catchUp()
+      },
+    })
   }
 
   /**
@@ -580,6 +621,9 @@ export class MidiInput {
 
     this.closed = true
     clearInterval(this.timer)
+    clearTimeout(this.waitTimer)
+    clearTimeout(this.missedTimer)
+    this.stopWatching()
     for (const port of this.ports) {
       this.letGo(port)
     }
@@ -643,6 +687,146 @@ export class MidiInput {
   }
 
   private hear(port: OpenPort, bytes: ArrayLike<number>): void {
+    checkAway()
+    if (this.waiting) {
+      this.waiting.push({ port, bytes })
+    } else if (this.missed) {
+      this.miss(this.missed, port, bytes)
+    } else {
+      this.play(port, bytes)
+    }
+  }
+
+  /**
+  Hold on to what comes in until it is known whether the process was stopped.
+  If it was only busy, it is all played after all.
+  */
+  private wait(): void {
+    if (this.waiting !== undefined || this.missed !== undefined) {
+      return
+    }
+
+    this.waiting = []
+    this.waitTimer = setTimeout(() => {
+      const waiting = this.waiting ?? []
+      this.waiting = undefined
+      for (const { port, bytes } of waiting) {
+        this.play(port, bytes)
+      }
+    }, RESUME_SIGNAL_MS)
+    this.waitTimer.unref()
+  }
+
+  /**
+  The process was stopped and goes on: leave out what was played meanwhile.
+  */
+  private catchUp(): void {
+    clearTimeout(this.waitTimer)
+    const waiting = this.waiting ?? []
+    this.waiting = undefined
+    const missed = this.missed ?? new Map<string, Heard>()
+    this.missed = missed
+    this.missedSince = performance.now()
+    this.lastMissed = this.missedSince
+    for (const { port, bytes } of waiting) {
+      this.miss(missed, port, bytes)
+    }
+
+    this.waitUntilCaughtUp()
+  }
+
+  private waitUntilCaughtUp(): void {
+    clearTimeout(this.missedTimer)
+    this.missedTimer = setTimeout(() => {
+      // On a busy machine this can be due before messages that are there
+      // already: let those in first.
+      setImmediate(() => {
+        this.checkCaughtUp()
+      })
+    }, CAUGHT_UP_MS)
+    this.missedTimer.unref()
+  }
+
+  private checkCaughtUp(): void {
+    const { missed } = this
+    if (!missed || this.closed) {
+      return
+    }
+
+    const now = performance.now()
+    if (
+      now - this.lastMissed < CAUGHT_UP_MS &&
+      now - this.missedSince < CATCH_UP_MS
+    ) {
+      this.waitUntilCaughtUp()
+      return
+    }
+
+    this.missed = undefined
+    for (const { port, bytes } of missed.values()) {
+      this.play(port, bytes)
+    }
+  }
+
+  /**
+  Take a message from while the process was stopped. Notes and pedals let go
+  of are let go of now, so nothing rings on. Notes struck, knobs and buttons
+  are left out. A pedal put down, and a wheel moved, count only as they were
+  left in the end, so those are kept in `missed`.
+  */
+  private miss(
+    missed: Map<string, Heard>,
+    port: OpenPort,
+    bytes: ArrayLike<number>
+  ): void {
+    this.lastMissed = performance.now()
+    const message = readMidiMessage(bytes)
+    if (!message) {
+      return
+    }
+
+    const { type, channel } = message
+    const keyFor = (what: number | string) =>
+      `${this.portIds.get(port)} ${channel} ${what}`
+    switch (type) {
+      case 'noteOn': {
+        // Struck again, so it was let go of.
+        const key = this.keyOf(port, channel, message.note)
+        this.releaseNotes((held) => held.key === key)
+        break
+      }
+
+      case 'noteOff': {
+        this.play(port, bytes)
+        break
+      }
+
+      case 'pitchBend': {
+        missed.set(keyFor(type), { port, bytes })
+        break
+      }
+
+      case 'control': {
+        const { controller, value } = message
+        if (controller === SUSTAIN && value >= PEDAL_DOWN) {
+          missed.set(keyFor(SUSTAIN), { port, bytes })
+        } else if (controller === RESET_CONTROLLERS || controller === SUSTAIN) {
+          missed.delete(keyFor(SUSTAIN))
+          this.play(port, bytes)
+        } else if (controller >= ALL_SOUND_OFF) {
+          this.play(port, bytes)
+        } else if (
+          midiControl(port.profile, channel, controller)?.kind === 'wheel'
+        ) {
+          missed.set(keyFor(controller), { port, bytes })
+        }
+
+        break
+      }
+    }
+  }
+
+  private play(port: OpenPort, bytes: ArrayLike<number>): void {
     const message = this.portIds.has(port) ? readMidiMessage(bytes) : undefined
     if (!message) {
       return
@@ -701,8 +885,7 @@ export class MidiInput {
       this.changePedals(() => {
         const channels = this.pedals.get(port) ?? new Set()
         this.pedals.set(port, channels)
-        // Pedals that say how far down they are count from half way.
-        if (controller === SUSTAIN && value >= 64) {
+        if (controller === SUSTAIN && value >= PEDAL_DOWN) {
           channels.add(channel)
         } else {
           channels.delete(channel)
