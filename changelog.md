@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/gfargo/tSoundKit/compare/v0.34.1...v0.35.0) (2026-12-28)
+
+
+### 🌟 New Features
+
+* know more MIDI controllers, and fix gaps in MIDI input ([#188](https://github.com/gfargo/tSoundKit/issues/188)) ([1a073ee](https://github.com/gfargo/tSoundKit/commit/1a073eee4239966e9bd8592458c3069967856445))
+
 ## [0.34.1](https://github.com/gfargo/tSoundKit/compare/v0.34.0...v0.34.1) (2026-12-28)
 
 
