@@ -97,7 +97,7 @@ const FIXTURES: readonly Fixture[] = [
       'user guide v6; channel 1 seen on a Launchkey MK3 49 (2026-12-28)',
     pads: [10],
     padsSource:
-      'Launchkey MK3 user guide v6: drums on channel 10, chords on channel 2',
+      'Launchkey MK3 user guide v6: drums on channel 10, chords on channel 2; channel 10 seen on a Launchkey MK3 49 (2026-12-28), notes 36 to 39 and 44 to 47 along the bottom, 40 to 43 and 48 to 51 along the top',
     controls: {
       '1 21': 'knob 1',
       '1 28': 'knob 8',
@@ -113,7 +113,7 @@ const FIXTURES: readonly Fixture[] = [
       '16 118': 'button loop',
     },
     controlsSource:
-      "Launchkey MK3 programmer's reference guide v1, p. 5 (channel 16), and the factory custom modes in Novation's Components guide, article 360014619639",
+      "Launchkey MK3 programmer's reference guide v1, p. 5 (channel 16), and the factory custom modes in Novation's Components guide, article 360014619639; the knobs, faders, play, stop, record, loop and mod wheel seen on a Launchkey MK3 49 (2026-12-28), the other buttons not",
   },
   {
     profile: 'Launchkey MK4',
