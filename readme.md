@@ -29,7 +29,7 @@ tSoundKit needs Node.js 22 or newer.
 npm install @gfargo/tsoundkit
 ```
 
-Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/calibrate` (its screen), `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`.
+Each part is its own entry point, so an app loads only what it imports. `ink` and `react` are optional peer dependencies, needed only for `@gfargo/tsoundkit/ink`, `@gfargo/tsoundkit/app-help`, `@gfargo/tsoundkit/start`, `@gfargo/tsoundkit/calibrate` (its screen), `@gfargo/tsoundkit/keys` and `@gfargo/tsoundkit/keymap`. `@julusian/midi` is one too, needed only to open devices with `@gfargo/tsoundkit/midi-input`.
 
 | Import                          | What it does                                                                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -52,6 +52,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
+| `@gfargo/tsoundkit/midi-input`  | Play from a MIDI keyboard: notes, the sustain pedal and knobs as events, from devices plugged in now or later, without failing where there is no MIDI           |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
 | `@gfargo/tsoundkit/tempo`       | Tap tempo that behaves the same in every app                                                                                                                    |
@@ -700,6 +701,36 @@ import { fileStamp, writeNewFile } from '@gfargo/tsoundkit/midi'
 writeNewFile(directory, `pattern-a-${fileStamp()}`, '.mid', bytes) // pattern-a-20261214-093005.mid
 ```
 
+## Playing from a MIDI keyboard
+
+`openMidiInput` listens to the MIDI devices plugged in, and connects to one plugged in later. It needs the native module `@julusian/midi`, an optional peer dependency: an app that takes MIDI lists it in its `optionalDependencies`, so an install where it can't be built or loaded still works, without MIDI.
+
+```ts
+import { midiPart, openMidiInput } from '@gfargo/tsoundkit/midi-input'
+
+const { input, problem } = await openMidiInput({ want: settings.midi })
+if (problem) board.problem(problem)
+
+const stop = input?.listen({
+  event(event) {
+    // 'noteOn' (note, velocity 1-127, key), 'noteOff' (note, key),
+    // 'pedal' (down), 'control' (controller, value) or 'pitchBend' (-1 to 1)
+  },
+  devices({ connected, gone }) {},
+  problem(text) {},
+})
+midiPart(input?.devices ?? []) // a header part: 'midi: KeyStep 37'
+input?.close() // on the way out: an open device keeps the process alive
+```
+
+`want` is the shared `midi` setting: `auto` (the default) for every device, `off` for none, or part of a device's name in any case. `midiReason` checks it. With `auto`, a machine without MIDI isn't a problem and nothing is said; a device asked for by name that can't play is named in `problem`.
+
+- Every `noteOn` is followed by exactly one `noteOff` with the same `key`, even when a pad sends two in a row or the device is unplugged with keys down. `key` tells the same note on two devices or channels apart, so keep held notes by it.
+- `pedal` comes only when the pedal goes down or up, not for each step of one that says how far down it is, and with several pedals it is down while any of them is.
+- "All notes off" lets go of its channel's notes. Clocks, aftertouch and program changes are left out.
+- Devices are looked for every second (`pollMs`). One in use by another app, as Windows allows only one, is named once and tried again when it is plugged in again.
+- On Linux it needs ALSA's sequencer (`/dev/snd/seq`), and `auto` leaves out the "Midi Through" loopback.
+
 ## Exporting WAV files
 
 A WAV export from a key has to render minutes of audio while the app keeps playing and drawing. `exportWav` does it a slice at a time: it runs the app's own render, encodes the audio as a 16-bit WAV file, again a slice at a time, and writes it with `writeFileAtomicAsync`, so the sound plays on and a crash never leaves half a file. Between slices it gives the event loop a turn (`breathe`, a `setImmediate`), so the screen never freezes. One encoder carries its dither on from slice to slice, so the file is the same, byte for byte, as `encodeWav` makes in one go.
@@ -776,7 +807,7 @@ const options = mergeOptions(
 updateSettings(file, { latency: 0.062 }) // keeps everything else in the file
 ```
 
-`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)), and `exportFolder` (where exports go, see [Saved files and exports](#saved-files-and-exports)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
+`SHARED_SETTINGS` names the ones every app has read from the start: `output`, `stream`, `player` and `latency` (in seconds). `ALL_SHARED_SETTINGS` adds the newer shared ones: `playerBuffer`, `keys` (the user's keys for the shared actions, see [Letting users move the shared keys](#letting-users-move-the-shared-keys)), `exportFolder` (where exports go, see [Saved files and exports](#saved-files-and-exports)), and `midi` (which MIDI devices play the app, see [Playing from a MIDI keyboard](#playing-from-a-midi-keyboard)). They stay out of `SHARED_SETTINGS` so an app that spreads it, or checks every name in it, builds and reads its file as before; an app takes a newer one by name, as in `{ ...SHARED_SETTINGS, playerBuffer: ALL_SHARED_SETTINGS.playerBuffer }`. `keys` is the one shared setting whose value is a JSON object (kind `object` in a schema).
 
 `playerBuffer` makes the sound player's own buffer bigger, from 1 (each player's own size, the default) to `MAX_PLAYER_BUFFER` (4) times, so a slow machine can trade a little delay for fewer dropouts. Pass it on as `bufferScale` wherever the app makes its players:
 
