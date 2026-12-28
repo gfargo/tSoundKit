@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.34.1](https://github.com/gfargo/tSoundKit/compare/v0.34.0...v0.34.1) (2026-12-28)
+
+
+### 🐞 Bug Fixes
+
+* leave out MIDI notes played while the app is suspended ([#185](https://github.com/gfargo/tSoundKit/issues/185)) ([3bea1f4](https://github.com/gfargo/tSoundKit/commit/3bea1f43a093f754b0a905e566c67f19f9e39f11))
+* step the reverb's pre-delay without it turning into NaN ([#184](https://github.com/gfargo/tSoundKit/issues/184)) ([6dfea60](https://github.com/gfargo/tSoundKit/commit/6dfea6007c3693beea077f3cad7c479b6b674107))
+
+
+### 📝 Documentation
+
+* say what has been checked on a Launchkey MK3 49 ([#186](https://github.com/gfargo/tSoundKit/issues/186)) ([6739b06](https://github.com/gfargo/tSoundKit/commit/6739b060b5919ea7c24b4e5b5459d9da7f4d8c31))
+
 ## [0.34.0](https://github.com/gfargo/tSoundKit/compare/v0.33.0...v0.34.0) (2026-12-28)
 
 
