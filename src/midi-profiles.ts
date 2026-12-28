@@ -8,8 +8,9 @@ Each profile lists the documents it was read from; one that only says every
 note comes from a pad, as its maker sells it as a pad grid, has none. Only a
 Launchkey MK3 49 has been checked, on a Mac: its port names, keys, pads, knobs,
 faders and wheels, and its play, stop, record and loop buttons, are as given
-here. Its other buttons, the ones under the faders too, and the other devices
-haven't been. The fixtures in `test/midi-profiles.test.ts` say where each value
+here. The buttons under its faders sent nothing. Its other buttons and the other
+devices haven't been checked. Many controllers keep presets, and one that was
+changed sends something else. The fixtures in `test/midi-profiles.test.ts` say where each value
 was read.
 */
 
@@ -88,7 +89,17 @@ names can be cut short.
 */
 const LAUNCHKEY_DAW = /\bincontrol\b|\bdaw\b|\bmidi ?in2\b|\(port 2\)| \d+:1$/iv
 
+/**
+The second port of other makers' controllers, by what the system calls it.
+*/
+const SECOND_PORT = /\bmidi ?in ?2\b|\bport ?2\b| \d+:1$/iv
+
 const NOVATION = 'https://fael-downloads-prod.focusrite.com/customer/prod'
+const INMUSIC = 'https://cdn.inmusicbrands.com'
+const ARTURIA = 'https://dl.arturia.net/products'
+const ARTURIA_HELP = 'https://support.arturia.com/hc/en-us/articles'
+const KORG = 'https://cdn.korg.com/us/support/download/files'
+const NI = 'https://docs.native-instruments.com/pdf-guides'
 const NOVATION_HELP = 'https://support.novationmusic.com/hc/en-gb/articles'
 
 const LAUNCHKEY_MK4_SOURCES = [
@@ -208,6 +219,9 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
       },
       { kind: 'knob', controllers: row(21, 8) },
       { kind: 'fader', controllers: row(71, 9) },
+      // From the custom mode Novation's Components starts with. They sent
+      // nothing on a real one as it was switched on, and no document says
+      // which mode they need: likely a fader custom mode picked with Shift.
       { kind: 'button', controllers: row(11, 9) },
       MOD_WHEEL,
     ],
@@ -254,6 +268,51 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     ],
   },
   {
+    // The Mini's guide doesn't give its pads' channel. The faders, of the 49
+    // and 61, are from the custom mode Components starts with.
+    name: 'FLkey',
+    match: /\bflkey\b/iv,
+    skip: LAUNCHKEY_DAW,
+    controls: [
+      { kind: 'knob', controllers: row(21, 8) },
+      { kind: 'fader', controllers: row(71, 9) },
+      MOD_WHEEL,
+    ],
+    sources: [
+      `${NOVATION}/downloads/FLkey%2037%20User%20Guide%20v4%20English%20-%20EN.pdf`,
+      `${NOVATION}/downloads/flkey_49_61_user_guide-pdf-en.pdf`,
+      `${NOVATION}/downloads/FLkey%20Mini%20User%20Guide%20v4%20English%20-%20EN_1.pdf`,
+      `${NOVATION_HELP}/6741279709714`,
+    ],
+  },
+  {
+    // As its first user template has it. Its buttons send notes, which aren't
+    // for playing a tune, so they count as pads.
+    name: 'Launch Control XL',
+    match: /\blaunch control xl\b(?! 3)/iv,
+    pads: 'all',
+    controls: [
+      {
+        kind: 'knob',
+        controllers: [...row(13, 8), ...row(29, 8), ...row(49, 8)],
+      },
+      { kind: 'fader', controllers: row(77, 8) },
+      {
+        kind: 'button',
+        controllers: {
+          up: 104,
+          down: 105,
+          'track left': 106,
+          'track right': 107,
+        },
+      },
+    ],
+    sources: [
+      `${NOVATION}/downloads/launch_control_xl_programmer_s_reference_guide.pdf`,
+      `${NOVATION_HELP}/4411807214226-Launch-Control-XL-MK-1-and-2-Components-guide`,
+    ],
+  },
+  {
     name: 'Launchpad X/Mini MK3',
     match: /\blaunchpad (?:x|mini mk3)\b|\b(?:lpx|lpminimk3)\b/iv,
     // Here the DAW's port is the first, so on Windows it is the other one
@@ -269,11 +328,14 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
   {
     name: 'Launchpad',
     match: /\blaunchpad\b|\blppromk3\b/iv,
-    skip: /\bdaw\b/iv,
+    // The Pro MK3's port for a DAW is its third.
+    skip: /\bdaw\b|\bmidiin3\b/iv,
     pads: 'all',
     controls: [],
     // Every model is a grid of pads, whatever channel it is set to.
-    sources: [],
+    sources: [
+      `${NOVATION}/s3fs-public/downloads/LPP3_prog_ref_guide_200415.pdf`,
+    ],
   },
   {
     name: 'MPK mini Plus',
@@ -292,8 +354,44 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
       },
       MOD_WHEEL,
     ],
+    // The knobs are the same in all eight presets of Akai's editor.
     sources: [
+      `${INMUSIC}/akai/MACEDITORS/AkaiProfessionalMPKminiPlusEditorOSX%201.0.7.dmg`,
+      `${INMUSIC}/akai/attachments/MPK%20mini%20Plus%20FL%20Studio%20Beta%20Script.zip`,
       'https://github.com/bitwig/bitwig-extensions/tree/main/src/main/java/com/bitwig/extensions/controllers/akai/mpkminiplus',
+    ],
+  },
+  {
+    // Its guide gives the ports, but not what the knobs send.
+    name: 'MPK mini IV',
+    match: /\bmpk mini iv\b/iv,
+    skip: /\bdaw\b|\bplugin\b|\bsoftware\b|\bdin\b|\bmidiin\d\b| \d+:[1-4]$/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      `${INMUSIC}/akai/mpk-mini-4/guides/MPK%20mini%20IV%20-%20User%20Guide%20-%20v1.4.pdf`,
+    ],
+  },
+  {
+    // The port for Live. Its knobs say which way they turn, not where they
+    // are, so they aren't named.
+    name: 'APC Key 25 mk2 control port',
+    match: /\bapc key 25 mk2 control\b|\bmidiin2 \(apc key 25 mk2\b/iv,
+    skip: /./v,
+    pads: 'all',
+    controls: [],
+    sources: [
+      `${INMUSIC}/akai/attachments/APC%20Key%2025%20mk2%20-%20Communication%20Protocol%20-%20v1.1.pdf`,
+    ],
+  },
+  {
+    // Only its keys are on this port.
+    name: 'APC Key 25 mk2',
+    match: /\bapc key 25 mk2\b/iv,
+    skip: SECOND_PORT,
+    pads: [],
+    controls: [],
+    sources: [
+      `${INMUSIC}/akai/attachments/APC%20Key%2025%20mk2%20-%20Communication%20Protocol%20-%20v1.1.pdf`,
     ],
   },
   {
@@ -320,7 +418,8 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     match: /\bmpd ?\d\d/iv,
     pads: 'all',
     controls: [],
-    // Every model is pads. The knobs differ, and weren't looked up.
+    // Every model is pads. What the knobs send differs by model, and on the
+    // MPD226 by preset.
     sources: [],
   },
   {
@@ -352,6 +451,44 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     ],
   },
   {
+    // The documents don't give the knobs and faders of either model.
+    name: 'KeyLab Essential',
+    match: /\bkeylab essential\b|\bkl essential\b/iv,
+    skip: /\bdaw\b|\bmidi ?in2\b|\bdin ?thru\b|\bmcu\b|\bhui\b|\balv\b/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      `${ARTURIA}/keylab-essential-49/manual/keylab-essential_Manual_1_0_0_EN.pdf`,
+      `${ARTURIA}/keylab-essential-49-mk3/manual/keylab-essential-mk3_Manual_1_1_6_EN.pdf`,
+      `${ARTURIA_HELP}/4405741101458-KeyLab-Essential-General-Questions`,
+    ],
+  },
+  {
+    // Its manual doesn't give the pads' channel, nor the knobs and faders.
+    name: 'KeyLab mkII',
+    match: /\bkeylab mkii\b/iv,
+    skip: /\bdaw\b|\bmidiin2\b/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      `${ARTURIA}/keylab-49-mkII/manual/keylab-mkii_Manual_2_2_0_EN.pdf`,
+      `${ARTURIA_HELP}/4405748362002-KeyLab-MkII-Tips-Tricks`,
+    ],
+  },
+  {
+    // Its pads send on channel 1.
+    name: 'BeatStep',
+    match: /\bbeatstep\b(?! pro)/iv,
+    pads: 'all',
+    controls: [
+      {
+        kind: 'knob',
+        controllers: [
+          7, 74, 71, 76, 77, 93, 73, 75, 114, 18, 19, 16, 17, 91, 79, 72,
+        ],
+      },
+    ],
+    sources: [`${ARTURIA}/beatstep/manual/BeatStep_Manual_1_0_1_EN.pdf`],
+  },
+  {
     // The KeyStep Pro has a drum track, so it follows the usual rule.
     name: 'KeyStep',
     match: /\bkeystep\b(?! pro)/iv,
@@ -368,6 +505,118 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     ],
     sources: [
       'https://dl.arturia.net/products/keystep-37/manual/keystep-37_Manual_1_1_EN.pdf',
+    ],
+  },
+  {
+    // What the pads, knobs and faders send depends on the preset, and the
+    // guide doesn't say which it starts with.
+    name: 'Oxygen Pro',
+    match: /\boxygen pro\b/iv,
+    skip: /\bmackie\b|\bhui\b|\beditor\b|\bmidiin[34]\b/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      `${INMUSIC}/m-audio/maudio_documentation/Oxygen%20Pro%20Series%20-%20User%20Guide%20-v1.1.pdf`,
+    ],
+  },
+  {
+    // As above. The ports are those of the fifth series.
+    name: 'Oxygen',
+    match: /\boxygen \d\d\b/iv,
+    skip: /\bmackie\b|\bhui\b|\beditor\b|\bmidiin[23]\b/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      `${INMUSIC}/m-audio/maudio_documentation/Oxygen%20Series%20MKV%20-%20User%20Guide%20-%20v1.2.pdf`,
+    ],
+  },
+  {
+    // It has no pads. The second port is for its transport buttons.
+    name: 'Keystation MK3',
+    match: /\bkeystation\b.+\bmk3\b/iv,
+    skip: SECOND_PORT,
+    pads: [],
+    controls: [MOD_WHEEL],
+    sources: [
+      `${INMUSIC}/m-audio/maudio_documentation/Keystation%2049%20MK3%20-%20User%20Guide%20-%20v1.6.pdf`,
+    ],
+  },
+  {
+    // The second port is for its editor.
+    name: 'Alesis V49 MKII',
+    match: /\bv49 mkii\b/iv,
+    skip: /\beditor\b|\bmidiin2\b/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      'https://www.alesis.com/rscdn/2071/documents/V49%20MKII%20-%20User%20Guide%20-%20v1.3.pdf',
+    ],
+  },
+  {
+    // The LX+ sends its pads on the keys' channel, so they count as keys, and
+    // its knobs and faders depend on the preset. The GX has no pads.
+    name: 'Nektar Impact',
+    match: /\bimpact (?:lx|gx)/iv,
+    skip: /\bmidi ?(?:in)?2\b|\bport ?2\b| \d+:1$/iv,
+    controls: [MOD_WHEEL],
+    sources: [
+      'https://img.audiomania.ru/data/nektar_se61.pdf',
+      'https://m.media-amazon.com/images/I/81QF6BkOvNL.pdf',
+      'https://hookup.co.jp/assets/upload/support/attachments/2017/07/6274/Nektar-DAW-Integration-for-Impact-GX49-and-61_JP.pdf',
+    ],
+  },
+  {
+    // In its MIDI mode, with the template it comes with. None has pads. The
+    // buttons are the S series'.
+    name: 'Komplete Kontrol',
+    match: /\bkomplete ?kontrol/iv,
+    skip: /\bdaw\b/iv,
+    pads: [],
+    controls: [
+      { kind: 'knob', controllers: row(14, 8) },
+      { kind: 'button', controllers: row(112, 8) },
+      MOD_WHEEL,
+    ],
+    sources: [
+      `${NI}/komplete_kontrol/KOMPLETE_KONTROL_A-Series_Manual_English_04_2022.pdf`,
+      `${NI}/komplete_kontrol/KOMPLETE_KONTROL_M32_Manual_English_28_10_2021.pdf`,
+      `${NI}/komplete_kontrol/KOMPLETE_KONTROL_S-Series_MK2_Manual_English_04_2022.pdf`,
+    ],
+  },
+  {
+    // It has no pads.
+    name: 'Roland A-49',
+    match: /\ba-series keyboard\b|\ba-49\b/iv,
+    pads: [],
+    controls: [{ kind: 'knob', controllers: [74, 71] }, MOD_WHEEL],
+    sources: ['https://static.roland.com/assets/media/pdf/A-49_eng10_W.pdf'],
+  },
+  {
+    // Its USB port sends MIDI only once it is set to.
+    name: 'Roland SPD-SX',
+    match: /\bspd-sx\b/iv,
+    pads: 'all',
+    controls: [],
+    sources: [
+      'https://support.roland.com/hc/en-us/articles/209535646',
+      'https://support.roland.com/hc/en-us/articles/201962799',
+    ],
+  },
+  {
+    // All of it is pads. Their notes depend on the scene.
+    name: 'nanoPAD',
+    match: /\bnanopad/iv,
+    pads: 'all',
+    controls: [],
+    sources: [`${KORG}/221c8c97134f35a1e1407711f2f4ff2e.pdf`],
+  },
+  {
+    // Neither has pads, unlike the nanoKEY Studio.
+    name: 'nanoKEY2/microKEY',
+    match: /\bnanokey2\b|\bmicrokey/iv,
+    pads: [],
+    controls: [MOD_WHEEL],
+    sources: [
+      `${KORG}/c1f942dee757c6f016ad96c675b9381f.pdf`,
+      `${KORG}/13977b92122a7c9315999de40ddaa7ca.pdf`,
+      `${KORG}/b1bcd53da366f5a7549c5ba0f7221c7c.pdf`,
     ],
   },
 ]
@@ -441,7 +690,7 @@ const isRow = (
 How other makers name the ports that talk to a DAW or pass MIDI through.
 */
 const OTHER_PORT =
-  /\b(?:daw|mcu|hui|mackie|incontrol|alv|din ?thru|plugin|software control)\b/iv
+  /\b(?:daw|mcu|hui|mackie|incontrol|alv|din ?thru|plugin|software control|editor)\b/iv
 
 /**
 Whether a port isn't for playing. One of a device that isn't known counts

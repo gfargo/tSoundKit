@@ -15,6 +15,7 @@ import {
   type MidiInputEvent,
   type MidiPort,
 } from '../midi-input.js'
+import { LAUNCHKEY_MK3_49 } from './launchkey-mk3-49.js'
 
 /**
 MIDI devices that are plugged in, played and pulled out by the test.
@@ -706,3 +707,149 @@ test('a name with parts that matches nothing is named without them', async (t) =
     {}
   )
 })
+
+test('a device pulled out with its pitch wheel bent lets it back', (t) => {
+  const midi = fakeMidi('KeyStep 37')
+  const { input, events } = listening(midi)
+  midi.send('KeyStep 37', 0xe2, 127, 127)
+  midi.ports.pop()
+  input.look()
+  t.deepEqual(events, [
+    { type: 'pitchBend', device: 'KeyStep 37', channel: 2, value: 1 },
+    { type: 'pitchBend', device: 'KeyStep 37', channel: 2, value: 0 },
+  ])
+  input.close()
+  t.is(events.length, 2)
+})
+
+test('resetting the controllers lets the pitch wheel back on its channel', (t) => {
+  const midi = fakeMidi('KeyStep 37')
+  const { input, events } = listening(midi)
+  midi.send('KeyStep 37', 0xe0, 0, 0)
+  midi.send('KeyStep 37', 0xe1, 0, 0)
+  midi.send('KeyStep 37', 0xb0, 121, 0)
+  midi.send('KeyStep 37', 0xb0, 121, 0)
+  t.deepEqual(
+    events.map((event) =>
+      event.type === 'pitchBend' ? [event.channel, event.value] : event.type
+    ),
+    [
+      [0, -1],
+      [1, -1],
+      [0, 0],
+    ]
+  )
+  input.close()
+})
+
+test('mode messages, aftertouch and bank changes are not knobs', (t) => {
+  const midi = fakeMidi('KeyStep 37')
+  const { input, events } = listening(midi)
+  for (const controller of [120, 121, 122, 123, 124, 125, 126, 127]) {
+    midi.send('KeyStep 37', 0xb0, controller, 0)
+  }
+
+  midi.send('KeyStep 37', 0xa9, 36, 80)
+  midi.send('KeyStep 37', 0xd0, 80)
+  midi.send('KeyStep 37', 0xc0, 5)
+  t.deepEqual(events, [])
+  input.close()
+})
+
+test('a port that moved between its name and opening is not mistaken', (t) => {
+  const midi = fakeMidi('Launchkey', 'KeyStep 37', 'MPD218')
+  const { input } = listening(midi, 'keystep')
+  input.close()
+
+  // The first device goes just as the list has been read.
+  const moving = fakeMidi('Launchkey', 'KeyStep 37', 'MPD218')
+  let inputs = 0
+  class Input extends moving.driver.Input {
+    constructor() {
+      super()
+      if (++inputs === 2) {
+        moving.ports.shift()
+      }
+    }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- the native module's name
+  const later = listening({ ...moving, driver: { Input } }, 'keystep')
+  t.deepEqual(later.input.problems, [])
+  later.input.look()
+  t.deepEqual(moving.openNames(), ['KeyStep 37'])
+  t.deepEqual(later.changes, [{ connected: ['KeyStep 37'], gone: [] }])
+  later.input.close()
+  t.is(moving.inputs(), 0)
+})
+
+test('a Launchkey MK3 answers to its name where Windows shortens it', (t) => {
+  const ports = ['LKMK3 MIDI', 'MIDIIN2 (LKMK3 MIDI)']
+  t.deepEqual(wantedMidiPorts('launchkey', ports), ['LKMK3 MIDI'])
+  t.deepEqual(wantedMidiPorts('Launchkey MK3:pads', ports), ['LKMK3 MIDI'])
+  t.deepEqual(wantedMidiPorts('midiin2', ports), ['MIDIIN2 (LKMK3 MIDI)'])
+  t.deepEqual(wantedMidiPorts('launchpad', ports), [])
+  t.is(midiDeviceName('LKMK3 MIDI'), 'Launchkey MK3')
+  // A port that has the name itself goes first.
+  t.deepEqual(wantedMidiPorts('launch', [...ports, 'Launch Control']), [
+    'Launch Control',
+  ])
+})
+
+test('knows everything a real Launchkey MK3 49 was heard to send', (t) => {
+  const { port, messages } = LAUNCHKEY_MK3_49
+  const midi = fakeMidi(port)
+  const { input, events } = listening(midi)
+  for (const message of messages) {
+    midi.send(port, ...message)
+  }
+
+  const struck = events.filter((event) => event.type === 'noteOn')
+  const notesOf = (source: string) =>
+    struck.filter((event) => event.source === source).map(({ note }) => note)
+  t.deepEqual(notesOf('keys'), [36, 84])
+  t.deepEqual(
+    notesOf('pads'),
+    [36, 37, 38, 39, 44, 45, 46, 47, 40, 41, 42, 43, 48, 49, 50, 51]
+  )
+  t.is(events.filter(({ type }) => type === 'noteOff').length, struck.length)
+
+  const controls = events
+    .filter((event) => event.type === 'control')
+    .map(
+      ({ control }) => `${control?.kind} ${control?.number ?? control?.name}`
+    )
+  const upTo = (kind: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `${kind} ${index + 1}`)
+  t.deepEqual(
+    [...new Set(controls)].toSorted(),
+    [
+      ...upTo('knob', 8),
+      ...upTo('fader', 9),
+      'wheel mod',
+      'button play',
+      'button stop',
+      'button record',
+      'button loop',
+    ].toSorted()
+  )
+  input.close()
+})
+
+test.serial(
+  'controllers reset while the process was stopped stay reset',
+  async (t) => {
+    const midi = fakeMidi('Keys')
+    const { input, events } = listening(midi)
+    midi.send('Keys', 0xe0, 0, 100)
+    process.emit('SIGCONT')
+    midi.send('Keys', 0xe0, 0, 120)
+    midi.send('Keys', 0xb0, 121, 0)
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200)
+    })
+    t.is(events.length, 2)
+    t.like(events[1], { type: 'pitchBend', value: 0 })
+    input.close()
+  }
+)
