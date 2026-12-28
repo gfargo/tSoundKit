@@ -189,9 +189,10 @@ const PEDAL_DOWN = 64
 const ALL_SOUND_OFF = 120
 const RESET_CONTROLLERS = 121
 /**
-All notes off. The mode messages above it, up to 127, mean it too.
+Whether a keyboard's keys play its own sound. The mode messages above it, 123
+to 127, all let go of every note.
 */
-const ALL_NOTES_OFF = 123
+const LOCAL_CONTROL = 122
 
 /**
 Reads one MIDI message. Undefined for one that says nothing about playing,
@@ -275,9 +276,14 @@ Out` is `Launchkey MK3 49`; its other ports keep their names, to be told apart.
 */
 export const midiDeviceName = (port: string): string => {
   const name = withoutAlsa(port)
-  return midiProfile(port) && !isMidiSidePort(port)
-    ? name.replace(PLAYING_PORT, '')
-    : name
+  const profile = midiProfile(port)
+  if (!profile || isMidiSidePort(port)) {
+    return name
+  }
+
+  // On Windows a Launchkey MK3 goes by "LKMK3 MIDI".
+  const device = name.replace(PLAYING_PORT, '')
+  return /^lkmk\d$/iv.test(device) ? profile.name : device
 }
 
 /**
@@ -307,15 +313,24 @@ export const wantsMidiPort = (want: string, port: string): boolean => {
 The ports the `midi` setting `want` listens to, among all there are. One that
 isn't for playing, such as a controller's port for a DAW, is left out by
 `auto`, and by a name that also matches a port to play from. A name that
-matches only such ports, such as `daw`, still gets them.
+matches only such ports, such as `daw`, still gets them. A name that no port
+has is looked for among the profiles, for a device whose ports are named
+otherwise: `launchkey` finds the `LKMK3 MIDI` of a Launchkey MK3 on Windows.
 */
 export const wantedMidiPorts = (
   want: string,
   ports: readonly string[]
 ): string[] => {
-  const matching = ports.filter((port) => wantsMidiPort(want, port))
+  const wanted = readMidiSetting(want).device.toLowerCase()
+  const isAuto = wanted === MIDI_AUTO
+  const named = ports.filter((port) => wantsMidiPort(want, port))
+  const matching =
+    isAuto || wanted === MIDI_OFF || named.length > 0
+      ? named
+      : ports.filter((port) =>
+          midiProfile(port)?.name.toLowerCase().startsWith(wanted)
+        )
   const playing = matching.filter((port) => !isMidiSidePort(port, ports))
-  const isAuto = readMidiSetting(want).device.toLowerCase() === MIDI_AUTO
   return isAuto || playing.length > 0 ? playing : matching
 }
 
@@ -446,6 +461,10 @@ export class MidiInput {
   The pedals that are down, by port and channel.
   */
   private readonly pedals = new Map<OpenPort, Set<number>>()
+  /**
+  The channels whose pitch wheel is bent, by port.
+  */
+  private readonly bent = new Map<OpenPort, Set<number>>()
   private nextPort = 0
   private readonly portIds = new Map<OpenPort, number>()
   private closed = false
@@ -559,7 +578,7 @@ export class MidiInput {
     const wanted = wantedMidiPorts(this.want, names)
     const now = countNames(wanted)
     const before = countNames(this.seen)
-    this.seen = wanted
+    this.seen = [...wanted]
     // Two of one device share a name, so which of them went can't be told:
     // when their number changes, all of that name are opened again.
     const changed = new Set(
@@ -587,7 +606,13 @@ export class MidiInput {
       }
 
       try {
-        opened.push(this.openPort(index, name))
+        const port = this.openPort(index, name)
+        if (port) {
+          opened.push(port)
+        } else {
+          // Not seen, so the next look tries again.
+          this.seen.splice(this.seen.indexOf(name), 1)
+        }
       } catch {
         problems.push(
           `Couldn't open the MIDI device ${midiDeviceName(name)}: another app may be using it`
@@ -647,7 +672,11 @@ export class MidiInput {
     }
   }
 
-  private openPort(index: number, name: string): OpenPort {
+  /**
+  Opens a port by its place in the list. Undefined when another is there by
+  now, as when a device before it was just pulled out.
+  */
+  private openPort(index: number, name: string): OpenPort | undefined {
     const port = new this.driver.Input()
     const opened: OpenPort = {
       name,
@@ -656,6 +685,11 @@ export class MidiInput {
       port,
     }
     try {
+      if (index >= port.getPortCount() || port.getPortName(index) !== name) {
+        port.destroy()
+        return undefined
+      }
+
       port.on('message', (_deltaTime, bytes) => {
         this.hear(opened, bytes)
       })
@@ -683,6 +717,11 @@ export class MidiInput {
     this.changePedals(() => {
       this.pedals.delete(port)
     })
+    for (const channel of this.bent.get(port) ?? []) {
+      this.unbend(port, channel)
+    }
+
+    this.bent.delete(port)
     this.portIds.delete(port)
   }
 
@@ -812,6 +851,10 @@ export class MidiInput {
           missed.set(keyFor(SUSTAIN), { port, bytes })
         } else if (controller === RESET_CONTROLLERS || controller === SUSTAIN) {
           missed.delete(keyFor(SUSTAIN))
+          if (controller === RESET_CONTROLLERS) {
+            missed.delete(keyFor('pitchBend'))
+          }
+
           this.play(port, bytes)
         } else if (controller >= ALL_SOUND_OFF) {
           this.play(port, bytes)
@@ -863,6 +906,14 @@ export class MidiInput {
 
       case 'pitchBend': {
         if (this.only.has('keys')) {
+          const channels = this.bent.get(port) ?? new Set()
+          this.bent.set(port, channels)
+          if (message.value === 0) {
+            channels.delete(channel)
+          } else {
+            channels.add(channel)
+          }
+
           this.emit({ type: 'pitchBend', ...from, value: message.value })
         }
 
@@ -891,13 +942,21 @@ export class MidiInput {
           channels.delete(channel)
         }
       })
+      if (controller === RESET_CONTROLLERS) {
+        this.unbend(port, channel)
+      }
+
       return
     }
 
-    if (controller === ALL_SOUND_OFF || controller >= ALL_NOTES_OFF) {
-      this.releaseNotes(
-        (held) => held.port === port && held.channel === channel
-      )
+    if (controller >= ALL_SOUND_OFF) {
+      // The one left over, local control, is for the device itself.
+      if (controller !== LOCAL_CONTROL) {
+        this.releaseNotes(
+          (held) => held.port === port && held.channel === channel
+        )
+      }
+
       return
     }
 
@@ -914,6 +973,15 @@ export class MidiInput {
       value,
       ...(control && { control }),
     })
+  }
+
+  /**
+  Let the pitch wheel back to the middle, if it was bent.
+  */
+  private unbend(port: OpenPort, channel: number): void {
+    if (this.bent.get(port)?.delete(channel)) {
+      this.emit({ type: 'pitchBend', device: port.device, channel, value: 0 })
+    }
   }
 
   private keyOf(port: OpenPort, channel: number, note: number): string {
