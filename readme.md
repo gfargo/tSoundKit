@@ -765,7 +765,7 @@ The `midi` setting can limit an app to parts of a controller, after a colon and 
 
 `auto` skips a controller's ports that aren't for playing, such as the one for a DAW, and so does a name that also matches one to play from. A name that only matches such a port, such as `daw out`, still opens it. `wantedMidiPorts(want, names)` gives the ports a setting picks. A known device is shown by its own name, so `Launchkey MK3 49 LKMK3 MIDI Out` is `Launchkey MK3 49` in `devices`, `device` and the header.
 
-Devices are recognised by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), as they start up with factory settings. Nothing is sent to them and none needs a DAW mode. They come from the makers' documents and other programs' scripts, listed in each profile, and only a Launchkey MK3 49's port names and keys have been checked on the device:
+Devices are recognised by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), as they start up with factory settings. Nothing is sent to them and none needs a DAW mode. They come from the makers' documents and other programs' scripts, listed in each profile, and only a Launchkey MK3 49 has been checked on the device: its port names, keys, pads, knobs, faders, wheels, and play, stop, record and loop buttons, but not its other buttons:
 
 | Profile                     | Pads       | Controls known                                |
 | --------------------------- | ---------- | --------------------------------------------- |

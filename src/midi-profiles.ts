@@ -6,9 +6,11 @@ nothing here needs a DAW or a special mode, and nothing is sent to it.
 
 Each profile lists the documents it was read from; one that only says every
 note comes from a pad, as its maker sells it as a pad grid, has none. Only a
-Launchkey MK3 49 has been seen, on a Mac: its port names and its keys' channel
-are as given here. The rest hasn't been checked on the devices. The fixtures in
-`test/midi-profiles.test.ts` say where each value was read.
+Launchkey MK3 49 has been checked, on a Mac: its port names, keys, pads, knobs,
+faders and wheels, and its play, stop, record and loop buttons, are as given
+here. Its other buttons, the ones under the faders too, and the other devices
+haven't been. The fixtures in `test/midi-profiles.test.ts` say where each value
+was read.
 */
 
 /**
