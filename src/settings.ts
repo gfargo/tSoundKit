@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { keepAside, writeFileAtomic } from './autosave.js'
 import { keysSettingReason } from './keymap.js'
+import { midiReason } from './midi-input.js'
 import { splitCommand } from './players.js'
 
 /**
@@ -111,8 +112,9 @@ export const SHARED_SETTINGS = {
 Every shared setting: `SHARED_SETTINGS`, how much bigger to make the
 player's buffer (`playerBuffer`, passed to `streamPlayers` as
 `bufferScale`), the user's own keys for the shared actions (`keys`,
-read with `resolveKeyMap` from `keymap`), and the folder exports go in
-(`exportFolder`, made a full path by `loadSettings`). An app takes the
+read with `resolveKeyMap` from `keymap`), the folder exports go in
+(`exportFolder`, made a full path by `loadSettings`), and which MIDI devices
+play the app (`midi`, passed to `openMidiInput` as `want`). An app takes the
 newer ones by name, from here or with `sharedSettings`.
 */
 export const ALL_SHARED_SETTINGS = {
@@ -120,6 +122,7 @@ export const ALL_SHARED_SETTINGS = {
   playerBuffer: 'number',
   keys: 'object',
   exportFolder: 'string',
+  midi: 'string',
 } as const satisfies SettingsSchema
 
 /**
@@ -300,7 +303,8 @@ Checks for the settings every app shares: `stream` and `player` must be
 commands that can be split into words, `latency` must be from 0 to
 MAX_LATENCY seconds, `playerBuffer` from 1 to MAX_PLAYER_BUFFER,
 `keys` must give each action a key or a list of keys (which keys an app can
-use is `resolveKeyMap`'s to say), and `exportFolder` mustn't be blank.
+use is `resolveKeyMap`'s to say), and `exportFolder` and `midi` mustn't be
+blank.
 */
 export const SHARED_SETTING_CHECKS = {
   stream: commandCheck,
@@ -309,6 +313,7 @@ export const SHARED_SETTING_CHECKS = {
   playerBuffer: playerBufferReason,
   keys: keysSettingReason,
   exportFolder: folderReason,
+  midi: midiReason,
 } as const satisfies SettingChecks<typeof ALL_SHARED_SETTINGS>
 
 export type SharedSettingName = keyof typeof ALL_SHARED_SETTINGS

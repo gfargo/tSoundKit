@@ -1,0 +1,690 @@
+import fs from 'node:fs'
+import process from 'node:process'
+import { DROP_FIRST, type HeaderPart } from './header.js'
+
+/**
+Play an app from a MIDI keyboard, or any other MIDI device: open the devices
+that are plugged in, connect to one plugged in later, and hand the app notes,
+the sustain pedal and knobs as events.
+
+MIDI needs a native module, `@julusian/midi`, which is an optional peer
+dependency: an app lists it in its `optionalDependencies`, and one that
+can't load it plays on without MIDI.
+*/
+
+/**
+What the `midi` setting and `--midi` take besides part of a device's name:
+`auto` listens to every device, `off` to none.
+*/
+export const MIDI_AUTO = 'auto'
+export const MIDI_OFF = 'off'
+
+/**
+Why a `midi` setting can't be used, worded to follow its name, or undefined
+when it is fine or not set.
+*/
+export const midiReason = (value: string | undefined): string | undefined =>
+  value?.trim() === ''
+    ? 'must be auto, off or part of a MIDI device name'
+    : undefined
+
+/**
+Where an event came from: the device, by the name to show for it, and the
+channel, 0 to 15.
+*/
+type From = {
+  readonly device: string
+  readonly channel: number
+}
+
+/**
+One key of one device. `key` tells it from the same note on another device
+or channel, so an app can keep what is held by it.
+*/
+type NoteEvent = From & {
+  readonly key: string
+  /**
+  The MIDI note: 60 is middle C.
+  */
+  readonly note: number
+}
+
+export type MidiInputEvent =
+  /**
+  A key struck, as hard as `velocity`, 1 to 127. Every `noteOn` is followed
+  by one `noteOff` with its `key`, even when the device is unplugged with
+  the key down.
+  */
+  | (NoteEvent & { readonly type: 'noteOn'; readonly velocity: number })
+  | (NoteEvent & { readonly type: 'noteOff' })
+  /**
+  The sustain pedal going down or up. With pedals on more than one device
+  it is down while any of them is.
+  */
+  | { readonly type: 'pedal'; readonly down: boolean }
+  /**
+  A knob, slider or button other than the pedal, 0 to 127.
+  */
+  | (From & {
+      readonly type: 'control'
+      readonly controller: number
+      readonly value: number
+    })
+  /**
+  The pitch wheel, from -1 to 1, 0 in the middle.
+  */
+  | (From & { readonly type: 'pitchBend'; readonly value: number })
+
+/**
+What a MIDI message says, before it is matched to what is held.
+*/
+export type MidiInputMessage =
+  | {
+      type: 'noteOn'
+      channel: number
+      note: number
+      velocity: number
+    }
+  | { type: 'noteOff'; channel: number; note: number }
+  | {
+      type: 'control'
+      channel: number
+      controller: number
+      value: number
+    }
+  | { type: 'pitchBend'; channel: number; value: number }
+
+const SUSTAIN = 64
+const ALL_SOUND_OFF = 120
+const RESET_CONTROLLERS = 121
+/**
+All notes off. The mode messages above it, up to 127, mean it too.
+*/
+const ALL_NOTES_OFF = 123
+
+/**
+Reads one MIDI message. Undefined for one that says nothing about playing,
+such as a clock, aftertouch or a program change, and for a broken one. A
+note struck with velocity 0 is a note let go, as MIDI has it.
+*/
+export const readMidiMessage = (
+  bytes: ArrayLike<number>
+): MidiInputMessage | undefined => {
+  const [status = 0, first = 0, second = 0] = [bytes[0], bytes[1], bytes[2]]
+  if (bytes.length !== 3 || first > 127 || second > 127) {
+    return undefined
+  }
+
+  const channel = status & 0x0f
+  switch (status & 0xf0) {
+    case 0x80: {
+      return { type: 'noteOff', channel, note: first }
+    }
+
+    case 0x90: {
+      return second === 0
+        ? { type: 'noteOff', channel, note: first }
+        : { type: 'noteOn', channel, note: first, velocity: second }
+    }
+
+    case 0xb0: {
+      return { type: 'control', channel, controller: first, value: second }
+    }
+
+    case 0xe0: {
+      const bend = (second << 7) + first - 8192
+      return {
+        type: 'pitchBend',
+        channel,
+        value: bend / (bend < 0 ? 8192 : 8191),
+      }
+    }
+
+    default: {
+      return undefined
+    }
+  }
+}
+
+/**
+The parts of `@julusian/midi`'s `Input` that are used here.
+*/
+export type MidiPort = {
+  getPortCount(): number
+  getPortName(port: number): string
+  openPort(port: number): void
+  /**
+  Closes the port for good, and lets the process end.
+  */
+  destroy(): void
+  on(
+    event: 'message',
+    listener: (deltaTime: number, bytes: number[]) => void
+  ): unknown
+}
+
+export type MidiDriver = { readonly Input: new () => MidiPort }
+
+/**
+A port's name to show: ALSA repeats the device's name and adds numbers, as
+in `Launchkey:Launchkey MIDI 1 20:0`.
+*/
+export const midiDeviceName = (port: string): string => {
+  const name = port.replace(/ \d+:\d+$/v, '')
+  const colon = name.indexOf(':')
+  const device = name.slice(0, colon)
+  const rest = name.slice(colon + 1)
+  return colon > 0 && rest.startsWith(device) ? rest : name
+}
+
+/**
+ALSA's loopback, which is always there and isn't a device.
+*/
+const isLoopback = (port: string): boolean => /^midi through\b/iv.test(port)
+
+/**
+Whether the `midi` setting `want` listens to a port.
+*/
+export const wantsMidiPort = (want: string, port: string): boolean => {
+  const wanted = want.trim().toLowerCase()
+  return wanted === MIDI_AUTO
+    ? !isLoopback(port)
+    : wanted !== MIDI_OFF && port.toLowerCase().includes(wanted)
+}
+
+export type MidiInputListener = {
+  event?: (event: MidiInputEvent) => void
+  /**
+  Devices connected or gone since last time, by the names to show for them.
+  */
+  devices?: (change: {
+    readonly connected: readonly string[]
+    readonly gone: readonly string[]
+  }) => void
+  /**
+  A device that is there but can't be opened.
+  */
+  problem?: (text: string) => void
+}
+
+export type MidiInputOptions = {
+  /**
+  The `midi` setting: `auto`, `off` or part of a device's name. Default
+  `auto`.
+  */
+  want?: string
+  /**
+  How often to look for devices plugged in or out, in ms. Default 1000.
+  */
+  pollMs?: number
+}
+
+type OpenPort = {
+  readonly name: string
+  readonly device: string
+  readonly port: MidiPort
+}
+
+/**
+Counts the ports by name, since two of one device can share it.
+*/
+const countNames = (names: readonly string[]): Map<string, number> => {
+  const counts = new Map<string, number>()
+  for (const name of names) {
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+
+  return counts
+}
+
+/**
+Listens to MIDI devices as they come and go. `openMidiInput` makes one with
+the native module; tests give it a driver of their own.
+
+```ts
+const { input, problem } = await openMidiInput({ want: settings.midi })
+const stop = input?.listen({
+  event(event) {
+    if (event.type === 'noteOn') engine.noteOn(event.note, event.velocity)
+    if (event.type === 'noteOff') engine.noteOff(event.note)
+  },
+})
+// On the way out, or the process stays alive:
+input?.close()
+```
+*/
+export class MidiInput {
+  private readonly want: string
+  private readonly scanner: MidiPort
+  private readonly timer: ReturnType<typeof setInterval>
+  private readonly listeners = new Set<MidiInputListener>()
+  private ports: OpenPort[] = []
+  private problemsValue: string[] = []
+  /**
+  The wanted ports at the last look, those that couldn't be opened too, so
+  one is tried again only once something changes.
+  */
+  private seen: string[] = []
+  private readonly held = new Map<string, NoteEvent & { port: OpenPort }>()
+  /**
+  The pedals that are down, by port and channel.
+  */
+  private readonly pedals = new Map<OpenPort, Set<number>>()
+  private nextPort = 0
+  private readonly portIds = new Map<OpenPort, number>()
+  private closed = false
+
+  constructor(
+    private readonly driver: MidiDriver,
+    { want = MIDI_AUTO, pollMs = 1000 }: MidiInputOptions = {}
+  ) {
+    this.want = want
+    this.scanner = new driver.Input()
+    this.look()
+    this.timer = setInterval(() => {
+      this.look()
+    }, pollMs)
+    this.timer.unref()
+  }
+
+  /**
+  The devices it is listening to, by the names to show for them.
+  */
+  get devices(): readonly string[] {
+    return this.ports.map(({ device }) => device)
+  }
+
+  /**
+  Every device there is, wanted or not, for saying what can be picked.
+  */
+  get available(): readonly string[] {
+    return this.portNames()
+      .filter((name) => !isLoopback(name))
+      .map((name) => midiDeviceName(name))
+  }
+
+  /**
+  Devices that are there but couldn't be opened, when they last changed: for
+  the start, before anything listens.
+  */
+  get problems(): readonly string[] {
+    return this.problemsValue
+  }
+
+  /**
+  Whether a sustain pedal is down.
+  */
+  get pedalDown(): boolean {
+    for (const channels of this.pedals.values()) {
+      if (channels.size > 0) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  /**
+  Hear what is played and which devices come and go. Returns a function that
+  stops listening.
+  */
+  listen(listener: MidiInputListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /**
+  Look for devices plugged in or out now. It looks on its own every
+  `pollMs`.
+  */
+  look(): void {
+    if (this.closed) {
+      return
+    }
+
+    const names = this.portNames()
+    const wanted = names.filter((name) => wantsMidiPort(this.want, name))
+    const now = countNames(wanted)
+    const before = countNames(this.seen)
+    this.seen = wanted
+    // Two of one device share a name, so which of them went can't be told:
+    // when their number changes, all of that name are opened again.
+    const changed = new Set(
+      [...now.keys(), ...before.keys()].filter(
+        (name) => now.get(name) !== before.get(name)
+      )
+    )
+    if (changed.size === 0) {
+      return
+    }
+
+    const closing = this.ports.filter(({ name }) => changed.has(name))
+    this.ports = this.ports.filter(({ name }) => !changed.has(name))
+    for (const port of closing) {
+      this.letGo(port)
+    }
+
+    const opened: OpenPort[] = []
+    const problems: string[] = []
+    for (const [index, name] of names.entries()) {
+      if (!changed.has(name)) {
+        continue
+      }
+
+      try {
+        opened.push(this.openPort(index, name))
+      } catch {
+        problems.push(
+          `Couldn't open the MIDI device ${midiDeviceName(name)}: another app may be using it`
+        )
+      }
+    }
+
+    this.problemsValue = problems
+    this.ports.push(...opened)
+    const connected = without(opened, closing)
+    const gone = without(closing, opened)
+    for (const listener of this.listeners) {
+      if (connected.length > 0 || gone.length > 0) {
+        listener.devices?.({ connected, gone })
+      }
+
+      for (const problem of problems) {
+        listener.problem?.(problem)
+      }
+    }
+  }
+
+  /**
+  Let go of every note and pedal, and close the devices. An open device
+  keeps the process alive, so close it on the way out.
+  */
+  close(): void {
+    if (this.closed) {
+      return
+    }
+
+    this.closed = true
+    clearInterval(this.timer)
+    for (const port of this.ports) {
+      this.letGo(port)
+    }
+
+    this.ports = []
+    this.scanner.destroy()
+  }
+
+  private portNames(): string[] {
+    if (this.closed) {
+      return []
+    }
+
+    try {
+      return Array.from({ length: this.scanner.getPortCount() }, (_, index) =>
+        this.scanner.getPortName(index)
+      )
+    } catch {
+      // A device went between the count and its name: the next look sees it.
+      return this.seen
+    }
+  }
+
+  private openPort(index: number, name: string): OpenPort {
+    const port = new this.driver.Input()
+    const opened: OpenPort = { name, device: midiDeviceName(name), port }
+    try {
+      port.on('message', (_deltaTime, bytes) => {
+        this.hear(opened, bytes)
+      })
+      port.openPort(index)
+    } catch (error) {
+      port.destroy()
+      throw error
+    }
+
+    this.portIds.set(opened, this.nextPort++)
+    return opened
+  }
+
+  /**
+  Close a port, letting go of what is held on it.
+  */
+  private letGo(port: OpenPort): void {
+    try {
+      port.port.destroy()
+    } catch {
+      // It is gone already.
+    }
+
+    this.releaseNotes((held) => held.port === port)
+    this.changePedals(() => {
+      this.pedals.delete(port)
+    })
+    this.portIds.delete(port)
+  }
+
+  private hear(port: OpenPort, bytes: ArrayLike<number>): void {
+    const message = this.portIds.has(port) ? readMidiMessage(bytes) : undefined
+    if (!message) {
+      return
+    }
+
+    const { channel } = message
+    const from = { device: port.device, channel }
+    switch (message.type) {
+      case 'noteOn': {
+        const { note, velocity } = message
+        const key = this.keyOf(port, channel, note)
+        // Struck again without being let go, as some pads do.
+        this.releaseNotes((held) => held.key === key)
+        this.held.set(key, { ...from, key, note, port })
+        this.emit({ type: 'noteOn', ...from, key, note, velocity })
+        break
+      }
+
+      case 'noteOff': {
+        const key = this.keyOf(port, channel, message.note)
+        this.releaseNotes((held) => held.key === key)
+        break
+      }
+
+      case 'control': {
+        this.control(port, channel, message.controller, message.value)
+        break
+      }
+
+      case 'pitchBend': {
+        this.emit({ type: 'pitchBend', ...from, value: message.value })
+        break
+      }
+    }
+  }
+
+  private control(
+    port: OpenPort,
+    channel: number,
+    controller: number,
+    value: number
+  ): void {
+    if (controller === SUSTAIN || controller === RESET_CONTROLLERS) {
+      this.changePedals(() => {
+        const channels = this.pedals.get(port) ?? new Set()
+        this.pedals.set(port, channels)
+        // Pedals that say how far down they are count from half way.
+        if (controller === SUSTAIN && value >= 64) {
+          channels.add(channel)
+        } else {
+          channels.delete(channel)
+        }
+      })
+      return
+    }
+
+    if (controller === ALL_SOUND_OFF || controller >= ALL_NOTES_OFF) {
+      this.releaseNotes(
+        (held) => held.port === port && held.channel === channel
+      )
+      return
+    }
+
+    this.emit({
+      type: 'control',
+      device: port.device,
+      channel,
+      controller,
+      value,
+    })
+  }
+
+  private keyOf(port: OpenPort, channel: number, note: number): string {
+    return `midi ${this.portIds.get(port)} ${channel} ${note}`
+  }
+
+  private releaseNotes(
+    which: (held: NoteEvent & { port: OpenPort }) => boolean
+  ): void {
+    const released: Array<NoteEvent & { port: OpenPort }> = []
+    for (const held of this.held.values()) {
+      if (which(held)) {
+        released.push(held)
+      }
+    }
+
+    for (const held of released) {
+      this.held.delete(held.key)
+      const { device, channel, key, note } = held
+      this.emit({ type: 'noteOff', device, channel, key, note })
+    }
+  }
+
+  private changePedals(change: () => void): void {
+    const before = this.pedalDown
+    change()
+    if (this.pedalDown !== before) {
+      this.emit({ type: 'pedal', down: !before })
+    }
+  }
+
+  private emit(event: MidiInputEvent): void {
+    for (const listener of this.listeners) {
+      listener.event?.(event)
+    }
+  }
+}
+
+/**
+The names of `ports` that aren't matched by one of `others`: what is left
+of two of one device when one of them went.
+*/
+const without = (
+  ports: readonly OpenPort[],
+  others: readonly OpenPort[]
+): string[] => {
+  const left = countNames(others.map(({ name }) => name))
+  return ports
+    .filter(({ name }) => {
+      const count = left.get(name) ?? 0
+      left.set(name, count - 1)
+      return count <= 0
+    })
+    .map(({ device }) => device)
+}
+
+export type OpenMidiInputOptions = MidiInputOptions & {
+  /**
+  Loads the native module. Only for tests.
+  */
+  load?: () => Promise<MidiDriver>
+  /**
+  Whether this machine has MIDI at all. Only for tests.
+  */
+  hasMidi?: () => boolean
+}
+
+const loadDriver = async (): Promise<MidiDriver> => import('@julusian/midi')
+
+/**
+ALSA's sequencer has to be there: without it the native module writes its
+errors straight to the terminal, over the app's screen.
+*/
+const machineHasMidi = (): boolean =>
+  process.platform !== 'linux' || fs.existsSync('/dev/snd/seq')
+
+/**
+Opens MIDI as the `midi` setting asks. `input` is missing with `off`, and
+where MIDI can't be used. `problem` says what to tell the player, and only
+when a device was asked for by name: with `auto`, a machine without MIDI is
+nothing to mention. A device that is there but can't be opened is always
+mentioned.
+*/
+export const openMidiInput = async ({
+  load = loadDriver,
+  hasMidi = machineHasMidi,
+  ...options
+}: OpenMidiInputOptions = {}): Promise<{
+  input?: MidiInput
+  problem?: string
+}> => {
+  const want = (options.want ?? MIDI_AUTO).trim()
+  const setting = want.toLowerCase()
+  if (setting === MIDI_OFF) {
+    return {}
+  }
+
+  const named = setting !== MIDI_AUTO
+  if (!hasMidi()) {
+    return named
+      ? { problem: 'MIDI: this machine has no ALSA sequencer (/dev/snd/seq)' }
+      : {}
+  }
+
+  let input: MidiInput
+  try {
+    input = new MidiInput(await load(), { ...options, want })
+  } catch {
+    return named
+      ? {
+          problem:
+            "MIDI: couldn't load @julusian/midi, so MIDI devices can't play",
+        }
+      : {}
+  }
+
+  if (input.problems.length > 0) {
+    return { input, problem: input.problems.join('; ') }
+  }
+
+  if (!named || input.devices.length > 0) {
+    return { input }
+  }
+
+  const { available } = input
+  const there =
+    available.length === 0
+      ? 'none are plugged in'
+      : `there is ${available.join(', ')}`
+  return {
+    input,
+    problem: `No MIDI device matches "${want}" yet (${there}). It connects once it's plugged in`,
+  }
+}
+
+/**
+The header part that names the MIDI device playing: `midi: Launchkey Mini`,
+or how many there are. Nothing without one.
+*/
+export const midiPart = (devices: readonly string[]): HeaderPart | undefined =>
+  devices.length === 0
+    ? undefined
+    : {
+        text:
+          devices.length === 1
+            ? `midi: ${devices[0]!}`
+            : `midi: ${devices.length} devices`,
+        short: 'midi',
+        shorten: DROP_FIRST + 2,
+        drop: DROP_FIRST - 1,
+        color: 'link',
+      }
