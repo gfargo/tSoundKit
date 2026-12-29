@@ -35,6 +35,18 @@ export type StreamPlayer = {
   "Done." then. Left out, the reason is its exit code.
   */
   quietExit?: string
+  /**
+  How long it may take to start reading, in seconds, before another is started
+  beside it, for a player known to get stuck there. The first to get going
+  plays. Left out, it is ended after the stream's own limit.
+  */
+  startupSeconds?: number
+  /**
+  The same player with a buffer twice the size, for a stream to move to when
+  the sound keeps running dry. Left out when it has none to set, or it is
+  already as big as it goes.
+  */
+  roomier?: () => StreamPlayer
 }
 
 /**
@@ -159,6 +171,11 @@ The most `bufferScale` can be.
 */
 export const MAX_BUFFER_SCALE = 8
 
+/**
+The biggest a stream makes a player's buffer by itself, in times its own size.
+*/
+const MAX_ROOMIER_SCALE = 4
+
 const clampScale = (scale: number | undefined): number =>
   scale === undefined || !Number.isFinite(scale)
     ? 1
@@ -193,41 +210,55 @@ export const streamPlayers = (
   // before it reaches the speakers. On macOS the same number also sizes
   // SoX's ring of audio for the sound device, and 512 leaves room for only
   // 256 frames, less than some devices take at a time.
-  const soxBuffer = scaled(platform === 'darwin' ? 2048 : 512)
-  const sox: StreamPlayer = {
-    name: 'sox',
-    command: soxAlone ? 'sox' : 'play',
-    args: (rate, channels) => [
-      '--buffer',
-      String(soxBuffer),
-      // Report progress (and only failures besides), so the clock can follow
-      // how far the player has really got.
-      '-V1',
-      '-S',
-      // Node hands the player a socket, and on macOS SoX takes the audio
-      // already waiting in it for the whole input: it played that, said
-      // "Done." and quit. The input has no length; it ends when it closes.
-      '--ignore-length',
-      '-t',
-      'raw',
-      '-r',
-      String(rate),
-      '-e',
-      'signed-integer',
-      '-b',
-      '16',
-      '--endian',
-      'little',
-      '-c',
-      String(channels),
-      '-',
-      ...(soxAlone ? ['-d'] : []),
-    ],
-    latency: 0.05 * scale,
-    progress: soxProgress,
-    readBlock: (rate, channels) => soxReadBlock(soxBuffer, rate, channels),
-    quietExit: NO_DEVICE,
+  const soxAt = (soxScale: number): StreamPlayer => {
+    const soxBuffer = Math.round(
+      (platform === 'darwin' ? 2048 : 512) * soxScale
+    )
+    return {
+      name: 'sox',
+      command: soxAlone ? 'sox' : 'play',
+      args: (rate, channels) => [
+        '--buffer',
+        String(soxBuffer),
+        // Report progress (and only failures besides), so the clock can follow
+        // how far the player has really got.
+        '-V1',
+        '-S',
+        // Node hands the player a socket, and on macOS SoX takes the audio
+        // already waiting in it for the whole input: it played that, said
+        // "Done." and quit. The input has no length; it ends when it closes.
+        '--ignore-length',
+        '-t',
+        'raw',
+        '-r',
+        String(rate),
+        '-e',
+        'signed-integer',
+        '-b',
+        '16',
+        '--endian',
+        'little',
+        '-c',
+        String(channels),
+        '-',
+        ...(soxAlone ? ['-d'] : []),
+      ],
+      latency: 0.05 * soxScale,
+      progress: soxProgress,
+      readBlock: (rate, channels) => soxReadBlock(soxBuffer, rate, channels),
+      quietExit: NO_DEVICE,
+      // SoX can lock up for good as it opens the sound device on macOS: it
+      // holds its lock while CoreAudio waits for a callback that needs it.
+      // One that gets through takes a second or two, or up to 4 on a busy
+      // Mac, so it can't be told apart yet and isn't ended.
+      ...(platform === 'darwin' && { startupSeconds: 3 }),
+      ...(soxScale * 2 <= MAX_ROOMIER_SCALE && {
+        roomier: () => soxAt(soxScale * 2),
+      }),
+    }
   }
+
+  const sox = soxAt(scale)
   const ffplay: StreamPlayer = {
     name: 'ffplay',
     command: 'ffplay',

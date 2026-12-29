@@ -569,11 +569,14 @@ const fakeProcess = () => {
 /**
 A launcher that starts the named players and refuses the rest.
 */
-const fakeLauncher = (starts: (name: string) => boolean) => {
+const fakeLauncher = (
+  starts: (name: string) => boolean,
+  isStuck: (go: number) => boolean = () => false
+) => {
   const tried: string[] = []
   const sinks = new Map<string, FakeSink>()
   const processes = new Map<string, ReturnType<typeof fakeProcess>>()
-  const launch: LaunchPlayer = async (candidate, { attach }) => {
+  const launch: LaunchPlayer = async (candidate, { attach, onProgress }) => {
     tried.push(candidate.name)
     const sink = fakeSink()
     sinks.set(candidate.name, sink)
@@ -585,6 +588,13 @@ const fakeLauncher = (starts: (name: string) => boolean) => {
 
     const child = fakeProcess()
     processes.set(candidate.name, child)
+    if (/\d/v.test(candidate.name) && !isStuck(tried.length)) {
+      // It says how it gets on, as SoX does.
+      setImmediate(() => {
+        onProgress({ readSeconds: 0.4 })
+      })
+    }
+
     return child
   }
 
@@ -711,10 +721,159 @@ test('a player that stops again soon gives way to the next one', async (t) => {
 test('a player that stops reading is killed and replaced', async (t) => {
   const { stream, launcher, changes } = await switching(() => true)
   const stuck = launcher.processes.get('pacat')!
+  stream!.syncToPlayer({ readSeconds: 1 })
   stream!.onStuck!()
   await settle()
   t.deepEqual(stuck.signals, ['SIGKILL'])
   t.is(changes[0]?.[1], 'pacat stopped taking audio and started again')
+})
+
+/**
+Report what a player has read ten times a second for `seconds`, losing
+`gap` seconds of sound every other second.
+*/
+const playWithGaps = (
+  stream: AudioStream,
+  tick: (seconds: number) => void,
+  { from = 0, seconds = 20, gap = 0.03 } = {}
+) => {
+  let read = from
+  for (let index = 0; index < seconds * 10; index++) {
+    tick(0.1)
+    read += index % 20 === 19 ? 0.1 - gap : 0.1
+    stream.syncToPlayer({ readSeconds: read })
+  }
+}
+
+const switchingRoomy = async (
+  starts: (name: string) => boolean = () => true,
+  isStuck?: (go: number) => boolean
+) => {
+  let time = 0
+  const launcher = fakeLauncher(starts, isStuck)
+  const changes: string[] = []
+  const roomy = (scale: number): StreamPlayer => ({
+    ...player(`sox${scale}`),
+    startupSeconds: 3,
+    latency: 0.05 * scale,
+    ...(scale < 4 && { roomier: () => roomy(scale * 2) }),
+  })
+  const { stream } = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => time,
+    timers: manualTimers,
+    limiter: false,
+    lead: LEAD,
+    players: [roomy(1), player('ffplay')],
+    launch: launcher.launch,
+    available: () => true,
+    onChange(_name, message) {
+      changes.push(message)
+    },
+  })
+  return {
+    stream: stream!,
+    launcher,
+    changes,
+    tick(seconds: number) {
+      time += seconds
+    },
+  }
+}
+
+test('a player that keeps running dry gets a bigger buffer', async (t) => {
+  const { stream, launcher, changes, tick } = await switchingRoomy()
+  playWithGaps(stream, tick)
+  await settle()
+  await settle()
+  t.is(stream.name, 'sox2')
+  t.is(stream.latency, LEAD + 0.1)
+  // The old one plays out what it holds.
+  t.true(launcher.sinks.get('sox1')!.finished)
+  t.regex(changes[0]!, /bigger buffer/v)
+  // Its exit is no reason to switch again.
+  launcher.processes.get('sox1')!.emit('exit', 0, null)
+  await settle()
+  t.is(stream.name, 'sox2')
+  playWithGaps(stream, tick)
+  await settle()
+  await settle()
+  t.is(stream.name, 'sox4')
+  // It goes no bigger, and says why once.
+  playWithGaps(stream, tick)
+  playWithGaps(stream, tick, { from: 30 })
+  await settle()
+  t.deepEqual(launcher.tried, ['sox1', 'sox2', 'sox4'])
+  t.is(changes.filter((change) => change.includes('too busy')).length, 1)
+  stream.close()
+})
+
+test('beside a player stuck as it opens, another is started and takes over', async (t) => {
+  const { stream, launcher, changes } = await switchingRoomy(
+    undefined,
+    (go) => go === 1
+  )
+  const stuck = launcher.processes.get('sox1')!
+  stream.onStuck!()
+  for (let turn = 0; turn < 5; turn++) {
+    // eslint-disable-next-line no-await-in-loop -- turns of the event loop
+    await settle()
+  }
+
+  t.deepEqual(launcher.tried, ['sox1', 'sox1'])
+  t.deepEqual(stuck.signals, ['SIGKILL'])
+  t.is(stream.name, 'sox1')
+  t.true(stream.playerHasRead)
+  t.deepEqual(changes, [
+    'sox1 got stuck opening the sound device and started again',
+  ])
+  stream.close()
+})
+
+test('a player that was only slow to open is kept', async (t) => {
+  const { stream, launcher, changes } = await switchingRoomy()
+  const slow = launcher.processes.get('sox1')!
+  stream.onStuck!()
+  stream.syncToPlayer({ readSeconds: 0.1 })
+  await settle()
+  await settle()
+  t.deepEqual(slow.signals, [])
+  t.deepEqual(launcher.processes.get('sox1')!.signals, ['SIGKILL'])
+  t.deepEqual(changes, [])
+  stream.close()
+})
+
+test('a player that keeps up is left alone', async (t) => {
+  const { stream, launcher, tick } = await switchingRoomy()
+  playWithGaps(stream, tick, { seconds: 300, gap: 0 })
+  await settle()
+  t.deepEqual(launcher.tried, ['sox1'])
+  stream.close()
+})
+
+test('being suspended is not a gap', async (t) => {
+  const { stream, launcher, tick } = await switchingRoomy()
+  playWithGaps(stream, tick, { seconds: 10, gap: 0 })
+  tick(60)
+  playWithGaps(stream, tick, { from: 10, seconds: 20, gap: 0 })
+  await settle()
+  t.deepEqual(launcher.tried, ['sox1'])
+  stream.close()
+})
+
+test('when the bigger buffer does not start, the player before plays on', async (t) => {
+  const { stream, launcher, tick } = await switchingRoomy(
+    (name) => name !== 'sox2'
+  )
+  playWithGaps(stream, tick)
+  await settle()
+  await settle()
+  t.true(stream.hasPlayer)
+  t.is(stream.name, 'sox1')
+  t.false(launcher.sinks.get('sox1')!.finished)
+  stream.close()
 })
 
 test('a player that keeps stopping is given up on', async (t) => {
