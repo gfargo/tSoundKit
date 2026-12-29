@@ -792,6 +792,7 @@ const leave = followJam({
 - Until someone picks, the first of tPiano, tSynth, tBass, tBand, tSampler and tDrums is active, or the one that `TSOUNDKIT_ACTIVE` names (`tbass`). An app that joins later doesn't take over from one that was picked. When the active app quits, the next one takes its place.
 - A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
 - Without `active` in the setting, or without a link, the app always hears its buttons, and the track buttons do nothing. Buttons have to be among the parts it listens to.
+- `midiPart(devices, { playing: app })` is the header part for an app that isn't the active one: `midi: on tbass`.
 - `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
 - `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing.
 - Every linked app needs this version. One without it is never the active one.
