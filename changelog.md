@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/gfargo/tSoundKit/compare/v0.37.4...v0.38.0) (2026-12-29)
+
+
+### 🌟 New Features
+
+* show text and pad colors on a Launchkey MK3 ([#205](https://github.com/gfargo/tSoundKit/issues/205)) ([ebb0846](https://github.com/gfargo/tSoundKit/commit/ebb0846c7d465f76ea5e9059340bd7bc1c4a2bc0))
+
 ## [0.37.4](https://github.com/gfargo/tSoundKit/compare/v0.37.3...v0.37.4) (2026-12-29)
 
 
