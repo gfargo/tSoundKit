@@ -804,6 +804,7 @@ export class PolySynth {
     velocity: number
     bends: boolean
   }> = []
+
   /**
   Notes let go while the sustain pedal is down, still sounding.
   */
