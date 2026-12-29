@@ -476,6 +476,8 @@ test('a device in use at the start is named, with auto too', async (t) => {
 test('the header part names one device and counts more', (t) => {
   t.is(midiPart([]), undefined)
   t.is(midiPart(['KeyStep 37'])?.text, 'midi: KeyStep 37')
+  t.is(midiPart(['KeyStep 37'], { playing: 'tbass' })?.text, 'midi: on tbass')
+  t.is(midiPart([], { playing: 'tbass' }), undefined)
   t.is(midiPart(['A', 'B'])?.text, 'midi: 2 devices')
 })
 

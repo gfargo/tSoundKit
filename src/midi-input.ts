@@ -1238,18 +1238,32 @@ export const openMidiInput = async ({
 
 /**
 The header part that names the MIDI device playing: `midi: Launchkey Mini`,
-or how many there are. Nothing without one.
+or how many there are. Nothing without one. While another app in the jam is
+the active one, `playing` names it: `midi: on tbass`.
 */
-export const midiPart = (devices: readonly string[]): HeaderPart | undefined =>
-  devices.length === 0
-    ? undefined
-    : {
+export const midiPart = (
+  devices: readonly string[],
+  { playing }: { readonly playing?: string | undefined } = {}
+): HeaderPart | undefined => {
+  if (devices.length === 0) {
+    return undefined
+  }
+
+  const shared = { shorten: DROP_FIRST + 2, drop: DROP_FIRST - 1 }
+  return playing === undefined
+    ? {
+        ...shared,
         text:
           devices.length === 1
             ? `midi: ${devices[0]!}`
             : `midi: ${devices.length} devices`,
         short: 'midi',
-        shorten: DROP_FIRST + 2,
-        drop: DROP_FIRST - 1,
         color: 'link',
       }
+    : {
+        ...shared,
+        text: `midi: on ${playing}`,
+        short: `on ${playing}`,
+        dim: true,
+      }
+}
