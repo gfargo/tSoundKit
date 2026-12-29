@@ -3,12 +3,14 @@ import process from 'node:process'
 import { terminalFocus } from './focus.js'
 import type { JamPort } from './jam-link.js'
 import type { MidiInput, MidiInputEvent } from './midi-input.js'
+import { midiProfile } from './midi-profiles.js'
 
 export type { JamChange, JamPort } from './jam-link.js'
 
 /**
 Play several apps from one controller: its keys and buttons go to the active
-app, and its track buttons pick which one that is. So does going to an app's
+app, and its device buttons, or without those its track buttons, pick which
+one that is. So does going to an app's
 window, tab or pane, where the terminal says so. On its own, an app gets
 the same buttons for its loop.
 */
@@ -33,10 +35,16 @@ export type MidiButton =
   */
   | 'mute'
   /**
-  The sound, or the pattern, before this one and after it.
+  The sound before this one and after it.
   */
   | 'previous'
   | 'next'
+  /**
+  What the app plays, before this one and after it: a pattern, a track or a
+  set. Only from a controller with buttons of its own for the apps.
+  */
+  | 'previousTrack'
+  | 'nextTrack'
   /**
   The app before this one and after it.
   */
@@ -60,7 +68,23 @@ const BUTTONS: Readonly<Record<string, MidiButton>> = {
   down: 'next',
   'track left': 'previousApp',
   'track right': 'nextApp',
+  'device select': 'previousApp',
+  'device lock': 'nextApp',
 }
+
+/**
+What the track buttons do instead on a controller that has the two for a
+device: those pick the app, so these pick what it plays.
+*/
+const TRACK_BUTTONS: Readonly<Record<string, MidiButton>> = {
+  'track left': 'previousTrack',
+  'track right': 'nextTrack',
+}
+
+const hasDeviceButtons = (device: string): boolean =>
+  midiProfile(device)?.controls.some(
+    ({ controllers }) => 'device select' in controllers
+  ) ?? false
 
 /**
 The button an event presses. Undefined for one that lets go of a button, for
@@ -71,12 +95,15 @@ export const midiButton = (event: MidiInputEvent): MidiButton | undefined => {
     return undefined
   }
 
-  const { control } = event
-  return control?.kind === 'button' &&
-    control.name !== undefined &&
-    Object.hasOwn(BUTTONS, control.name)
-    ? BUTTONS[control.name]
-    : undefined
+  const { control, device } = event
+  const name = control?.kind === 'button' ? control.name : undefined
+  if (name === undefined || !Object.hasOwn(BUTTONS, name)) {
+    return undefined
+  }
+
+  return Object.hasOwn(TRACK_BUTTONS, name) && hasDeviceButtons(device)
+    ? TRACK_BUTTONS[name]
+    : BUTTONS[name]
 }
 
 /**

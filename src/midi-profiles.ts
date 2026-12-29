@@ -12,7 +12,7 @@ note comes from a pad, as its maker sells it as a pad grid, has none. Only a
 Launchkey MK3 49 has been checked, on a Mac: its port names, keys, pads, knobs,
 faders and wheels, and its buttons, are as given here. The buttons under its
 faders sent nothing, and capture, stop solo mute and the two for a device
-weren't tried. The other devices haven't been checked. Many controllers keep presets, and one that was
+weren't tried: those are as the guide has them. The other devices haven't been checked. Many controllers keep presets, and one that was
 changed sends something else. The fixtures in `test/midi-profiles.test.ts` say where each value
 was read.
 */

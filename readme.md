@@ -781,18 +781,20 @@ const leave = followJam({
   link: follower?.link.jam, // the link from joinSync or followSync
   button(button) {
     // 'play', 'stop', 'record', 'loop', 'click', 'quantize', 'undo',
-    // 'restart', 'mute', 'previous' or 'next' (the sound or pattern)
+    // 'restart', 'mute', 'previous' or 'next' (the sound),
+    // 'previousTrack' or 'nextTrack' (the pattern, track or set)
   },
   stop: () => machine.stop(), // Stop was pressed twice: every app stops
   changed: ({ active, app }) => machine.setActive(active),
 })
 ```
 
-- The track buttons go to the app before or after, in the order tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
+- On a controller with Device Select and Device Lock, as a Launchkey MK3 has, those two go to the app before and after, and the track buttons pick what the app plays: `previousTrack` and `nextTrack`. On any other, the track buttons go to the app before or after.
+- The order is tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
 - It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.
 - Until someone picks, the first of tPiano, tSynth, tBass, tBand, tSampler and tDrums is active, or the one that `TSOUNDKIT_ACTIVE` names (`tbass`). An app that joins later doesn't take over from one that was picked. When the active app quits, the next one takes its place.
 - A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
-- Without `active` in the setting, or without a link, the app always hears its buttons, and the track buttons do nothing. Buttons have to be among the parts it listens to.
+- Without `active` in the setting, or without a link, the app always hears its buttons, and those that switch apps do nothing. Buttons have to be among the parts it listens to.
 - `midiPart(devices, { playing: app })` is the header part for an app that isn't the active one: `midi: on tbass`.
 - `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
 - `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing.
