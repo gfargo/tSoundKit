@@ -10,6 +10,8 @@ import { delay } from '../testing.js'
 import { fakeMidi } from './fake-midi.js'
 
 const LAUNCHKEY = 'Launchkey MK3 49 LKMK3 MIDI Out'
+const DEVICE_SELECT = 51
+const DEVICE_LOCK = 52
 const TRACK_LEFT = 102
 const TRACK_RIGHT = 103
 const PLAY = 115
@@ -160,8 +162,8 @@ test('buttons go by their names, and only as they are pressed', (t) => {
 test('a real Launchkey MK3 49 says which button it is', (t) => {
   // As recorded from one, pressed in this order.
   const recorded: ReadonlyArray<[number, string]> = [
-    [0x66, 'previousApp'],
-    [0x67, 'nextApp'],
+    [0x66, 'previousTrack'],
+    [0x67, 'nextTrack'],
     [0x6a, 'previous'],
     [0x6b, 'next'],
     [0x68, 'restart'],
@@ -192,6 +194,47 @@ test('a real Launchkey MK3 49 says which button it is', (t) => {
   input.close()
 })
 
+test('the device buttons pick the app, and leave the track buttons to it', async (t) => {
+  const jam = await jamOf('device-buttons', ['tdrums', 'tbass'], {
+    first: 'tdrums',
+  })
+  t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+  jam.press(TRACK_RIGHT)
+  jam.press(TRACK_LEFT)
+  t.deepEqual(jam.players[0]!.buttons, ['nextTrack', 'previousTrack'])
+  t.deepEqual(jam.players[1]!.buttons, [])
+  jam.press(DEVICE_LOCK)
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(jam.players[1]!.buttons, ['nextTrack'])
+  jam.press(DEVICE_SELECT)
+  t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+  jam.quit()
+})
+
+test('without device buttons, the track buttons pick the app', (t) => {
+  const press = (device: string, name: string) =>
+    midiButton({
+      type: 'control',
+      device,
+      channel: 15,
+      controller: 1,
+      value: 127,
+      control: { kind: 'button', name },
+    })
+  for (const device of [
+    'Launchkey Mini MK3 MIDI Port',
+    'Launchkey MK4 49 MIDI Out',
+    'Launchkey MK2 49 MIDI',
+  ]) {
+    t.is(press(device, 'track left'), 'previousApp', `${device} left`)
+    t.is(press(device, 'track right'), 'nextApp', `${device} right`)
+  }
+
+  t.is(press(LAUNCHKEY, 'device select'), 'previousApp')
+  t.is(press(LAUNCHKEY, 'device lock'), 'nextApp')
+})
+
 test('an app on its own gets the buttons too', (t) => {
   const midi = fakeMidi(LAUNCHKEY)
   const input = new MidiInput(midi.driver, { pollMs: 60_000 })
@@ -207,7 +250,7 @@ test('an app on its own gets the buttons too', (t) => {
     },
     environment: {},
   })
-  for (const controller of [RECORD, TRACK_RIGHT, STOP, STOP, PLAY]) {
+  for (const controller of [RECORD, DEVICE_LOCK, STOP, STOP, PLAY]) {
     midi.send(LAUNCHKEY, 0xbf, controller, 127)
     midi.send(LAUNCHKEY, 0xbf, controller, 0)
   }
@@ -222,10 +265,10 @@ test('an app on its own gets the buttons too', (t) => {
 test.serial('the track buttons go through the apps', async (t) => {
   const jam = await jamOf('switch', ['tdrums', 'tbass', 'tsynth', 'tpiano'])
   t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
-  jam.press(TRACK_LEFT)
+  jam.press(DEVICE_SELECT)
   t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
   const shownBefore = jam.players[1]!.shown()
-  jam.press(TRACK_LEFT)
+  jam.press(DEVICE_SELECT)
   t.deepEqual(await jam.becomes('tbass'), ['tbass'])
   jam.midi.send(LAUNCHKEY, 0x90, 40, 90)
   jam.press(RECORD)
@@ -235,11 +278,11 @@ test.serial('the track buttons go through the apps', async (t) => {
   )
   t.is(jam.players[1]!.shown(), shownBefore + 1)
   // Round from the last to the first.
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
   jam.quit()
 })
@@ -264,9 +307,9 @@ test.serial("going to an app's pane makes it the active one", async (t) => {
     [1, 0, 0, 0]
   )
   // The track buttons go on from there.
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tbass'), ['tbass'])
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
   // Word of the pane tBass brought up itself comes late: not the player.
   bass!.wait(400)
@@ -299,7 +342,7 @@ test.serial('the one asked for is active first', async (t) => {
 test.serial('an app that joins leaves the one picked alone', async (t) => {
   const jam = await jamOf('late', ['tdrums', 'tbass', 'tsynth'])
   await jam.becomes('tsynth')
-  jam.press(TRACK_LEFT)
+  jam.press(DEVICE_SELECT)
   await jam.becomes('tbass')
   jam.players.push(await jam.join('tpiano'))
   t.deepEqual(await jam.becomes('tbass'), ['tbass'])
@@ -309,7 +352,7 @@ test.serial('an app that joins leaves the one picked alone', async (t) => {
 test.serial('the next app takes over from one that quits', async (t) => {
   const jam = await jamOf('quit', ['tdrums', 'tbass', 'tsynth'])
   await jam.becomes('tsynth')
-  jam.press(TRACK_LEFT)
+  jam.press(DEVICE_SELECT)
   await jam.becomes('tbass')
   const [bass] = jam.players.splice(1, 1)
   bass!.quit()
@@ -320,7 +363,7 @@ test.serial('the next app takes over from one that quits', async (t) => {
 test.serial('the active app stays so when the leader quits', async (t) => {
   const jam = await jamOf('leader', ['tdrums', 'tbass', 'tsynth'])
   await jam.becomes('tsynth')
-  jam.press(TRACK_LEFT)
+  jam.press(DEVICE_SELECT)
   await jam.becomes('tbass')
   const changes: JamChange[] = []
   for (const { link } of jam.players) {
@@ -335,7 +378,7 @@ test.serial('the active app stays so when the leader quits', async (t) => {
   await delay(100)
   t.deepEqual(jam.active(), ['tbass'])
   t.deepEqual(changes, [])
-  jam.press(TRACK_RIGHT)
+  jam.press(DEVICE_LOCK)
   t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
   jam.quit()
 })
