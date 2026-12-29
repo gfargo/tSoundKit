@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
 /**
 A command that plays raw audio (signed 16-bit little-endian, interleaved)
@@ -47,6 +48,12 @@ export type StreamPlayer = {
   already as big as it goes.
   */
   roomier?: () => StreamPlayer
+  /**
+  The player closes the sound device whenever it is asked to stop or its input
+  ends, and must never be killed outright: on macOS that leaves its stream
+  open in the system's sound service, which garbles all sound after a few.
+  */
+  closesItself?: boolean
 }
 
 /**
@@ -88,6 +95,60 @@ export const soxReadBlock = (
   sampleRate: number,
   channels: number
 ): number => (2 * size) / channels / sampleRate
+
+/**
+The Mac player's progress line, `played 12.345`: the seconds of its input
+that have gone to the sound device.
+*/
+export const macProgress = (line: string): PlayerProgress | undefined => {
+  const { seconds } = /^played (?<seconds>\d+\.\d+)$/v.exec(line)?.groups ?? {}
+  return seconds === undefined ? undefined : { readSeconds: Number(seconds) }
+}
+
+/**
+TSoundKit's own player for macOS, which ships with it.
+*/
+export const MAC_PLAYER = fileURLToPath(
+  new URL('../native/tsoundkit-player', import.meta.url)
+)
+
+/**
+Set to `off`, this environment variable leaves out the Mac player, so that
+tests and screenshots with silent players on PATH stay silent.
+*/
+export const MAC_PLAYER_VARIABLE = 'TSOUNDKIT_MAC_PLAYER'
+
+/**
+How much more the stream keeps written ahead of the Mac player each time its
+buffer grows by its own size, in seconds.
+*/
+const MAC_BLOCK_SECONDS = 0.05
+
+/**
+The Mac player. `scale` is how many times its usual buffer to keep.
+*/
+const macPlayer = (scale: number): StreamPlayer => ({
+  name: 'coreaudio',
+  command: MAC_PLAYER,
+  // Room for all the stream ever keeps ahead, so a busy app or pipe doesn't
+  // matter to what is already there.
+  args: (rate, channels) => [
+    String(rate),
+    String(channels),
+    String(Math.ceil(rate * 0.2 * (scale + 1))),
+  ],
+  latency: 0.02,
+  progress: macProgress,
+  readBlock: () => MAC_BLOCK_SECONDS * (scale - 1),
+  quietExit: NO_DEVICE,
+  // It reads nothing until the device runs, which takes up to 6 s on a very
+  // busy Mac.
+  startupSeconds: 10,
+  closesItself: true,
+  ...(scale * 2 <= MAX_ROOMIER_SCALE && {
+    roomier: () => macPlayer(scale * 2),
+  }),
+})
 
 /**
 The `-stats` line of ffplay, for instance
@@ -334,7 +395,9 @@ export const streamPlayers = (
     ]
   }
 
-  return [sox, ffplay]
+  return platform === 'darwin' && process.env[MAC_PLAYER_VARIABLE] !== 'off'
+    ? [macPlayer(scale), sox, ffplay]
+    : [sox, ffplay]
 }
 
 /**

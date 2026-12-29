@@ -1,10 +1,22 @@
-// Plays raw 16-bit little-endian audio from stdin on the Mac's default output.
-// usage: tplay <rate> <channels> <ring frames>
-// stderr: "open <ms>" once sound runs, then "p <frames played> <frames of silence filled in>"
+// tSoundKit's sound player for macOS.
+//
+// Plays raw 16-bit little-endian audio from stdin on the default output, and
+// follows it when the default changes.
+//
+//   tsoundkit-player <rate> <channels> <ring frames>
+//
+// SoX can lock up as it opens the sound device, and a player that is killed
+// with the device open leaves its stream behind in macOS's sound service, which
+// garbles all sound on the Mac until the service restarts. So here:
+// - the sound callback never waits for a lock;
+// - SIGTERM, SIGINT, SIGHUP, SIGQUIT and the end of stdin (the app is gone) all
+//   close the device before the player exits. Never send it SIGKILL.
+//
+// It prints "played <seconds>" on stderr, how much of its input has gone to the
+// device. Build it with native/build.sh.
 #include <AudioToolbox/AudioToolbox.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <mach/mach_time.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -17,8 +29,7 @@ static int16_t *ring;
 static uint32_t cap, channels;
 // Frames written and read since the start. Only the main thread moves `wr`,
 // only the sound callback moves `rd`, so neither ever waits for the other.
-static _Atomic uint64_t wr, rd, starved;
-static _Atomic uint64_t calls;
+static _Atomic uint64_t wr, rd, calls;
 static _Atomic int fading, faded;
 static int wake[2];
 
@@ -40,59 +51,58 @@ static OSStatus render(void *ctx, AudioUnitRenderActionFlags *f, const AudioTime
     }
   memset(out + take * channels, 0, (n - take) * channels * 2);
   atomic_store_explicit(&rd, r + take, memory_order_release);
-  if (take < n && r > 0) atomic_fetch_add(&starved, n - take);
   if (fade) atomic_store(&faded, 1);
   atomic_fetch_add(&calls, 1);
   return noErr;
 }
 
-static double now(void) {
-  static mach_timebase_info_data_t b;
-  if (!b.denom) mach_timebase_info(&b);
-  return (double)mach_absolute_time() * b.numer / b.denom / 1e6;
+static int die(const char *what, OSStatus s) {
+  fprintf(stderr, "can't %s (error %d)\n", what, (int)s);
+  return 1;
 }
-static int die(const char *what, OSStatus s) { fprintf(stderr, "error %s %d\n", what, (int)s); return 1; }
 
 int main(int argc, char **argv) {
   double rate = argc > 1 ? atof(argv[1]) : 44100;
   channels = argc > 2 ? (uint32_t)atoi(argv[2]) : 2;
   cap = argc > 3 ? (uint32_t)atoi(argv[3]) : 4096;
-  if (rate < 8000 || channels < 1 || channels > 2 || cap < 256) return die("arguments", 0);
+  if (rate < 8000 || channels < 1 || channels > 2 || cap < 256) return die("use those arguments", 0);
   ring = calloc((size_t)cap * channels, 2);
-  if (pipe(wake)) return die("pipe", errno);
+  if (pipe(wake)) return die("start", errno);
   fcntl(wake[1], F_SETFL, O_NONBLOCK);
   signal(SIGPIPE, SIG_IGN);
+  signal(SIGTSTP, SIG_IGN);  // Paused with the device open, it would hold up all sound.
   int sigs[] = {SIGTERM, SIGINT, SIGHUP, SIGQUIT};
   for (int i = 0; i < 4; i++) signal(sigs[i], onSignal);
-  double t0 = now();
 
   AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
   AudioComponent comp = AudioComponentFindNext(NULL, &d);
   AudioUnit unit = NULL;
   OSStatus s;
-  if (!comp || (s = AudioComponentInstanceNew(comp, &unit))) return die("no output", 0);
+  if (!comp || (s = AudioComponentInstanceNew(comp, &unit))) return die("find a sound device", 0);
   UInt32 bytes = channels * 2;
   AudioStreamBasicDescription fmt = {rate, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, bytes, 1, bytes, channels, 16, 0};
   AURenderCallbackStruct cb = {render, NULL};
   int started = 0, code = 0;
   if ((s = AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &fmt, sizeof fmt)) ||
       (s = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb)) ||
-      (s = AudioUnitInitialize(unit))) { code = die("open", s); goto done; }
+      (s = AudioUnitInitialize(unit))) { code = die("open the sound device", s); goto done; }
 
-  int eof = 0, stop = 0, said = 0;
-  double lastSaid = 0;
+  // Take no input until sound really runs, so the app can tell that the
+  // device is still opening from the player having stopped.
+  if ((s = AudioOutputUnitStart(unit))) { code = die("start the sound device", s); goto done; }
+  started = 1;
+  int eof = 0, stop = 0;
+  uint64_t said = 0;
+  struct pollfd first = {wake[0], POLLIN, 0};
+  while (!stop && atomic_load(&calls) == 0) stop = poll(&first, 1, 5) > 0;
   uint8_t part[4]; uint32_t partial = 0;
   while (!stop) {
     uint64_t w = atomic_load(&wr), r = atomic_load(&rd);
     uint32_t room = cap - (uint32_t)(w - r);
-    if (!started && (w > 0 || eof)) {
-      if (eof && w == 0) break;
-      if ((s = AudioOutputUnitStart(unit))) { code = die("start", s); break; }
-      started = 1;
+    if (r - said >= rate / 25) {
+      said = r;
+      fprintf(stderr, "played %.3f\n", (double)r / rate);
     }
-    double t = now();
-    if (!said && atomic_load(&calls) > 0) { said = 1; fprintf(stderr, "open %.0f\n", t - t0); }
-    if (said && t - lastSaid > 40) { lastSaid = t; fprintf(stderr, "p %llu %llu\n", (unsigned long long)r, (unsigned long long)atomic_load(&starved)); }
     if (eof && w == r) break;
     struct pollfd p[2] = {{wake[0], POLLIN, 0}, {0, POLLIN, 0}};
     int n = poll(p, !eof && room > 0 ? 2 : 1, room > 0 && !eof ? 20 : 3);
@@ -118,6 +128,5 @@ int main(int argc, char **argv) {
 done:
   AudioUnitUninitialize(unit);
   AudioComponentInstanceDispose(unit);
-  fprintf(stderr, "closed %llu %llu\n", (unsigned long long)atomic_load(&rd), (unsigned long long)atomic_load(&starved));
   return code;
 }
