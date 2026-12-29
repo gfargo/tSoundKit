@@ -1819,6 +1819,8 @@ Call `noteOn` and `noteOff` at the frame where the note falls and render the blo
 
 Set `synth.patch` to a new patch at any time. The continuous settings ease to their new values over about 12 ms, so sweeping a knob while a chord rings never clicks. Changing between `poly` and `mono` or `legato` carries the keys held across, so none is left sounding: going to one voice, the newest held note plays on in it and the rest are let go; going to `poly`, the note playing stays and stops when its key comes up.
 
+`synth.bend` is a pitch wheel, in semitones: set it at any time and the notes ease to it. A note started with `noteOn(note, velocity, { bends: false })` stays on pitch, so a loop isn't bent by someone playing over it.
+
 The parts work on their own too, a sample at a time: `oscillator` (saw, square with pulse width, triangle and sine, the saw and square band-limited), `Envelope`, `LadderFilter` (four-pole, with resonance up to self-oscillation), `StateVariableFilter` (low-pass, high-pass, band-pass and notch), `Lfo` (including sample and hold) and `fastTanh` for saturation.
 
 ### Patches
