@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import process from 'node:process'
+import { terminalFocus } from './focus.js'
 import type { JamPort } from './jam-link.js'
 import type { MidiInput, MidiInputEvent } from './midi-input.js'
 
@@ -7,7 +8,8 @@ export type { JamChange, JamPort } from './jam-link.js'
 
 /**
 Play several apps from one controller: its keys and buttons go to the active
-app, and its track buttons pick which one that is. On its own, an app gets
+app, and its track buttons pick which one that is. So does going to an app's
+window, tab or pane, where the terminal says so. On its own, an app gets
 the same buttons for its loop.
 */
 
@@ -83,6 +85,13 @@ Two presses of Stop closer than this stop every app.
 const DOUBLE_MS = 500
 
 /**
+An app that became active brings its pane to the front, and the terminal says
+so a little later. By then the player may have picked another app, so what is
+heard this soon isn't the player coming to the pane.
+*/
+const OWN_MOVE_MS = 500
+
+/**
 The variable that names the app to be active at first, such as `tbass`, for
 whoever starts the apps together.
 */
@@ -130,24 +139,39 @@ export type FollowJamOptions = {
   Brings the app's terminal pane to the front as it becomes active. The
   default does so in tmux.
   */
-  readonly show?: () => void
+  readonly show?: () => void | Promise<void>
+  /**
+  Hears that the player came to the app's window, tab or pane. The default
+  goes by the terminal, for an app drawn with `renderApp`.
+  */
+  readonly focus?: (listener: () => void) => () => void
   readonly now?: () => number
   readonly environment?: NodeJS.ProcessEnv
 }
+
+/**
+Whether tmux did as it was told.
+*/
+const runTmux = async (words: readonly string[]): Promise<boolean> =>
+  new Promise((resolve) => {
+    execFile('tmux', words, (error) => {
+      resolve(error === null)
+    }).unref()
+  })
 
 /**
 Moves tmux to the pane this app is in, so that the computer's keys play the
 active app too. A window zoomed on one pane stays zoomed, on this one. A tmux
 from before 3.1 can't do that and refuses, so it is asked without.
 */
-const showTmuxPane = (environment: NodeJS.ProcessEnv): void => {
+const showTmuxPane = async (environment: NodeJS.ProcessEnv): Promise<void> => {
   const pane = environment['TMUX_PANE']
-  if (pane !== undefined && environment['TMUX'] !== undefined) {
-    execFile('tmux', ['select-pane', '-Z', '-t', pane], (error) => {
-      if (error) {
-        execFile('tmux', ['select-pane', '-t', pane], () => undefined).unref()
-      }
-    }).unref()
+  if (
+    pane !== undefined &&
+    environment['TMUX'] !== undefined &&
+    !(await runTmux(['select-pane', '-Z', '-t', pane]))
+  ) {
+    await runTmux(['select-pane', '-t', pane])
   }
 }
 
@@ -177,12 +201,23 @@ export const followJam = ({
   changed,
   now = () => performance.now(),
   environment = process.env,
-  show = () => {
-    showTmuxPane(environment)
-  },
+  show = async () => showTmuxPane(environment),
+  focus = (listener) => terminalFocus.listen(listener),
 }: FollowJamOptions): (() => void) => {
   const jam = input?.followsActive ? link : undefined
   let stoppedAt = -Infinity
+  let showing = 0
+  let shownAt = -Infinity
+  const bringUp = async () => {
+    showing++
+    try {
+      await show()
+    } finally {
+      showing--
+      shownAt = now()
+    }
+  }
+
   const stops = [
     input?.listen({
       event(event) {
@@ -221,12 +256,22 @@ export const followJam = ({
 
       input?.setActive?.(change.active)
       if (change.active) {
-        show()
+        void bringUp()
       }
 
       changed?.({ active: change.active, app: change.app })
     }),
   ]
+  if (jam?.pick !== undefined) {
+    stops.push(
+      focus(() => {
+        if (showing === 0 && !jam.active && now() - shownAt >= OWN_MOVE_MS) {
+          jam.pick?.()
+        }
+      })
+    )
+  }
+
   jam?.offer({ first: environment[FIRST_APP] === app })
   return () => {
     for (const each of stops) {
