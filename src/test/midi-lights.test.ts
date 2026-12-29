@@ -11,7 +11,12 @@ import {
   type MidiInputOptions,
   type MidiOutputPort,
 } from '../midi-input.js'
-import { pauseLights, resumeLights, screenText } from '../midi-lights.js'
+import {
+  appScreen,
+  pauseLights,
+  resumeLights,
+  screenText,
+} from '../midi-lights.js'
 import { fakeMidi } from './fake-midi.js'
 
 const PLAY = 'Launchkey MK3 49 LKMK3 MIDI Out'
@@ -385,4 +390,12 @@ test('the player can turn it off for every app', async (t) => {
   t.false(await wantsMidiLights({ ...environment, [LIGHTS_VARIABLE]: 'off' }))
   /* eslint-enable @typescript-eslint/naming-convention */
   fs.rmSync(home, { recursive: true })
+})
+
+test('the lines say what matters most', (t) => {
+  t.deepEqual(appScreen('tBass', { idle: 'Acid' }), ['tBass', 'Acid'])
+  const playing = { playing: true, idle: 'Acid' }
+  t.is(appScreen('tBass', playing)[1], '> playing')
+  t.is(appScreen('tBass', { ...playing, recording: true })[1], '* RECORDING')
+  t.is(appScreen('tBass', { ...playing, muted: true })[1], 'muted')
 })

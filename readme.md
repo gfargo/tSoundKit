@@ -812,6 +812,7 @@ input?.show({
 ```
 
 - Call it whenever something changes. What is left out stays, and what is the same isn't sent again. A device plugged in later gets it too.
+- `appScreen('tDrums', { recording, playing, idle: kitName })` makes the two lines as every app writes them.
 - `pads` takes any `Map` of a MIDI note to a `PadColor`. A pad without one is off, and a pad that is held is white. An app that plays from the pads and gives no colors gets them all in blue.
 - In a jam only the active app has the screen, and only apps that listen to the pads color them.
 - It uses the keyboard's DAW mode, in which the pads and buttons speak on its second port. The app listens to both and hears the same events. Every app that shares the keyboard needs this version: an older one hears no pads or buttons while another shows something.

@@ -21,7 +21,7 @@ export {
   type MidiProfile,
   type MidiSource,
 } from './midi-profiles.js'
-export type { MidiShow, PadColor } from './midi-lights.js'
+export { appScreen, type MidiShow, type PadColor } from './midi-lights.js'
 
 /**
 Play an app from a MIDI keyboard, or any other MIDI device: open the devices

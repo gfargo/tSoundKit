@@ -52,6 +52,39 @@ export type MidiShow = {
 }
 
 /**
+The screen's lines as every app writes them: its name, and under it the one
+thing that says most of what it is doing, or `idle`, such as the sound's name,
+when it does nothing.
+*/
+export const appScreen = (
+  app: string,
+  {
+    recording = false,
+    countingIn = false,
+    playing = false,
+    muted = false,
+    idle = '',
+  }: {
+    readonly recording?: boolean
+    readonly countingIn?: boolean
+    readonly playing?: boolean
+    readonly muted?: boolean
+    readonly idle?: string
+  }
+): readonly [string, string] => [
+  app,
+  countingIn
+    ? 'count-in'
+    : recording
+      ? '* RECORDING'
+      : muted
+        ? 'muted'
+        : playing
+          ? '> playing'
+          : idle,
+]
+
+/**
 How a device's lights and screen are reached, in its profile.
 */
 export type MidiLightsProfile = {
