@@ -1,8 +1,11 @@
+import type { MidiLightsProfile } from './midi-lights.js'
+
 /**
 What common MIDI controllers send, so an app can tell a keyboard's keys from
 its pads and say which knob was turned. Each is matched by the name of its
 port and describes the device as it starts up, with its factory settings:
-nothing here needs a DAW or a special mode, and nothing is sent to it.
+nothing here needs a DAW. Nothing is sent to it either, unless its profile has
+`lights` and the app shows something on it (see `midi-lights.ts`).
 
 Each profile lists the documents it was read from; one that only says every
 note comes from a pad, as its maker sells it as a pad grid, has none. Only a
@@ -66,6 +69,11 @@ export type MidiProfile = {
   */
   readonly controls: readonly MidiControlGroup[]
   /**
+  How to reach its screen and the lights of its pads, for one whose second
+  port, which `skip` matches, gives them to a program.
+  */
+  readonly lights?: MidiLightsProfile
+  /**
   Where all this was read.
   */
   readonly sources: readonly string[]
@@ -88,6 +96,11 @@ A Launchkey's second port is for a DAW: named so on a Mac, `MIDIIN2 (...)` or
 names can be cut short.
 */
 const LAUNCHKEY_DAW = /\bincontrol\b|\bdaw\b|\bmidi ?in2\b|\(port 2\)| \d+:1$/iv
+
+/**
+The same port, to send to.
+*/
+const LAUNCHKEY_DAW_OUTPUT = /\bdaw\b|\bmidi ?out2\b|\(port 2\)| \d+:1$/iv
 
 /**
 The second port of other makers' controllers, by what the system calls it.
@@ -225,6 +238,11 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
       { kind: 'button', controllers: row(11, 9) },
       MOD_WHEEL,
     ],
+    lights: {
+      output: LAUNCHKEY_DAW_OUTPUT,
+      // From the guide's figure of the drum mode, the lower row first.
+      pads: row(36, 16),
+    },
     sources: [
       `${NOVATION}/downloads/launchkey_mk3_programmer_s_reference_guide_v1_en.pdf`,
       `${NOVATION}/downloads/Launchkey%20MK3%20User%20Guide%20v6%20-%20EN.pdf`,
