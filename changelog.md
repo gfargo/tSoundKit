@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.36.0](https://github.com/gfargo/tSoundKit/compare/v0.35.0...v0.36.0) (2026-12-29)
+
+
+### 🌟 New Features
+
+* let linked apps take turns with one MIDI controller ([#190](https://github.com/gfargo/tSoundKit/issues/190)) ([b4bdf13](https://github.com/gfargo/tSoundKit/commit/b4bdf132c97265eb90e0a87af27cf2c8264eee78))
+* name the restart and mute buttons, checked on a Launchkey MK3 ([#192](https://github.com/gfargo/tSoundKit/issues/192)) ([06116f2](https://github.com/gfargo/tSoundKit/commit/06116f27a3a729ece52b8afb569c22df40f604ca))
+
 ## [0.35.0](https://github.com/gfargo/tSoundKit/compare/v0.34.1...v0.35.0) (2026-12-28)
 
 
