@@ -16,6 +16,7 @@ import {
   padKey,
   padKeyRows,
   PADS,
+  drumPadColors,
   setPadKeys,
   shapeSound,
   storeKitSounds,
@@ -212,4 +213,11 @@ test('TunedSounds makes a long sound a slice at a time', (t) => {
     print(tuned.ready(sound, -5)!),
     print(shapeSound(sound, { tune: -5, decay: 1 }))
   )
+})
+
+test('pads are colored by the kind of drum', (t) => {
+  const colors = drumPadColors((note) => PADS.find(({ midi }) => midi === note))
+  t.is(colors.size, 12)
+  t.is(colors.get(36), 'red')
+  t.is(colors.get(35), undefined)
 })

@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { terminalFocus } from './focus.js'
+import { pauseLights, resumeLights } from './midi-lights.js'
 import { closeWorkerPools } from './worker-pool.js'
 
 /**
@@ -73,6 +74,7 @@ export const suspendToShell = async (
           clearTimeout(check)
           process.off('SIGCONT', finish)
           terminalFocus.resume()
+          resumeLights()
           resolve()
         }
 
@@ -92,6 +94,7 @@ export const suspendToShell = async (
         }, STOP_WAIT_MS)
         process.once('SIGCONT', finish)
         terminalFocus.pause()
+        pauseLights()
         stop()
       })
   )

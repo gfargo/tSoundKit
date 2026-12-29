@@ -7,6 +7,8 @@ layout is a 4 x 3 block under the left hand, like a pad controller:
   Z Kick     X Snare    C Hat      V Open hat
 */
 
+import type { PadColor } from '../midi-lights.js'
+
 export type PadId =
   | 'kick'
   | 'snare'
@@ -193,6 +195,37 @@ export const PAD_ROWS: ReadonlyArray<readonly PadId[]> = [
   ['clap', 'lowTom', 'midTom', 'highTom'],
   ['kick', 'snare', 'closedHat', 'openHat'],
 ]
+
+/**
+The color of each kind of drum on a controller's pads.
+*/
+const FAMILY_LIGHTS: Readonly<Record<PadFamily, PadColor>> = {
+  kick: 'red',
+  snare: 'orange',
+  hat: 'yellow',
+  tom: 'green',
+  cymbal: 'cyan',
+  perc: 'purple',
+}
+
+/**
+Colors for a controller's pads, by the kind of drum each note plays, to pass
+to `MidiInput.show` as `pads`. `padAt` gives the drum a MIDI note plays, if
+any.
+*/
+export const drumPadColors = (
+  padAt: (note: number) => Pick<Pad, 'family'> | undefined
+): Map<number, PadColor> => {
+  const colors = new Map<number, PadColor>()
+  for (let note = 0; note < 128; note++) {
+    const pad = padAt(note)
+    if (pad) {
+      colors.set(note, FAMILY_LIGHTS[pad.family])
+    }
+  }
+
+  return colors
+}
 
 export const padIndex = (id: PadId): number =>
   PADS.findIndex((pad) => pad.id === id)

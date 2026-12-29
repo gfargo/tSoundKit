@@ -798,9 +798,30 @@ const leave = followJam({
 - `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing.
 - Every linked app needs this version. One without it is never the active one.
 
+### A controller's screen and pads
+
+A Launchkey MK3 lets a program write on its screen and color its pads. `input.show` does it, and does nothing on any other device:
+
+```ts
+import { drumPadColors, PADS } from '@gfargo/tsoundkit/drums'
+
+input?.show({
+  screen: ['tDrums', 'recording'], // two lines of 16 characters
+  pads: drumPadColors((note) => PADS.find((pad) => pad.midi === note)),
+})
+```
+
+- Call it whenever something changes. What is left out stays, and what is the same isn't sent again. A device plugged in later gets it too.
+- `appScreen('tDrums', { recording, playing, idle: kitName })` makes the two lines as every app writes them.
+- `pads` takes any `Map` of a MIDI note to a `PadColor`. A pad without one is off, and a pad that is held is white. An app that plays from the pads and gives no colors gets them all in blue.
+- In a jam only the active app has the screen, and only apps that listen to the pads color them.
+- It uses the keyboard's DAW mode, in which the pads and buttons speak on its second port. The app listens to both and hears the same events. Every app that shares the keyboard needs this version: an older one hears no pads or buttons while another shows something.
+- The keyboard goes back to normal when the last app quits or is stopped with Ctrl+Z. After an app was killed outright, the next one to quit puts it right.
+- A DAW can want the same keyboard. An app that keeps losing it lets go. To leave it alone for good, put `{"midiLights": false}` in the `settings.json` of the `tsoundkit` config folder, or set `TSOUNDKIT_MIDI_LIGHTS=off`: either turns it off for every app.
+
 ### Supported devices
 
-Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. Nothing is sent to it, and none needs a DAW mode.
+Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. None needs a DAW mode, and nothing is sent to the device, except to a Launchkey MK3 by an app that [shows something on it](#a-controllers-screen-and-pads).
 
 **Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels and buttons. The buttons under its faders sent nothing, and capture, stop solo mute, device select and device lock weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
 

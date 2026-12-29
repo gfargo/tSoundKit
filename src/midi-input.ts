@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import process from 'node:process'
 import { DROP_FIRST, type HeaderPart } from './header.js'
+import { MidiLights, type LightsOptions, type MidiShow } from './midi-lights.js'
 import {
   isMidiSidePort,
   midiControl,
@@ -20,6 +21,7 @@ export {
   type MidiProfile,
   type MidiSource,
 } from './midi-profiles.js'
+export { appScreen, type MidiShow, type PadColor } from './midi-lights.js'
 
 /**
 Play an app from a MIDI keyboard, or any other MIDI device: open the devices
@@ -281,7 +283,24 @@ export type MidiPort = {
   ): unknown
 }
 
-export type MidiDriver = { readonly Input: new () => MidiPort }
+/**
+A port to send to.
+*/
+export type MidiOutputPort = {
+  getPortCount(): number
+  getPortName(port: number): string
+  openPort(port: number): void
+  destroy(): void
+  sendMessage(bytes: number[]): void
+}
+
+export type MidiDriver = {
+  readonly Input: new () => MidiPort
+  /**
+  Without it, nothing is shown on any device.
+  */
+  readonly Output?: new () => MidiOutputPort
+}
 
 /**
 ALSA repeats the device's name and adds numbers, as in `Launchkey:Launchkey
@@ -390,6 +409,24 @@ export type MidiInputOptions = {
   How often to look for devices plugged in or out, in ms. Default 250.
   */
   pollMs?: number
+  /**
+  Whether `show` may use a device's screen and lights. Default true.
+  `openMidiInput` goes by what the player wants (see `wantsMidiLights`).
+  */
+  lights?: boolean
+  /**
+  Only for tests.
+  */
+  lightsOptions?: LightsOptions
+}
+
+/**
+A device's second port, open to use its screen and lights.
+*/
+type SidePort = {
+  readonly input: MidiPort
+  readonly output: MidiOutputPort
+  readonly lights: MidiLights
 }
 
 type OpenPort = {
@@ -506,6 +543,14 @@ export class MidiInput {
   The channels the app was told are bent, by port.
   */
   private readonly bent = new Map<OpenPort, Set<number>>()
+  /**
+  The second ports, by the port to play from.
+  */
+  private readonly sides = new Map<OpenPort, SidePort>()
+  private readonly sideTried = new Set<OpenPort>()
+  private readonly usesLights: boolean
+  private readonly lightsOptions: LightsOptions
+  private shown: MidiShow | undefined
   private nextPort = 0
   private readonly portIds = new Map<OpenPort, number>()
   private closed = false
@@ -531,12 +576,16 @@ export class MidiInput {
       want = MIDI_AUTO,
       only = MIDI_GROUPS,
       pollMs = 250,
+      lights = true,
+      lightsOptions = {},
     }: MidiInputOptions = {}
   ) {
     this.want = want
     const setting = readMidiSetting(want)
     this.only = new Set(setting.only ?? only)
     this.whenActive = new Set(setting.active)
+    this.usesLights = lights && driver.Output !== undefined
+    this.lightsOptions = lightsOptions
     this.scanner = new driver.Input()
     this.look()
     this.timer = setInterval(() => {
@@ -618,6 +667,10 @@ export class MidiInput {
     }
 
     this.activeValue = active
+    for (const { lights } of this.sides.values()) {
+      lights.activeChanged()
+    }
+
     if (!this.hears('keys')) {
       return
     }
@@ -627,6 +680,23 @@ export class MidiInput {
       for (const [channel, value] of wheels) {
         this.bend(port, channel, value)
       }
+    }
+  }
+
+  /**
+  Show something on the devices that can: two lines on the screen, and colors
+  on the pads. Call it whenever they change; what is the same is sent once. A
+  device plugged in later gets it too. In a jam only the active app has the
+  screen, and only an app that listens to the pads has those.
+
+  ```ts
+  input.show({ screen: ['tBass', 'recording'] })
+  ```
+  */
+  show(what: MidiShow): void {
+    this.shown = { ...this.shown, ...what }
+    for (const { lights } of this.sides.values()) {
+      lights.show(what)
     }
   }
 
@@ -663,6 +733,7 @@ export class MidiInput {
       )
     )
     if (changed.size === 0) {
+      this.openSides(names)
       return
     }
 
@@ -698,6 +769,7 @@ export class MidiInput {
 
     this.problemsValue = problems
     this.ports.push(...opened)
+    this.openSides(names)
     const connected = without(opened, closing)
     const gone = without(closing, opened)
     for (const listener of this.listeners) {
@@ -780,9 +852,107 @@ export class MidiInput {
   }
 
   /**
+  Open the second port of each device that has a screen and lights. It can
+  come a moment after the one to play from, so every look tries. With two of
+  one device it can't be told which second port is whose, so both are left
+  alone. A second port that another program holds is tried once.
+  */
+  private openSides(names: readonly string[]): void {
+    if (!this.usesLights) {
+      return
+    }
+
+    for (const port of this.ports) {
+      const { profile } = port
+      if (profile?.lights === undefined || isMidiSidePort(port.name)) {
+        continue
+      }
+
+      const ofDevice = names.filter((name) => midiProfile(name) === profile)
+      const side = ofDevice.filter((name) => isMidiSidePort(name))
+      const isOnly = side.length === 1 && ofDevice.length === 2
+      if (!isOnly) {
+        this.closeSide(port)
+        this.sideTried.delete(port)
+      } else if (!this.sideTried.has(port)) {
+        this.sideTried.add(port)
+        this.openSide(port, names.indexOf(side[0]!), side[0]!)
+      }
+    }
+  }
+
+  private openSide(port: OpenPort, index: number, name: string): void {
+    const { driver } = this
+    const { profile } = port
+    if (profile?.lights === undefined || driver.Output === undefined) {
+      return
+    }
+
+    const input = new driver.Input()
+    const output = new driver.Output()
+    try {
+      const outputs = Array.from({ length: output.getPortCount() }, (_, each) =>
+        output.getPortName(each)
+      )
+      const to = outputs.findIndex(
+        (each) =>
+          midiProfile(each) === profile && profile.lights!.output.test(each)
+      )
+      if (to === -1 || input.getPortName(index) !== name) {
+        throw new Error('It is gone')
+      }
+
+      const lights = new MidiLights({
+        ...this.lightsOptions,
+        pads: profile.lights.pads,
+        send(bytes) {
+          output.sendMessage(bytes)
+        },
+        hasScreen: () => this.activeValue && this.only.has('keys'),
+        hasPads: () => this.hears('pads'),
+      })
+      input.on('message', (_deltaTime, bytes) => {
+        if (!lights.hear(bytes) && isFromSide(profile, lights, bytes)) {
+          // As if from the port to play from: a pad held as the mode changes
+          // is let go of on the other port.
+          this.hear(port, bytes)
+        }
+      })
+      input.openPort(index)
+      output.openPort(to)
+      this.sides.set(port, { input, output, lights })
+      if (this.shown !== undefined) {
+        lights.show(this.shown)
+      }
+    } catch {
+      input.destroy()
+      output.destroy()
+    }
+  }
+
+  private closeSide(port: OpenPort): void {
+    const side = this.sides.get(port)
+    if (side === undefined) {
+      return
+    }
+
+    this.sides.delete(port)
+    side.lights.close()
+    for (const each of [side.input, side.output]) {
+      try {
+        each.destroy()
+      } catch {
+        // It is gone already.
+      }
+    }
+  }
+
+  /**
   Close a port, letting go of what is held on it.
   */
   private letGo(port: OpenPort): void {
+    this.closeSide(port)
+    this.sideTried.delete(port)
     try {
       port.port.destroy()
     } catch {
@@ -967,6 +1137,10 @@ export class MidiInput {
 
         this.held.set(key, { ...from, key, note, source, port })
         this.emit({ type: 'noteOn', ...from, key, note, source, velocity })
+        if (source === 'pads') {
+          this.sides.get(port)?.lights.hit(note, true)
+        }
+
         break
       }
 
@@ -1103,8 +1277,11 @@ export class MidiInput {
 
     for (const held of released) {
       this.held.delete(held.key)
-      const { device, channel, key, note, source } = held
+      const { device, channel, key, note, source, port } = held
       this.emit({ type: 'noteOff', device, channel, key, note, source })
+      if (source === 'pads') {
+        this.sides.get(port)?.lights.hit(note, false)
+      }
     }
   }
 
@@ -1139,6 +1316,41 @@ export class MidiInput {
 }
 
 /**
+Whether a message from a device's second port is the player's: a pad, or a
+knob or button the profile has. The rest is for a DAW, such as the notes
+its pads send there in other modes, which aren't for playing a tune.
+*/
+const isFromSide = (
+  profile: MidiProfile,
+  lights: MidiLights,
+  bytes: ArrayLike<number>
+): boolean => {
+  const message = readMidiMessage(bytes)
+  switch (message?.type) {
+    case 'noteOn': {
+      return lights.padsPlay
+    }
+
+    case 'noteOff': {
+      return true
+    }
+
+    case 'control': {
+      const { channel, controller } = message
+      return (
+        controller < ALL_SOUND_OFF &&
+        midiControl(profile, channel, controller) !== undefined
+      )
+    }
+
+    case 'pitchBend':
+    case undefined: {
+      return false
+    }
+  }
+}
+
+/**
 The names of `ports` that aren't matched by one of `others`: what is left
 of two of one device when one of them went.
 */
@@ -1165,6 +1377,42 @@ export type OpenMidiInputOptions = MidiInputOptions & {
   Whether this machine has MIDI at all. Only for tests.
   */
   hasMidi?: () => boolean
+}
+
+/**
+Turns the screens and lights off, or on, for every app at once: `off` or
+`on` in this variable, or else `{"midiLights": false}` in the `settings.json`
+of tSoundKit's own config folder. For a controller that a DAW uses too.
+*/
+export const LIGHTS_VARIABLE = 'TSOUNDKIT_MIDI_LIGHTS'
+
+/**
+Whether the player wants apps to use a controller's screen and lights. They
+do unless they say otherwise.
+*/
+export const wantsMidiLights = async (
+  environment: NodeJS.ProcessEnv = process.env
+): Promise<boolean> => {
+  const word = environment[LIGHTS_VARIABLE]?.trim().toLowerCase()
+  if (word === 'off' || word === 'on') {
+    return word === 'on'
+  }
+
+  // Loaded here, as it loads this module for the `midi` setting's check.
+  const { settingsPath } = await import('./settings.js')
+  try {
+    const settings: unknown = JSON.parse(
+      fs.readFileSync(settingsPath('tsoundkit', { environment }), 'utf8')
+    )
+    return !(
+      typeof settings === 'object' &&
+      settings !== null &&
+      'midiLights' in settings &&
+      settings.midiLights === false
+    )
+  } catch {
+    return true
+  }
 }
 
 const loadDriver = async (): Promise<MidiDriver> => import('@julusian/midi')
@@ -1207,7 +1455,9 @@ export const openMidiInput = async ({
 
   let input: MidiInput
   try {
-    input = new MidiInput(await load(), { ...options, want })
+    const driver = await load()
+    const lights = options.lights ?? (await wantsMidiLights())
+    input = new MidiInput(driver, { ...options, lights, want })
   } catch {
     return named
       ? {
