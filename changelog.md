@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/gfargo/tSoundKit/compare/v0.38.0...v0.39.0) (2026-12-29)
+
+
+### 🌟 New Features
+
+* pick the app with a controller's device buttons ([#207](https://github.com/gfargo/tSoundKit/issues/207)) ([8efbbae](https://github.com/gfargo/tSoundKit/commit/8efbbae2b04dd7718c78a178a556577457a63f5c))
+
 ## [0.38.0](https://github.com/gfargo/tSoundKit/compare/v0.37.4...v0.38.0) (2026-12-29)
 
 
