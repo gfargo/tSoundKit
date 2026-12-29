@@ -482,6 +482,10 @@ type Frame = {
   */
   vibrato: number
   /**
+  How far the pitch wheel is bent, in cents, for the voices that follow it.
+  */
+  bend: number
+  /**
   How each oscillator's pitch sits from the note's: detune, octave and
   semitones.
   */
@@ -538,6 +542,10 @@ export class SynthVoice {
   */
   started = 0
   velocity = 1
+  /**
+  Whether the pitch wheel bends the note.
+  */
+  bends = true
   readonly amp: Envelope
   readonly filterEnvelope: Envelope
   private phase1 = 0
@@ -658,7 +666,11 @@ export class SynthVoice {
     // Pitch: vibrato and this voice's drift, then each oscillator's offset.
     const base =
       this.frequency *
-      2 ** ((frame.vibrato + this.drift * frame.spread * 6) / 1200)
+      2 **
+        ((frame.vibrato +
+          (this.bends ? frame.bend : 0) +
+          this.drift * frame.spread * 6) /
+          1200)
     const increment1 = Math.min(0.45, (base * frame.ratio1) / sampleRate)
     const increment2 = Math.min(0.45, (base * frame.ratio2) / sampleRate)
     const incrementSub = increment1 / 2
@@ -787,12 +799,22 @@ export class PolySynth {
   /**
   The keys held, oldest first, for mono and legato.
   */
-  private readonly keys: Array<{ note: number; velocity: number }> = []
+  private readonly keys: Array<{
+    note: number
+    velocity: number
+    bends: boolean
+  }> = []
+
   /**
   Notes let go while the sustain pedal is down, still sounding.
   */
   private readonly sustained = new Set<number>()
   private pedal = false
+  /**
+  Where the pitch wheel is, in semitones. Notes that follow it ease to it.
+  Set it at any time.
+  */
+  bend = 0
   private count = 0
   /**
   The last note started, which the next glides from.
@@ -803,6 +825,7 @@ export class PolySynth {
   private readonly sample: [number, number] = [0, 0]
   private readonly frame: Frame = {
     vibrato: 0,
+    bend: 0,
     ratio1: 1,
     ratio2: 1,
     width: 0.5,
@@ -904,7 +927,11 @@ export class PolySynth {
         this.keys.splice(index, 1)
       }
 
-      this.keys.push({ note: voice.note, velocity: voice.velocity })
+      this.keys.push({
+        note: voice.note,
+        velocity: voice.velocity,
+        bends: voice.bends,
+      })
     }
 
     const newest = held.at(-1) ?? gated.at(-1)
@@ -932,6 +959,7 @@ export class PolySynth {
     }
 
     first.started = ++this.count
+    first.bends = held.at(-1)?.bends ?? gated.at(-1)?.bends ?? true
     first.start(newest.note, newest.velocity, {
       from: first.sounding ? first.note : this.lastNote,
       glide: 0,
@@ -941,9 +969,14 @@ export class PolySynth {
   }
 
   /**
-  Start `note` (MIDI) at `velocity` (0 to 1).
+  Start `note` (MIDI) at `velocity` (0 to 1). With `bends` false it stays
+  on pitch whatever `bend` is, as a loop does under someone playing.
   */
-  noteOn(note: number, velocity = 0.8): void {
+  noteOn(
+    note: number,
+    velocity = 0.8,
+    { bends = true }: { bends?: boolean } = {}
+  ): void {
     const { patch } = this
     const glide = glideSeconds(patch.glide)
     const strength = clamp01(velocity)
@@ -956,8 +989,9 @@ export class PolySynth {
       }
 
       const overlapping = this.keys.length > 0 && voice.gate
-      this.keys.push({ note, velocity: strength })
+      this.keys.push({ note, velocity: strength, bends })
       voice.started = ++this.count
+      voice.bends = bends
       voice.start(note, strength, {
         from: voice.sounding ? voice.note : this.lastNote,
         // Legato glides only between overlapping notes; mono always glides.
@@ -970,6 +1004,8 @@ export class PolySynth {
 
     const voice = this.voiceFor(note)
     voice.started = ++this.count
+    // A held note played again by something that doesn't bend stays bent.
+    voice.bends = bends || (voice.gate && voice.note === note && voice.bends)
     voice.start(note, strength, { from: this.lastNote, glide })
     this.lastNote = note
   }
@@ -1005,6 +1041,7 @@ export class PolySynth {
       }
 
       // Back to the key still held, as a monosynth does.
+      voice.bends = back.bends
       voice.start(back.note, back.velocity, {
         from: voice.note,
         glide: glideSeconds(this.patch.glide),
@@ -1102,6 +1139,7 @@ export class PolySynth {
         knobs[key] += (patch[key] - knobs[key]) * step
       }
 
+      frame.bend += (this.bend * 100 - frame.bend) * step
       if (active.length === 0) {
         // The LFO keeps time while nothing plays.
         lfo.next()

@@ -527,3 +527,51 @@ test('silence stops every voice at once', (t) => {
   t.is(synth.sounding, 0)
   t.is(peak(play(synth, 100).left), 0)
 })
+
+test('the pitch wheel bends notes, and eases to where it is', (t) => {
+  const synth = new PolySynth(RATE, PURE)
+  synth.bend = 2
+  synth.noteOn(69)
+  play(synth, RATE / 5)
+  const up = detectPitch(play(synth, RATE / 2).left, RATE)
+  t.is(up?.note, 71)
+  t.true(Math.abs(up!.cents) < 3)
+  synth.bend = -1
+  const { left } = play(synth, RATE / 5)
+  let jump = 0
+  for (let index = 1; index < left.length; index++) {
+    jump = Math.max(jump, Math.abs(left[index]! - left[index - 1]!))
+  }
+
+  t.true(jump < 0.1)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 68)
+  synth.bend = 0
+  play(synth, RATE / 5)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 69)
+})
+
+test('a note that does not bend stays on pitch', (t) => {
+  const synth = new PolySynth(RATE, PURE)
+  synth.bend = 2
+  synth.noteOn(69, 0.8, { bends: false })
+  play(synth, RATE / 5)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 69)
+  // Played by hand as well, it bends, and goes on bending when the loop
+  // plays it again.
+  synth.noteOn(69)
+  synth.noteOn(69, 0.8, { bends: false })
+  play(synth, RATE / 5)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 71)
+})
+
+test('one voice bends as the key it goes back to does', (t) => {
+  const synth = new PolySynth(RATE, { ...PURE, voiceMode: 'mono', glide: 0 })
+  synth.bend = 2
+  synth.noteOn(60)
+  synth.noteOn(69, 0.8, { bends: false })
+  play(synth, RATE / 5)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 69)
+  synth.noteOff(69)
+  play(synth, RATE / 5)
+  t.is(detectPitch(play(synth, RATE / 2).left, RATE)?.note, 62)
+})
