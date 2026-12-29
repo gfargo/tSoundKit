@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.4](https://github.com/gfargo/tSoundKit/compare/v0.37.3...v0.37.4) (2026-12-29)
+
+
+### 🐞 Bug Fixes
+
+* the controller follows the pane you go to ([#203](https://github.com/gfargo/tSoundKit/issues/203)) ([8257b8d](https://github.com/gfargo/tSoundKit/commit/8257b8d61eb16f4afd8866d95f2980f7b497c24a))
+
 ## [0.37.3](https://github.com/gfargo/tSoundKit/compare/v0.37.2...v0.37.3) (2026-12-29)
 
 
