@@ -138,11 +138,48 @@ test('buttons go by their names, and only as they are pressed', (t) => {
   t.is(press('metronome'), 'click')
   t.is(press('quantise'), 'quantize')
   t.is(press('up'), 'previous')
+  t.is(press('scene launch'), 'restart')
+  t.is(press('stop solo mute'), 'mute')
   t.is(press('track right'), 'nextApp')
   t.is(press('play', 0), undefined)
   t.is(press('capture'), undefined)
   t.is(press('constructor'), undefined)
   t.is(midiButton({ type: 'pedal', down: true }), undefined)
+})
+
+test('a real Launchkey MK3 49 says which button it is', (t) => {
+  // As recorded from one, pressed in this order.
+  const recorded: ReadonlyArray<[number, string]> = [
+    [0x66, 'previousApp'],
+    [0x67, 'nextApp'],
+    [0x6a, 'previous'],
+    [0x6b, 'next'],
+    [0x68, 'restart'],
+    [0x4b, 'quantize'],
+    [0x4c, 'click'],
+    [0x4d, 'undo'],
+    [0x73, 'play'],
+    [0x74, 'stop'],
+    [0x75, 'record'],
+    [0x76, 'loop'],
+  ]
+  const midi = fakeMidi(LAUNCHKEY)
+  const input = new MidiInput(midi.driver, { pollMs: 60_000 })
+  const pressed: Array<string | undefined> = []
+  input.listen({
+    event(event) {
+      pressed.push(midiButton(event))
+    },
+  })
+  for (const [controller] of recorded) {
+    midi.send(LAUNCHKEY, 0xbf, controller, 0x7f)
+  }
+
+  t.deepEqual(
+    pressed,
+    recorded.map(([, button]) => button)
+  )
+  input.close()
 })
 
 test('an app on its own gets the buttons too', (t) => {

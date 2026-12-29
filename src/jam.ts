@@ -23,6 +23,14 @@ export type MidiButton =
   | 'quantize'
   | 'undo'
   /**
+  Play from the top, playing or not.
+  */
+  | 'restart'
+  /**
+  Turn the app's sound off and on.
+  */
+  | 'mute'
+  /**
   The sound, or the pattern, before this one and after it.
   */
   | 'previous'
@@ -44,6 +52,8 @@ const BUTTONS: Readonly<Record<string, MidiButton>> = {
   metronome: 'click',
   quantise: 'quantize',
   undo: 'undo',
+  'scene launch': 'restart',
+  'stop solo mute': 'mute',
   up: 'previous',
   down: 'next',
   'track left': 'previousApp',

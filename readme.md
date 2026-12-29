@@ -781,7 +781,7 @@ const leave = followJam({
   link: follower?.link.jam, // the link from joinSync or followSync
   button(button) {
     // 'play', 'stop', 'record', 'loop', 'click', 'quantize', 'undo',
-    // 'previous' or 'next' (the sound or pattern)
+    // 'restart', 'mute', 'previous' or 'next' (the sound or pattern)
   },
   stop: () => machine.stop(), // Stop was pressed twice: every app stops
   changed: ({ active, app }) => machine.setActive(active),
@@ -800,7 +800,7 @@ const leave = followJam({
 
 Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. Nothing is sent to it, and none needs a DAW mode.
 
-**Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels, and play, stop, record and loop buttons. The buttons under its faders sent nothing, and the rest weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
+**Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels and buttons. The buttons under its faders sent nothing, and capture, stop solo mute, device select and device lock weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
 
 | Device                                          | Pads              | Controls named                      | Checked on the device |
 | ----------------------------------------------- | ----------------- | ----------------------------------- | --------------------- |
