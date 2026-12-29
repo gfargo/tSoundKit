@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.3](https://github.com/gfargo/tSoundKit/compare/v0.37.2...v0.37.3) (2026-12-29)
+
+
+### 🐞 Bug Fixes
+
+* keep the sound going on a busy computer ([#201](https://github.com/gfargo/tSoundKit/issues/201)) ([93b2f63](https://github.com/gfargo/tSoundKit/commit/93b2f63b2ec9b6c8406b9da8c1945bdc4a2d8ac1))
+
 ## [0.37.2](https://github.com/gfargo/tSoundKit/compare/v0.37.1...v0.37.2) (2026-12-29)
 
 
