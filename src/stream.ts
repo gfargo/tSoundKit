@@ -1,6 +1,7 @@
 import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
 import process from 'node:process'
 import { Limiter, type LimiterOptions } from './dsp.js'
+import { GapWatch } from './gap-watch.js'
 import {
   isOnPath,
   streamPlayers,
@@ -129,6 +130,23 @@ so this keeps small jitter from moving the clock.
 const SYNC_TOLERANCE = 0.02
 
 /**
+How much silence a player with a bigger buffer plays before it takes over:
+long enough for SoX, which reports every sixth of a second or so.
+*/
+const WARM_UP_SECONDS = 0.35
+
+/**
+How long a player started alongside another may take to get going, in seconds.
+*/
+const WARM_UP_LIMIT_SECONDS = 6
+
+/**
+How many players are started alongside one that is stuck as it opens before it
+is given up on.
+*/
+const STARTS_ALONGSIDE = 2
+
+/**
 How much audio may wait in front of a player beyond the lead before the
 clock pulls back to drain it.
 */
@@ -253,6 +271,12 @@ export class AudioStream {
   */
   onStuck: (() => void) | undefined
   /**
+  Called when the player keeps running out of sound, as on a busy machine:
+  each time there have been too many gaps, until another player takes over.
+  Only players that report how much they have read can be watched.
+  */
+  onGaps: (() => void) | undefined
+  /**
   Called before each render with the frames about to be rendered, so an
   app can schedule sounds that fall inside them.
   */
@@ -261,6 +285,11 @@ export class AudioStream {
   Called once when the stream closes.
   */
   onClose: (() => void) | undefined
+  /**
+  How long the current player may take to start reading, in seconds, when
+  that isn't `startupSeconds`.
+  */
+  playerStartupSeconds: number | undefined
   readonly sampleRate: number
   readonly channels: number
   private playerName: string
@@ -311,6 +340,7 @@ export class AudioStream {
   */
   private fadeInLeft = 0
   private fadeInFrames = 0
+  private readonly gaps = new GapWatch()
   private readonly interval: unknown
 
   constructor(options: AudioStreamOptions) {
@@ -361,6 +391,13 @@ export class AudioStream {
   */
   get hasPlayer(): boolean {
     return this.sink !== undefined
+  }
+
+  /**
+  Whether the current player has started reading.
+  */
+  get playerHasRead(): boolean {
+    return this.playerReading
   }
 
   /**
@@ -456,13 +493,15 @@ export class AudioStream {
   nowhere to write). The renderer and the clock carry on, so everything
   scheduled stays in time; the new player counts its progress from the frame
   it starts at. `readBlock` is how many seconds of input it reads in one go,
-  if it reports how much it has read.
+  if it reports how much it has read, and `primed` how many seconds of
+  silence it was given before.
   */
   replacePlayer(
     sink: Sink | undefined,
     name: string,
     sinkLatency = this.sinkLatency,
-    readBlock = 0
+    readBlock = 0,
+    primed = 0
   ): void {
     if (this.closed) {
       sink?.close()
@@ -478,8 +517,9 @@ export class AudioStream {
     this.stuckReported = false
     this.playerReading = false
     this.lastProgressAt = undefined
+    this.gaps.reset()
     this.playerStartedAt = this.clock()
-    this.firstFrame = this.renderer.frame
+    this.firstFrame = this.renderer.frame - Math.round(primed * this.sampleRate)
     this.listenForDrain(sink)
     this.fadeInLeft = 0
     if (!sink) {
@@ -516,6 +556,13 @@ export class AudioStream {
 
     this.playerReading = true
     this.lastProgressAt = this.clock()
+    if (
+      'readSeconds' in progress &&
+      this.gaps.report(progress.readSeconds, this.lastProgressAt)
+    ) {
+      this.onGaps?.()
+    }
+
     const start = this.firstFrame / this.sampleRate
     const playerSeconds =
       'readSeconds' in progress
@@ -668,7 +715,10 @@ export class AudioStream {
         Math.max(this.blockedSince, this.lastProgressAt ?? -Infinity)
       : this.clock() - this.playerStartedAt
     if (
-      waiting < (this.playerReading ? this.stuckSeconds : this.startupSeconds)
+      waiting <
+      (this.playerReading
+        ? this.stuckSeconds
+        : (this.playerStartupSeconds ?? this.startupSeconds))
     ) {
       return
     }
@@ -969,6 +1019,12 @@ export type PlayerSwitcherOptions = {
   player's own `latency`.
   */
   latency?: number
+  /**
+  How long a player with a bigger buffer may take to get going before it is
+  given up on, in ms. The one before plays on meanwhile. Default
+  `WARM_UP_LIMIT_SECONDS`.
+  */
+  warmUpMs?: number
 }
 
 /**
@@ -1001,14 +1057,29 @@ export class PlayerSwitcher {
   */
   private stuckChild: PlayerProcess | undefined
   private switching = false
+  private makingRoom = false
+  private sink: Sink | undefined
+  /**
+  Whether the player has been told of gaps no bigger buffer can help.
+  */
+  private saidTooBusy = false
+  private stuckStarting = false
+  private readonly warmUpMs: number
   /**
   The player playing out what it holds after the stream closed, until it
   exits.
   */
   private finishing: PlayerProcess | undefined
+  /**
+  The player with a bigger buffer that is getting going.
+  */
+  private warming: PlayerProcess | undefined
   private readonly killOnExit = () => {
-    this.child?.kill()
+    // One stuck opening its sound device doesn't answer a polite signal, and
+    // would outlive the app.
+    this.child?.kill(this.stream.playerHasRead ? undefined : 'SIGKILL')
     this.finishing?.kill()
+    this.warming?.kill('SIGKILL')
   }
 
   constructor(options: PlayerSwitcherOptions) {
@@ -1022,11 +1093,21 @@ export class PlayerSwitcher {
     this.maxSwitches = options.maxSwitches ?? 3
     this.windowSeconds = options.windowSeconds ?? 60
     this.latency = options.latency
+    this.warmUpMs = options.warmUpMs ?? WARM_UP_LIMIT_SECONDS * 1000
     this.stream.onStuck = () => {
-      // A player that won't read may not answer a polite signal either. Its
-      // exit moves the sound on.
-      this.stuckChild = this.child
-      this.child?.kill('SIGKILL')
+      if (
+        !this.stream.playerHasRead &&
+        this.current?.startupSeconds !== undefined
+      ) {
+        void this.startAlongside()
+        return
+      }
+
+      this.killStuck()
+    }
+
+    this.stream.onGaps = () => {
+      void this.makeRoom()
     }
 
     const previousClose = this.stream.onClose
@@ -1065,10 +1146,8 @@ export class PlayerSwitcher {
   */
   async start(player: StreamPlayer): Promise<string | undefined> {
     const { stream } = this
-    const readBlock =
-      player.readBlock?.(stream.sampleRate, stream.channels) ?? 0
-    // The block written ahead for the player waits in front of it too.
-    const latency = this.latency ?? player.latency + readBlock
+    const { readBlock, latency } = this.delays(player)
+    stream.playerStartupSeconds = player.startupSeconds
     let sink: Sink | undefined
     const result = await this.launch(player, {
       sampleRate: stream.sampleRate,
@@ -1103,12 +1182,240 @@ export class PlayerSwitcher {
       stream.replacePlayer(undefined, player.name, latency, readBlock)
     }
 
-    this.current = player
-    this.child = result
-    result.once('exit', (code, signal) => {
-      this.lost(result, player, this.whyStopped(result, code, signal))
-    })
+    this.play(player, result, sink)
     return undefined
+  }
+
+  /**
+  The block a player reads at once, and the delay to count for it.
+  */
+  private delays(player: StreamPlayer): { readBlock: number; latency: number } {
+    const { sampleRate, channels } = this.stream
+    const readBlock = player.readBlock?.(sampleRate, channels) ?? 0
+    return {
+      readBlock,
+      // The block written ahead for the player waits in front of it too.
+      latency:
+        this.latency === undefined
+          ? player.latency + readBlock
+          : this.latency + this.extraLatency(player),
+    }
+  }
+
+  /**
+  The delay a buffer made bigger adds to a delay set for the app.
+  */
+  private extraLatency(player: StreamPlayer): number {
+    const { sampleRate, channels } = this.stream
+    const own = this.candidates.find(({ name }) => name === player.name)
+    const delay = (each: StreamPlayer) =>
+      each.latency + (each.readBlock?.(sampleRate, channels) ?? 0)
+    return own === undefined || own === player ? 0 : delay(player) - delay(own)
+  }
+
+  /**
+  Start a player and give it silence until it has started reading. The stream
+  stays with the player it has.
+  */
+  private async warmUp(player: StreamPlayer): Promise<
+    | {
+        child: PlayerProcess
+        sink: Sink
+        primed: number
+      }
+    | undefined
+  > {
+    const { stream } = this
+    const { readBlock } = this.delays(player)
+    // As much as the stream keeps in front of it, and enough before that for
+    // it to say how far it has got: it takes over once only the first is left.
+    const ahead = READ_HEADROOM + readBlock
+    const primed = ahead + WARM_UP_SECONDS
+    const frames = Math.ceil(primed * stream.sampleRate)
+    const { promise: reading, resolve: read } = Promise.withResolvers<void>()
+    let sink: Sink | undefined
+    const child = await this.launch(player, {
+      sampleRate: stream.sampleRate,
+      channels: stream.channels,
+      attach(attached) {
+        sink = attached
+        attached.write(new Uint8Array(frames * stream.channels * 2))
+      },
+      onProgress(progress) {
+        if (sink && stream.usesSink(sink)) {
+          stream.syncToPlayer(progress)
+        } else if (
+          'readSeconds' in progress &&
+          progress.readSeconds >= primed - ahead
+        ) {
+          read()
+        }
+      },
+    })
+    if (typeof child === 'string') {
+      return undefined
+    }
+
+    this.warming = child
+    let gone = false
+    child.once('exit', () => {
+      gone = true
+      read()
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = await Promise.race([
+      reading.then(() => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          resolve(true)
+        }, this.warmUpMs)
+        timer.unref()
+      }),
+    ])
+    clearTimeout(timer)
+    this.warming = undefined
+    if (timedOut || gone || sink === undefined || stream.isClosed) {
+      child.kill('SIGKILL')
+      return undefined
+    }
+
+    return { child, sink, primed }
+  }
+
+  /**
+  Move to the same player with a bigger buffer, since the sound keeps running
+  dry. The old one plays on until the new one has started, and then plays out
+  what it holds.
+  */
+  private async makeRoom(): Promise<void> {
+    const { current: player, child, sink } = this
+    if (player === undefined || child === undefined || this.makingRoom) {
+      return
+    }
+
+    const roomier = player.roomier?.()
+    if (roomier === undefined) {
+      if (!this.saidTooBusy) {
+        this.saidTooBusy = true
+        this.onChange?.(
+          player.name,
+          'The sound still has gaps: this computer is too busy. Close what is using it'
+        )
+      }
+
+      return
+    }
+
+    this.makingRoom = true
+    try {
+      const warm = await this.warmUp(roomier)
+      if (warm === undefined) {
+        // Nothing is lost: the next gaps try again.
+        return
+      }
+
+      if (this.child !== child) {
+        // The old player stopped meanwhile, and another has taken over.
+        warm.child.kill()
+        return
+      }
+
+      this.handOver(roomier, warm)
+      if (sink?.finish) {
+        sink.finish()
+      } else {
+        child.kill()
+      }
+
+      const later = Math.round(
+        (this.extraLatency(roomier) - this.extraLatency(player)) * 1000
+      )
+      this.onChange?.(
+        roomier.name,
+        `The sound had gaps, as this computer is busy, so it has a bigger buffer now: notes sound ${later} ms later`
+      )
+    } finally {
+      this.makingRoom = false
+    }
+  }
+
+  /**
+  Start the same player again beside one that hasn't started reading, which
+  is stuck for good or only slow, and play through whichever gets going first.
+  */
+  private async startAlongside(): Promise<void> {
+    const { current: player, child, stream } = this
+    if (player === undefined || child === undefined) {
+      return
+    }
+
+    for (let go = 0; go < STARTS_ALONGSIDE; go++) {
+      // eslint-disable-next-line no-await-in-loop -- one more at a time
+      const warm = await this.warmUp(player)
+      if (this.child !== child || stream.playerHasRead) {
+        // It got going after all, or it quit and another took over.
+        warm?.child.kill('SIGKILL')
+        return
+      }
+
+      if (warm !== undefined) {
+        this.handOver(player, warm)
+        child.kill('SIGKILL')
+        this.onChange?.(
+          player.name,
+          `${player.name} got stuck opening the sound device and started again`
+        )
+        return
+      }
+    }
+
+    this.stuckStarting = true
+    this.killStuck()
+  }
+
+  /**
+  Stop a player that takes no audio. It may not answer a polite signal
+  either. Its exit moves the sound on.
+  */
+  private killStuck(): void {
+    this.stuckChild = this.child
+    this.child?.kill('SIGKILL')
+  }
+
+  /**
+  Move the stream to a player that has been warmed up.
+  */
+  private handOver(
+    player: StreamPlayer,
+    {
+      child,
+      sink,
+      primed,
+    }: { child: PlayerProcess; sink: Sink; primed: number }
+  ): void {
+    const { readBlock, latency } = this.delays(player)
+    this.play(player, child, sink)
+    this.stream.replacePlayer(sink, player.name, latency, readBlock, primed)
+    // It has shown that it reads.
+    this.stream.syncToPlayer({
+      readSeconds: primed - READ_HEADROOM - readBlock,
+    })
+  }
+
+  /**
+  Take on a player that has started, and watch for its exit.
+  */
+  private play(
+    player: StreamPlayer,
+    child: PlayerProcess,
+    sink: Sink | undefined
+  ): void {
+    this.current = player
+    this.child = child
+    this.sink = sink
+    child.once('exit', (code, signal) => {
+      this.lost(child, player, this.whyStopped(child, code, signal))
+    })
   }
 
   /**
@@ -1123,7 +1430,9 @@ export class PlayerSwitcher {
   ): string {
     if (this.stuckChild === child) {
       this.stuckChild = undefined
-      return 'stopped taking audio'
+      return this.stuckStarting
+        ? 'got stuck opening the sound device'
+        : 'stopped taking audio'
     }
 
     const lastWord = child.lastWord?.() ?? ''
@@ -1165,8 +1474,11 @@ export class PlayerSwitcher {
     // this window: then the others come first.
     const others = this.candidates.filter((player) => player.name !== lost.name)
     const order = (
-      this.switches.length === 0 ? [lost, ...others] : [...others, lost]
+      this.switches.length === 0 && !this.stuckStarting
+        ? [lost, ...others]
+        : [...others, lost]
     ).filter((player) => this.available(player))
+    this.stuckStarting = false
     this.switches.push(now)
     this.switching = true
     try {

@@ -937,6 +937,10 @@ const players = streamPlayers(platform, 'tDrums', {
 
 An app that documents its settings can say: `"playerBuffer": 2` doubles the player's buffer (and the delay it adds) for fewer dropouts on a slow or busy machine; 1 to 4, default 1. ffplay has no buffer to set, so it stays as it is.
 
+SoX on macOS can lock up for good as it opens the sound device, more often on a busy Mac. When it has read nothing after 3 seconds (`StreamPlayer.startupSeconds`), another is started beside it, and the first to get going plays.
+
+SoX also gets a bigger buffer by itself when the sound keeps running dry, as it does while something else uses the whole CPU. The stream sees the gaps in SoX's own progress reports. After three gaps within a minute and a half, or 80 ms of lost sound, it moves to a SoX with twice the buffer, up to four times the usual size, and the app says so and how much later notes sound. The next start goes back to the usual size. `StreamPlayer.roomier` gives the bigger one, and `AudioStream.onGaps` tells an app that runs its own players.
+
 SoX reads its input a block at a time (`StreamPlayer.readBlock`, from `soxReadBlock`): twice `--buffer` samples when it converts the rate for the sound device, which `play` does whenever the device runs at another rate. It waits for a whole block before it plays any of it, and its sound device runs dry while it waits, so the stream keeps that block written ahead on top of `READ_HEADROOM`, and counts it in SoX's delay. On macOS that is 46 ms at 44.1 kHz and 93 ms at 22,050 Hz, twice as much with `playerBuffer` 2. A custom player that reads in blocks of its own can say so with `readBlock`.
 
 An app that doesn't use every shared setting says which it takes, so the rest aren't passed over in silence. `sharedSettings(takes)` gives those settings and their checks, and `app` makes `loadSettings` name each other shared setting in the file as a problem, the way it names a bad value:
