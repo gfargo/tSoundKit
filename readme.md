@@ -750,13 +750,15 @@ input?.listen({
 
 The `midi` setting can limit an app to parts of a controller, after a colon and joined by `+`: `keys`, `pads`, `knobs`, `faders` and `buttons`. So one controller can play several apps at once:
 
-| Setting                  | Listens to                                       |
-| ------------------------ | ------------------------------------------------ |
-| `auto`                   | Everything on every device                       |
-| `auto:pads` (or `:pads`) | The pads of every device                         |
-| `launchkey:keys`         | The keys of devices with "launchkey" in the name |
-| `auto:knobs+faders`      | Knobs and faders                                 |
-| `off`                    | Nothing                                          |
+| Setting                  | Listens to                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `auto`                   | Everything on every device                                                        |
+| `auto:pads` (or `:pads`) | The pads of every device                                                          |
+| `launchkey:keys`         | The keys of devices with "launchkey" in the name                                  |
+| `auto:knobs+faders`      | Knobs and faders                                                                  |
+| `auto:active`            | Keys and buttons, while the app is [the active one](#one-controller-several-apps) |
+| `auto:pads+active`       | The same, and the pads all the time                                               |
+| `off`                    | Nothing                                                                           |
 
 - `keys` takes in the sustain pedal, the pitch wheel and the modulation wheel. `knobs` takes in every control that isn't known.
 - An app that only wants some of it passes `only: ['pads']` to `openMidiInput`. Parts in the setting win over it. `input.listensTo` says what came of it, and `readMidiSetting` takes a setting apart.
@@ -765,6 +767,34 @@ The `midi` setting can limit an app to parts of a controller, after a colon and 
 - Windows lets only one app open a device, so there one controller can't play two apps.
 
 `auto` skips a controller's ports that aren't for playing, such as the one for a DAW, and so does a name that also matches one to play from. A name that only matches such a port, such as `daw out`, still opens it. `wantedMidiPorts(want, names)` gives the ports a setting picks. A known device is shown by its own name, so `Launchkey MK3 49 LKMK3 MIDI Out` is `Launchkey MK3 49` in `devices`, `device` and the header.
+
+### One controller, several apps
+
+Linked apps can take turns with one controller. `followJam` from `@gfargo/tsoundkit/jam` wires an app to the controller's buttons and, with a `midi` setting that has `active` in it, to whose turn it is:
+
+```ts
+import { followJam } from '@gfargo/tsoundkit/jam'
+
+const leave = followJam({
+  app: 'tbass',
+  input, // from openMidiInput
+  link: follower?.link.jam, // the link from joinSync or followSync
+  button(button) {
+    // 'play', 'stop', 'record', 'loop', 'click', 'quantize', 'undo',
+    // 'previous' or 'next' (the sound or pattern)
+  },
+  stop: () => machine.stop(), // Stop was pressed twice: every app stops
+  changed: ({ active, app }) => machine.setActive(active),
+})
+```
+
+- The track buttons go to the app before or after, in the order tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
+- Until someone picks, the first of tPiano, tSynth, tBass, tBand, tSampler and tDrums is active, or the one that `TSOUNDKIT_ACTIVE` names (`tbass`). An app that joins later doesn't take over from one that was picked. When the active app quits, the next one takes its place.
+- A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
+- Without `active` in the setting, or without a link, the app always hears its buttons, and the track buttons do nothing. Buttons have to be among the parts it listens to.
+- `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
+- `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing.
+- Every linked app needs this version. One without it is never the active one.
 
 ### Supported devices
 
@@ -1215,7 +1245,7 @@ The simplest wiring is to give the follower the app's `MessageBoard` as `message
 const { follower } = await followSync({ ...sync, messages }) // no say, news, problem or resolve needed
 ```
 
-`SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
+`SyncPort` is the part of a link that following needs (`grid`, `role`, `apps`, `now`, `setTempo`, `onChange`, `close`, and `jam` where it has one): `SyncFollower`, `followSync` and `LoopSync` all take one, and the looper's `BeatLink` is the same with `now` optional, so a `SyncPort` is a `BeatLink` too. Import it, from `@gfargo/tsoundkit/sync` or `@gfargo/tsoundkit/looper`, rather than write an app's own, and one fake link serves every test.
 
 `appsNews(before, after, self)` and `syncMessages` give the same lines to an app that wires the link itself. `syncMessages.unreachable` takes the app's name, or `{ subject, plural }` for something that isn't an app: `{ subject: 'the demo band' }` gives "…so the demo band plays on its own".
 

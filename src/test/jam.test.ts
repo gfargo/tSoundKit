@@ -1,0 +1,276 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import test from 'ava'
+import { FIRST_APP, followJam, midiButton, type JamButton } from '../jam.js'
+import { MidiInput } from '../midi-input.js'
+import { joinSync, type JamChange, type SyncLink } from '../sync.js'
+import { delay } from '../testing.js'
+import { fakeMidi } from './fake-midi.js'
+
+const LAUNCHKEY = 'Launchkey MK3 49 LKMK3 MIDI Out'
+const TRACK_LEFT = 102
+const TRACK_RIGHT = 103
+const PLAY = 115
+const STOP = 116
+const RECORD = 117
+
+const address = (name: string): string => {
+  if (process.platform === 'win32') {
+    return String.raw`\\.\pipe\tsoundkit-jam-test-${name}-${process.pid}`
+  }
+
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-'))
+  return path.join(folder, 's.sock')
+}
+
+const until = async (check: () => boolean) => {
+  for (let tries = 0; tries < 400 && !check(); tries++) {
+    // eslint-disable-next-line no-await-in-loop -- polling a socket
+    await delay(10)
+  }
+}
+
+/**
+Apps in one jam, all hearing the same controller.
+*/
+const jamOf = async (
+  name: string,
+  apps: readonly string[],
+  { first, want = 'auto:active' }: { first?: string; want?: string } = {}
+) => {
+  const where = address(name)
+  const midi = fakeMidi(LAUNCHKEY)
+  const join = async (app: string) => {
+    const link = await joinSync({ app, tempo: 120, address: where })
+    const input = new MidiInput(midi.driver, { want, pollMs: 60_000 })
+    const heard: string[] = []
+    const buttons: JamButton[] = []
+    let stops = 0
+    let shown = 0
+    let time = 0
+    input.listen({
+      event(event) {
+        if (event.type === 'noteOn') {
+          heard.push(String(event.note))
+        }
+      },
+    })
+    const leave = followJam({
+      app,
+      input,
+      link: link.jam,
+      button(button) {
+        buttons.push(button)
+      },
+      stop() {
+        stops++
+      },
+      show() {
+        shown++
+      },
+      now: () => time,
+      environment: first === undefined ? {} : { [FIRST_APP]: first },
+    })
+    return {
+      app,
+      link,
+      input,
+      heard,
+      buttons,
+      stops: () => stops,
+      shown: () => shown,
+      wait(ms: number) {
+        time += ms
+      },
+      quit() {
+        leave()
+        input.close()
+        link.close()
+      },
+    }
+  }
+
+  const players: Array<Awaited<ReturnType<typeof join>>> = []
+  // eslint-disable-next-line unicorn/prefer-array-from-async -- in turn
+  for (const app of apps) {
+    // eslint-disable-next-line no-await-in-loop -- the first one leads
+    players.push(await join(app))
+  }
+
+  const active = () =>
+    players.filter(({ input }) => input.active).map(({ app }) => app)
+  return {
+    players,
+    join,
+    active,
+    press(controller: number) {
+      midi.send(LAUNCHKEY, 0xbf, controller, 127)
+      midi.send(LAUNCHKEY, 0xbf, controller, 0)
+    },
+    midi,
+    async becomes(app: string) {
+      await until(() => active().join(' ') === app)
+      // Longer than the moment in which a press counts once.
+      await delay(60)
+      return active()
+    },
+    quit() {
+      for (const { quit } of players) {
+        quit()
+      }
+    },
+  }
+}
+
+test('buttons go by their names, and only as they are pressed', (t) => {
+  const press = (name: string, value = 127) =>
+    midiButton({
+      type: 'control',
+      device: 'x',
+      channel: 15,
+      controller: 1,
+      value,
+      control: { kind: 'button', name },
+    })
+  t.is(press('play'), 'play')
+  t.is(press('metronome'), 'click')
+  t.is(press('quantise'), 'quantize')
+  t.is(press('up'), 'previous')
+  t.is(press('track right'), 'nextApp')
+  t.is(press('play', 0), undefined)
+  t.is(press('capture'), undefined)
+  t.is(press('constructor'), undefined)
+  t.is(midiButton({ type: 'pedal', down: true }), undefined)
+})
+
+test('an app on its own gets the buttons too', (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const input = new MidiInput(midi.driver, { pollMs: 60_000 })
+  const buttons: string[] = []
+  const leave = followJam({
+    app: 'tpiano',
+    input,
+    button(button) {
+      buttons.push(button)
+    },
+    stop() {
+      t.fail()
+    },
+    environment: {},
+  })
+  for (const controller of [RECORD, TRACK_RIGHT, STOP, STOP, PLAY]) {
+    midi.send(LAUNCHKEY, 0xbf, controller, 127)
+    midi.send(LAUNCHKEY, 0xbf, controller, 0)
+  }
+
+  t.deepEqual(buttons, ['record', 'stop', 'stop', 'play'])
+  leave()
+  midi.send(LAUNCHKEY, 0xbf, PLAY, 127)
+  t.is(buttons.length, 4)
+  input.close()
+})
+
+test.serial('the track buttons go through the apps', async (t) => {
+  const jam = await jamOf('switch', ['tdrums', 'tbass', 'tsynth', 'tpiano'])
+  t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
+  jam.press(TRACK_LEFT)
+  t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
+  const shownBefore = jam.players[1]!.shown()
+  jam.press(TRACK_LEFT)
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.midi.send(LAUNCHKEY, 0x90, 40, 90)
+  jam.press(RECORD)
+  t.deepEqual(
+    jam.players.map(({ heard, buttons }) => [...heard, ...buttons]),
+    [[], ['40', 'record'], [], []]
+  )
+  t.is(jam.players[1]!.shown(), shownBefore + 1)
+  // Round from the last to the first.
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+  jam.quit()
+})
+
+test.serial('the one asked for is active first', async (t) => {
+  const jam = await jamOf('first', ['tdrums', 'tbass', 'tsynth'], {
+    first: 'tbass',
+  })
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.quit()
+})
+
+test.serial('an app that joins leaves the one picked alone', async (t) => {
+  const jam = await jamOf('late', ['tdrums', 'tbass', 'tsynth'])
+  await jam.becomes('tsynth')
+  jam.press(TRACK_LEFT)
+  await jam.becomes('tbass')
+  jam.players.push(await jam.join('tpiano'))
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.quit()
+})
+
+test.serial('the next app takes over from one that quits', async (t) => {
+  const jam = await jamOf('quit', ['tdrums', 'tbass', 'tsynth'])
+  await jam.becomes('tsynth')
+  jam.press(TRACK_LEFT)
+  await jam.becomes('tbass')
+  const [bass] = jam.players.splice(1, 1)
+  bass!.quit()
+  t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
+  jam.quit()
+})
+
+test.serial('the active app stays so when the leader quits', async (t) => {
+  const jam = await jamOf('leader', ['tdrums', 'tbass', 'tsynth'])
+  await jam.becomes('tsynth')
+  jam.press(TRACK_LEFT)
+  await jam.becomes('tbass')
+  const changes: JamChange[] = []
+  for (const { link } of jam.players) {
+    link.jam.onChange((change) => {
+      changes.push(change)
+    })
+  }
+
+  jam.players.shift()!.quit()
+  const links = (): SyncLink[] => jam.players.map(({ link }) => link)
+  await until(() => links().every(({ apps }) => apps.length === 2))
+  await delay(100)
+  t.deepEqual(jam.active(), ['tbass'])
+  t.deepEqual(changes, [])
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
+  jam.quit()
+})
+
+test.serial('a leader that quits while active hands over', async (t) => {
+  const jam = await jamOf('active-leader', ['tsynth', 'tbass'])
+  await jam.becomes('tsynth')
+  jam.players.shift()!.quit()
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.quit()
+})
+
+test.serial('Stop twice stops every app', async (t) => {
+  const jam = await jamOf('stop', ['tdrums', 'tsynth'])
+  await jam.becomes('tsynth')
+  const [drums, synth] = jam.players
+  jam.press(STOP)
+  synth!.wait(600)
+  jam.press(STOP)
+  t.deepEqual(synth!.buttons, ['stop', 'stop'])
+  synth!.wait(200)
+  jam.press(STOP)
+  await until(() => drums!.stops() === 1 && synth!.stops() === 1)
+  t.is(drums!.stops(), 1)
+  t.is(synth!.stops(), 1)
+  t.deepEqual(drums!.buttons, [])
+  t.is(synth!.buttons.length, 2)
+  jam.quit()
+})

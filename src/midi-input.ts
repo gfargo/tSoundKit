@@ -59,16 +59,32 @@ const isGroup = (text: string): text is MidiGroup =>
   (MIDI_GROUPS as readonly string[]).includes(text)
 
 /**
+The word among the parts for an app in a jam with others: the keys and the
+buttons, only while the app is the active one. A part named beside it is
+listened to all the time, as the pads are with `auto:pads+active`.
+*/
+export const MIDI_ACTIVE = 'active'
+
+const ACTIVE_GROUPS: readonly MidiGroup[] = ['keys', 'buttons']
+
+/**
 What a `midi` setting asks for: the device, as `auto`, `off` or part of a
 name, and after a colon the parts of it, joined by `+`, as in `auto:pads` or
 `launchkey:knobs+faders`. Without a device, as in `:pads`, it is `auto`.
 
 ALSA's names have colons too, so what follows one is read as parts only when
 every word of it is one. Anything else is all part of the name.
+
+`active` is there when one of the words was: the parts, among those in
+`only`, to listen to only while the app is the active one of a jam.
 */
 export const readMidiSetting = (
   value: string
-): { readonly device: string; readonly only?: readonly MidiGroup[] } => {
+): {
+  readonly device: string
+  readonly only?: readonly MidiGroup[]
+  readonly active?: readonly MidiGroup[]
+} => {
   const text = value.trim()
   const colon = text.lastIndexOf(':')
   const groups =
@@ -78,13 +94,23 @@ export const readMidiSetting = (
           .slice(colon + 1)
           .toLowerCase()
           .split('+')
-  const only = groups.filter((group) => isGroup(group))
-  if (only.length === 0 || only.length < groups.length) {
+  const named = groups.filter((group) => isGroup(group))
+  const follows = groups.includes(MIDI_ACTIVE)
+  if (
+    groups.length === 0 ||
+    groups.some((group) => !(group === MIDI_ACTIVE || isGroup(group)))
+  ) {
     return { device: text }
   }
 
-  const device = text.slice(0, colon).trim()
-  return { device: device === '' ? MIDI_AUTO : device, only }
+  const name = text.slice(0, colon).trim()
+  const device = name === '' ? MIDI_AUTO : name
+  if (!follows) {
+    return { device, only: named }
+  }
+
+  const active = ACTIVE_GROUPS.filter((group) => !named.includes(group))
+  return { device, only: [...named, ...active], active }
 }
 
 /**
@@ -99,7 +125,7 @@ export const midiReason = (value: string | undefined): string | undefined => {
   // What follows `auto:` can't be a name, so it is a part that isn't one.
   return value !== undefined &&
     /^\s*auto:/iv.test(readMidiSetting(value).device)
-    ? `can only listen to ${MIDI_GROUPS.join(', ')}, joined by +, as in auto:keys+pads`
+    ? `can only listen to ${[...MIDI_GROUPS, MIDI_ACTIVE].join(', ')}, joined by +, as in auto:keys+pads`
     : undefined
 }
 
@@ -446,6 +472,11 @@ input?.close()
 export class MidiInput {
   private readonly want: string
   private readonly only: ReadonlySet<MidiGroup>
+  /**
+  The parts listened to only while the app is the active one of a jam.
+  */
+  private readonly whenActive: ReadonlySet<MidiGroup>
+  private activeValue = true
   private readonly scanner: MidiPort
   private readonly timer: ReturnType<typeof setInterval>
   private readonly listeners = new Set<MidiInputListener>()
@@ -458,11 +489,21 @@ export class MidiInput {
   private seen: string[] = []
   private readonly held = new Map<string, HeldNote>()
   /**
-  The pedals that are down, by port and channel.
+  The pedals that are down, by port and channel, whether or not the app was
+  told.
   */
   private readonly pedals = new Map<OpenPort, Set<number>>()
   /**
-  The channels whose pitch wheel is bent, by port.
+  Whether the app was last told that the pedal is down.
+  */
+  private pedalTold = false
+  /**
+  Where the pitch wheels that aren't in the middle are, by port and channel,
+  whether or not the app was told.
+  */
+  private readonly wheels = new Map<OpenPort, Map<number, number>>()
+  /**
+  The channels the app was told are bent, by port.
   */
   private readonly bent = new Map<OpenPort, Set<number>>()
   private nextPort = 0
@@ -493,7 +534,9 @@ export class MidiInput {
     }: MidiInputOptions = {}
   ) {
     this.want = want
-    this.only = new Set(readMidiSetting(want).only ?? only)
+    const setting = readMidiSetting(want)
+    this.only = new Set(setting.only ?? only)
+    this.whenActive = new Set(setting.active)
     this.scanner = new driver.Input()
     this.look()
     this.timer = setInterval(() => {
@@ -542,16 +585,49 @@ export class MidiInput {
   }
 
   /**
-  Whether a sustain pedal is down.
+  Whether a sustain pedal is down, as the app was told.
   */
   get pedalDown(): boolean {
-    for (const channels of this.pedals.values()) {
-      if (channels.size > 0) {
-        return true
-      }
+    return this.pedalTold
+  }
+
+  /**
+  Whether the setting asks for some parts only while the app is the active
+  one of a jam, as `auto:active` does.
+  */
+  get followsActive(): boolean {
+    return this.whenActive.size > 0
+  }
+
+  /**
+  Whether the app is the active one. It is until `setActive` says otherwise.
+  */
+  get active(): boolean {
+    return this.activeValue
+  }
+
+  /**
+  Say whether the app is the active one, for a setting that goes by it. What
+  is held as it stops being active stays held until the player lets go, so a
+  chord can ring on while the next app is picked. A pedal or pitch wheel
+  that is held as it becomes active counts from then on.
+  */
+  setActive(active: boolean): void {
+    if (this.closed || active === this.activeValue) {
+      return
     }
 
-    return false
+    this.activeValue = active
+    if (!this.hears('keys')) {
+      return
+    }
+
+    this.tellPedal()
+    for (const [port, wheels] of this.wheels) {
+      for (const [channel, value] of wheels) {
+        this.bend(port, channel, value)
+      }
+    }
   }
 
   /**
@@ -722,6 +798,7 @@ export class MidiInput {
     }
 
     this.bent.delete(port)
+    this.wheels.delete(port)
     this.portIds.delete(port)
   }
 
@@ -881,13 +958,13 @@ export class MidiInput {
       case 'noteOn': {
         const { note, velocity } = message
         const source = midiSource(port.profile, channel)
-        if (!this.only.has(source)) {
-          break
-        }
-
         const key = this.keyOf(port, channel, note)
         // Struck again without being let go, as some pads do.
         this.releaseNotes((held) => held.key === key)
+        if (!this.hears(source)) {
+          break
+        }
+
         this.held.set(key, { ...from, key, note, source, port })
         this.emit({ type: 'noteOn', ...from, key, note, source, velocity })
         break
@@ -905,16 +982,19 @@ export class MidiInput {
       }
 
       case 'pitchBend': {
-        if (this.only.has('keys')) {
-          const channels = this.bent.get(port) ?? new Set()
-          this.bent.set(port, channels)
-          if (message.value === 0) {
-            channels.delete(channel)
-          } else {
-            channels.add(channel)
-          }
+        const { value } = message
+        const wheels = this.wheels.get(port) ?? new Map<number, number>()
+        this.wheels.set(port, wheels)
+        if (value === 0) {
+          wheels.delete(channel)
+        } else {
+          wheels.set(channel, value)
+        }
 
-          this.emit({ type: 'pitchBend', ...from, value: message.value })
+        // One bent before the app stopped being active comes back with the
+        // player's hand.
+        if (this.hears('keys') || this.bent.get(port)?.has(channel)) {
+          this.bend(port, channel, value)
         }
 
         break
@@ -961,7 +1041,7 @@ export class MidiInput {
     }
 
     const control = midiControl(port.profile, channel, controller)
-    if (!this.only.has(groupOf(control))) {
+    if (!this.hears(groupOf(control))) {
       return
     }
 
@@ -976,11 +1056,36 @@ export class MidiInput {
   }
 
   /**
+  Whether a part of a device is listened to now.
+  */
+  private hears(group: MidiGroup): boolean {
+    return (
+      this.only.has(group) && (this.activeValue || !this.whenActive.has(group))
+    )
+  }
+
+  /**
+  Tell the app where a pitch wheel is.
+  */
+  private bend(port: OpenPort, channel: number, value: number): void {
+    const channels = this.bent.get(port) ?? new Set()
+    this.bent.set(port, channels)
+    if (value === 0) {
+      channels.delete(channel)
+    } else {
+      channels.add(channel)
+    }
+
+    this.emit({ type: 'pitchBend', device: port.device, channel, value })
+  }
+
+  /**
   Let the pitch wheel back to the middle, if it was bent.
   */
   private unbend(port: OpenPort, channel: number): void {
-    if (this.bent.get(port)?.delete(channel)) {
-      this.emit({ type: 'pitchBend', device: port.device, channel, value: 0 })
+    this.wheels.get(port)?.delete(channel)
+    if (this.bent.get(port)?.has(channel)) {
+      this.bend(port, channel, 0)
     }
   }
 
@@ -1004,11 +1109,26 @@ export class MidiInput {
   }
 
   private changePedals(change: () => void): void {
-    const before = this.pedalDown
     change()
-    if (this.pedalDown !== before) {
-      this.emit({ type: 'pedal', down: !before })
+    this.tellPedal()
+  }
+
+  /**
+  Tell the app where the pedal is, if that is news to it. One that went down
+  before the app stopped being active still comes up.
+  */
+  private tellPedal(): void {
+    let down = false
+    for (const { size } of this.pedals.values()) {
+      down ||= size > 0
     }
+
+    if (down === this.pedalTold || (down && !this.hears('keys'))) {
+      return
+    }
+
+    this.pedalTold = down
+    this.emit({ type: 'pedal', down })
   }
 
   private emit(event: MidiInputEvent): void {

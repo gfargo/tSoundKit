@@ -4,6 +4,12 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import type { HeaderPart } from './header.js'
+import {
+  Jam,
+  readJamMessage,
+  type JamMessage,
+  type JamPort,
+} from './jam-link.js'
 import type { MessageBoard } from './messages.js'
 import { cellWidth } from './text.js'
 
@@ -19,6 +25,8 @@ Times are seconds on each app's own clock: the link measures how far the
 leader's clock is from its own and converts, so an app never sees the
 leader's clock.
 */
+
+export type { JamChange, JamPort } from './jam-link.js'
 
 export const SYNC_VERSION = 1
 
@@ -240,7 +248,7 @@ or busy); `foreign` when the address isn't this user's socket.
 */
 type FollowResult = 'joined' | 'gone' | 'busy' | 'foreign'
 
-const send = (socket: net.Socket, message: Message): void => {
+const send = (socket: net.Socket, message: Message | JamMessage): void => {
   if (!socket.destroyed) {
     socket.write(`${JSON.stringify(message)}\n`)
   }
@@ -294,6 +302,11 @@ export class SyncLink {
   Every app linked, this one included.
   */
   apps: string[] = []
+  /**
+  Which app is the active one, that a controller's keys and buttons play.
+  */
+  readonly jam: JamPort
+  private readonly seat: Jam<net.Socket>
   private server: net.Server | undefined
   private socket: net.Socket | undefined
   private readonly followers = new Map<net.Socket, string>()
@@ -327,6 +340,19 @@ export class SyncLink {
     this.clock = options.clock
     this.address = options.address
     this.grid = options.grid
+    this.seat = new Jam(options.app, {
+      toLeader: (message) => {
+        if (this.socket) {
+          send(this.socket, message)
+        }
+      },
+      toAll: (message) => {
+        for (const follower of this.followers.keys()) {
+          send(follower, message)
+        }
+      },
+    })
+    this.jam = this.seat
   }
 
   get now(): number {
@@ -374,6 +400,7 @@ export class SyncLink {
     this.followers.clear()
     this.server?.close()
     this.socket?.destroy()
+    this.seat.close()
     this.listeners.clear()
   }
 
@@ -438,6 +465,7 @@ export class SyncLink {
     this.role = 'leader'
     this.offset = 0
     this.apps = [this.app]
+    this.seat.lead()
     clearTimeout(this.rejoinTimer)
     this.rejoinTimer = setTimeout(() => {
       void this.rejoin()
@@ -524,6 +552,7 @@ export class SyncLink {
     this.role = 'leader'
     this.offset = 0
     this.apps = [this.app]
+    this.seat.lead()
     this.watch(server)
     return true
   }
@@ -570,9 +599,12 @@ export class SyncLink {
     socket.unref()
     socket.on('error', ignore)
     socket.on('close', () => {
-      if (this.followers.delete(socket) && !this.closed) {
-        this.shareApps()
+      if (!this.followers.delete(socket) || this.closed) {
+        return
       }
+
+      this.shareApps()
+      this.seat.left(socket)
     })
     onLines(socket, (message) => {
       if (this.closed) {
@@ -612,7 +644,13 @@ export class SyncLink {
           break
         }
 
-        default:
+        default: {
+          const jam = readJamMessage(message)
+          const app = this.followers.get(socket)
+          if (jam !== undefined && app !== undefined) {
+            this.seat.heardFrom(socket, app, jam)
+          }
+        }
       }
     })
   }
@@ -719,7 +757,12 @@ export class SyncLink {
           break
         }
 
-        default:
+        default: {
+          const jam = readJamMessage(message)
+          if (jam !== undefined) {
+            this.seat.heardFromLeader(jam)
+          }
+        }
       }
 
       if (following || leaderGrid === undefined || answered < PING_COUNT) {
@@ -730,6 +773,7 @@ export class SyncLink {
       this.role = 'follower'
       this.socket = socket
       this.grid = this.local(leaderGrid)
+      this.seat.follow()
       settle('joined')
     })
     socket.on('close', () => {
@@ -1236,6 +1280,10 @@ export type SyncPort = {
   setTempo(tempo: number): void
   onChange(listener: (change: SyncChange) => void): () => void
   close(): void
+  /**
+  Which app a controller's keys and buttons play. See `followJam`.
+  */
+  readonly jam?: JamPort
 }
 
 /**

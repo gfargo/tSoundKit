@@ -856,6 +856,25 @@ export class Looper<Sound = never> {
   }
 
   /**
+  A loop button: end what is being recorded and go on playing the loop,
+  where the record key would go on overdubbing. Stopped, it plays the loop.
+  With no loop to play, it does nothing. Returns whether the loop plays now.
+  */
+  closeTake(heard = this.heard): boolean {
+    if (this.state === 'first') {
+      this.record(heard)
+    }
+
+    if (this.state === 'overdub') {
+      this.record(heard)
+    } else if (this.state === 'stopped' && this.hasLoop) {
+      this.play()
+    }
+
+    return this.state === 'playing'
+  }
+
+  /**
   Every note the loop plays, one pass's worth: each layer, the one being
   recorded, and notes still held, with the length they've had so far.
   */

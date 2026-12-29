@@ -1,0 +1,418 @@
+import { randomUUID } from 'node:crypto'
+
+/**
+Which of the linked apps is the active one: the one a controller's keys and
+buttons play. The leader of the link decides, and tells the others. It goes
+over the link's socket as messages an older version leaves alone.
+*/
+
+/**
+What changed: whether this app is the active one, or that every app is to
+stop playing.
+*/
+export type JamChange =
+  | {
+      readonly type: 'active'
+      /**
+      Whether this app is the active one now.
+      */
+      readonly active: boolean
+      /**
+      The active app's name, as it joined: `tbass`.
+      */
+      readonly app: string
+    }
+  | { readonly type: 'stop' }
+
+/**
+An app's part in a jam, as `jam` on its link.
+*/
+export type JamPort = {
+  /**
+  Whether this app is the active one. So is an app that is on its own.
+  */
+  readonly active: boolean
+  /**
+  Take part: this app can be the active one from now on. `first` puts it
+  ahead of the others until someone picks one.
+  */
+  offer(options?: { readonly first?: boolean }): void
+  /**
+  Make the next app the active one, or the one before with -1, going round.
+  Only the active app's word counts, so that one button heard by every app
+  moves on by one.
+  */
+  switchApp(step: 1 | -1): void
+  /**
+  Stop every app.
+  */
+  stopAll(): void
+  onChange(listener: (change: JamChange) => void): () => void
+}
+
+/**
+The order the apps are gone through, which is how `tmusic band` lays them
+out. An app that isn't here comes after them.
+*/
+const ORDER: readonly string[] = [
+  'tdrums',
+  'tbass',
+  'tsynth',
+  'tpiano',
+  'tband',
+  'tsampler',
+]
+
+/**
+Which app is active before anyone picks one: the first of these there is.
+Those that play notes come before those that play hits.
+*/
+const FIRST: readonly string[] = [
+  'tpiano',
+  'tsynth',
+  'tbass',
+  'tband',
+  'tsampler',
+  'tdrums',
+]
+
+/**
+How long a new leader waits for the active app to join it before it makes
+another one active.
+*/
+const HANDOVER_MS = 2000
+
+/**
+A button press reaches every app, and the one it makes active can come to it
+after it was told so, and take it for a press of its own. Another so soon
+isn't the player's.
+*/
+const SAME_PRESS_MS = 50
+
+const rank = (order: readonly string[], app: string): number => {
+  const index = order.indexOf(app)
+  return index === -1 ? order.length : index
+}
+
+export type JamPlayer = {
+  readonly id: string
+  readonly app: string
+  readonly first: boolean
+}
+
+/**
+Two of one app go by their ids, so that every look at them gives one order.
+*/
+const byRank = (
+  order: readonly string[],
+  a: JamPlayer,
+  b: JamPlayer
+): number => {
+  const apart = rank(order, a.app) - rank(order, b.app)
+  return apart === 0 ? (a.id < b.id ? -1 : 1) : apart
+}
+
+/**
+What goes over the socket.
+*/
+export type JamMessage =
+  | { t: 'offer'; id: string; first: boolean }
+  | { t: 'switch'; id: string; step: 1 | -1 }
+  | { t: 'active'; id: string; app: string; picked: boolean }
+  | { t: 'stopAll' }
+
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value.slice(0, 64) : undefined
+
+/**
+Checks a message that came over the socket. Undefined for one that isn't
+about the jam.
+*/
+export const readJamMessage = (
+  message: Readonly<Record<string, unknown>>
+): JamMessage | undefined => {
+  const id = text(message['id'])
+  switch (message['t']) {
+    case 'offer': {
+      return id === undefined
+        ? undefined
+        : { t: 'offer', id, first: message['first'] === true }
+    }
+
+    case 'switch': {
+      const { step } = message
+      return id !== undefined && (step === 1 || step === -1)
+        ? { t: 'switch', id, step }
+        : undefined
+    }
+
+    case 'active': {
+      const app = text(message['app'])
+      return id === undefined || app === undefined
+        ? undefined
+        : { t: 'active', id, app, picked: message['picked'] === true }
+    }
+
+    case 'stopAll': {
+      return { t: 'stopAll' }
+    }
+
+    default: {
+      return undefined
+    }
+  }
+}
+
+/**
+One app's part in the jam. `SyncLink` has one and carries its messages: to
+the leader with `toLeader`, or from the leader to everyone with `toAll`.
+*/
+export class Jam<Peer> implements JamPort {
+  private readonly id = randomUUID()
+  private own: JamPlayer | undefined
+  private readonly players = new Map<Peer, JamPlayer>()
+  private current: { id: string; app: string } | undefined
+  /**
+  Whether someone picked the active app, rather than it being the first.
+  */
+  private picked = false
+  private leads = false
+  private handover: NodeJS.Timeout | undefined
+  private movedAt = -Infinity
+  private readonly listeners = new Set<(change: JamChange) => void>()
+
+  constructor(
+    private readonly app: string,
+    private readonly wire: {
+      readonly toLeader: (message: JamMessage) => void
+      readonly toAll: (message: JamMessage) => void
+    }
+  ) {}
+
+  get active(): boolean {
+    return this.current === undefined || this.current.id === this.id
+  }
+
+  offer({ first = false }: { readonly first?: boolean } = {}): void {
+    this.own = { id: this.id, app: this.app, first }
+    if (this.current !== undefined && !this.active) {
+      // Heard before this app took part: it wasn't news to anyone then.
+      this.emit({ type: 'active', active: false, app: this.current.app })
+    }
+
+    if (this.leads) {
+      this.settle()
+    } else {
+      this.wire.toLeader({ t: 'offer', id: this.id, first })
+    }
+  }
+
+  switchApp(step: 1 | -1): void {
+    if (this.leads) {
+      this.move(this.id, step)
+    } else {
+      this.wire.toLeader({ t: 'switch', id: this.id, step })
+    }
+  }
+
+  stopAll(): void {
+    if (this.leads) {
+      this.stopEveryone()
+    } else {
+      this.wire.toLeader({ t: 'stopAll' })
+    }
+  }
+
+  onChange(listener: (change: JamChange) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /**
+  This app leads the link now. With an active app from before, the others
+  get a moment to join again before another takes its place.
+  */
+  lead(): void {
+    this.leads = true
+    this.players.clear()
+    clearTimeout(this.handover)
+    this.handover = undefined
+    if (this.current !== undefined && this.current.id !== this.id) {
+      this.handover = setTimeout(() => {
+        this.handover = undefined
+        this.settle()
+      }, HANDOVER_MS)
+      this.handover.unref()
+    }
+
+    this.settle()
+  }
+
+  /**
+  This app follows a leader now.
+  */
+  follow(): void {
+    this.leads = false
+    this.players.clear()
+    clearTimeout(this.handover)
+    this.handover = undefined
+    if (this.own !== undefined) {
+      this.wire.toLeader({ t: 'offer', id: this.id, first: this.own.first })
+    }
+  }
+
+  /**
+  The leader heard this from a follower.
+  */
+  heardFrom(peer: Peer, app: string, message: JamMessage): void {
+    switch (message.t) {
+      case 'offer': {
+        this.players.set(peer, { id: message.id, app, first: message.first })
+        this.settle()
+        break
+      }
+
+      case 'switch': {
+        this.move(message.id, message.step)
+        break
+      }
+
+      case 'stopAll': {
+        this.stopEveryone()
+        break
+      }
+
+      // Only a leader says so.
+      case 'active': {
+        break
+      }
+    }
+  }
+
+  /**
+  A follower heard this from the leader.
+  */
+  heardFromLeader(message: JamMessage): void {
+    if (message.t === 'active') {
+      this.become(message, message.picked)
+    } else if (message.t === 'stopAll') {
+      this.emit({ type: 'stop' })
+    }
+  }
+
+  /**
+  A follower left the leader.
+  */
+  left(peer: Peer): void {
+    if (this.players.delete(peer)) {
+      this.settle()
+    }
+  }
+
+  close(): void {
+    clearTimeout(this.handover)
+    this.handover = undefined
+    this.players.clear()
+    this.listeners.clear()
+  }
+
+  /**
+  Everyone who can be active, in the order they are gone through.
+  */
+  private line(): JamPlayer[] {
+    return [...(this.own ? [this.own] : []), ...this.players.values()].toSorted(
+      (a, b) => byRank(ORDER, a, b)
+    )
+  }
+
+  private move(from: string, step: 1 | -1): void {
+    const line = this.line()
+    const index = line.findIndex(({ id }) => id === this.current?.id)
+    const now = performance.now()
+    if (
+      index === -1 ||
+      from !== this.current?.id ||
+      line.length < 2 ||
+      now - this.movedAt < SAME_PRESS_MS
+    ) {
+      return
+    }
+
+    this.movedAt = now
+
+    this.tell(line[(index + step + line.length) % line.length]!, true)
+  }
+
+  /**
+  Make sure the active app is one that is there, and tell everyone, those
+  who just joined too.
+  */
+  private settle(): void {
+    if (!this.leads) {
+      return
+    }
+
+    const line = this.line()
+    const { current } = this
+    const isThere = line.some(({ id }) => id === current?.id)
+    if (current !== undefined && !isThere && this.handover !== undefined) {
+      this.tell(current, this.picked)
+      return
+    }
+
+    if (current !== undefined && isThere && this.picked) {
+      this.tell(current, true)
+      return
+    }
+
+    // The active app left: the one after it takes over.
+    const next =
+      current !== undefined && this.picked
+        ? (line.find(
+            ({ app }) => rank(ORDER, app) >= rank(ORDER, current.app)
+          ) ?? line[0])
+        : line.toSorted((a, b) =>
+            a.first === b.first ? byRank(FIRST, a, b) : a.first ? -1 : 1
+          )[0]
+    if (next === undefined) {
+      this.current = undefined
+      this.picked = false
+      return
+    }
+
+    this.tell(next, this.picked)
+  }
+
+  private tell(
+    { id, app }: { readonly id: string; readonly app: string },
+    picked: boolean
+  ): void {
+    this.wire.toAll({ t: 'active', id, app, picked })
+    this.become({ id, app }, picked)
+  }
+
+  private become(
+    { id, app }: { readonly id: string; readonly app: string },
+    picked: boolean
+  ): void {
+    const isNew = this.current?.id !== id
+    this.current = { id, app }
+    this.picked = picked
+    if (isNew) {
+      this.emit({ type: 'active', active: id === this.id, app })
+    }
+  }
+
+  private stopEveryone(): void {
+    this.wire.toAll({ t: 'stopAll' })
+    this.emit({ type: 'stop' })
+  }
+
+  private emit(change: JamChange): void {
+    for (const listener of this.listeners) {
+      listener(change)
+    }
+  }
+}
