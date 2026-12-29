@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.37.1](https://github.com/gfargo/tSoundKit/compare/v0.37.0...v0.37.1) (2026-12-29)
+
+
+### 🐞 Bug Fixes
+
+* keep the name of the app being played in a narrow header ([#198](https://github.com/gfargo/tSoundKit/issues/198)) ([62b9c27](https://github.com/gfargo/tSoundKit/commit/62b9c2767ba4352e10f752d12dd6443eef2e05aa))
+
+
+### ✅ Tests
+
+* read all a child printed before checking it ([#196](https://github.com/gfargo/tSoundKit/issues/196)) ([9754744](https://github.com/gfargo/tSoundKit/commit/9754744fa2e9315bd7cc8230e45c717321676a2f))
+
 ## [0.37.0](https://github.com/gfargo/tSoundKit/compare/v0.36.0...v0.37.0) (2026-12-29)
 
 
