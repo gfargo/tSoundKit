@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.2](https://github.com/gfargo/tSoundKit/compare/v0.37.1...v0.37.2) (2026-12-29)
+
+
+### 🐞 Bug Fixes
+
+* keep compensated echoes on the beat, and notice a quick replug ([#199](https://github.com/gfargo/tSoundKit/issues/199)) ([96638df](https://github.com/gfargo/tSoundKit/commit/96638dfc0d82afb804163cc291c7e03758924b08))
+
 ## [0.37.1](https://github.com/gfargo/tSoundKit/compare/v0.37.0...v0.37.1) (2026-12-29)
 
 
