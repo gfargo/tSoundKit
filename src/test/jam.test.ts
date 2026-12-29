@@ -50,6 +50,7 @@ const jamOf = async (
     let stops = 0
     let shown = 0
     let time = 0
+    let comeTo: (() => void) | undefined
     input.listen({
       event(event) {
         if (event.type === 'noteOn') {
@@ -70,6 +71,12 @@ const jamOf = async (
       show() {
         shown++
       },
+      focus(listener) {
+        comeTo = listener
+        return () => {
+          comeTo = undefined
+        }
+      },
       now: () => time,
       environment: first === undefined ? {} : { [FIRST_APP]: first },
     })
@@ -81,6 +88,9 @@ const jamOf = async (
       buttons,
       stops: () => stops,
       shown: () => shown,
+      focus() {
+        comeTo?.()
+      },
       wait(ms: number) {
         time += ms
       },
@@ -231,6 +241,50 @@ test.serial('the track buttons go through the apps', async (t) => {
   t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
   jam.press(TRACK_RIGHT)
   t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+  jam.quit()
+})
+
+test.serial("going to an app's pane makes it the active one", async (t) => {
+  const jam = await jamOf('focus', ['tdrums', 'tbass', 'tsynth', 'tpiano'])
+  const [drums, bass] = jam.players
+  t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
+  // Each was the active one for a moment as it joined.
+  for (const { wait } of jam.players) {
+    wait(1000)
+  }
+
+  // A follower's pane, then the leader's.
+  bass!.focus()
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  drums!.focus()
+  t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+  jam.midi.send(LAUNCHKEY, 0x90, 40, 90)
+  t.deepEqual(
+    jam.players.map(({ heard }) => heard.length),
+    [1, 0, 0, 0]
+  )
+  // The track buttons go on from there.
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.press(TRACK_RIGHT)
+  t.deepEqual(await jam.becomes('tsynth'), ['tsynth'])
+  // Word of the pane tBass brought up itself comes late: not the player.
+  bass!.wait(400)
+  bass!.focus()
+  await delay(60)
+  t.deepEqual(jam.active(), ['tsynth'])
+  bass!.wait(200)
+  bass!.focus()
+  t.deepEqual(await jam.becomes('tbass'), ['tbass'])
+  jam.quit()
+})
+
+test.serial('an app that always listens leaves the others be', async (t) => {
+  const jam = await jamOf('focus-always', ['tbass', 'tpiano'], { want: 'auto' })
+  await delay(60)
+  jam.players[0]!.focus()
+  await delay(60)
+  t.true(jam.players[1]!.link.jam.active)
   jam.quit()
 })
 

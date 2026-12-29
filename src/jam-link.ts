@@ -44,6 +44,11 @@ export type JamPort = {
   */
   switchApp(step: 1 | -1): void
   /**
+  Make this app the active one, as the player came to its window. A leader
+  from before this could be asked leaves things as they are.
+  */
+  pick?(): void
+  /**
   Stop every app.
   */
   stopAll(): void
@@ -118,6 +123,7 @@ What goes over the socket.
 export type JamMessage =
   | { t: 'offer'; id: string; first: boolean }
   | { t: 'switch'; id: string; step: 1 | -1 }
+  | { t: 'pick'; id: string }
   | { t: 'active'; id: string; app: string; picked: boolean }
   | { t: 'stopAll' }
 
@@ -144,6 +150,10 @@ export const readJamMessage = (
       return id !== undefined && (step === 1 || step === -1)
         ? { t: 'switch', id, step }
         : undefined
+    }
+
+    case 'pick': {
+      return id === undefined ? undefined : { t: 'pick', id }
     }
 
     case 'active': {
@@ -215,6 +225,14 @@ export class Jam<Peer> implements JamPort {
     }
   }
 
+  pick(): void {
+    if (this.leads) {
+      this.choose(this.id)
+    } else {
+      this.wire.toLeader({ t: 'pick', id: this.id })
+    }
+  }
+
   stopAll(): void {
     if (this.leads) {
       this.stopEveryone()
@@ -276,6 +294,11 @@ export class Jam<Peer> implements JamPort {
 
       case 'switch': {
         this.move(message.id, message.step)
+        break
+      }
+
+      case 'pick': {
+        this.choose(message.id)
         break
       }
 
@@ -343,6 +366,13 @@ export class Jam<Peer> implements JamPort {
     this.movedAt = now
 
     this.tell(line[(index + step + line.length) % line.length]!, true)
+  }
+
+  private choose(id: string): void {
+    const player = this.line().find((each) => each.id === id)
+    if (player !== undefined && id !== this.current?.id) {
+      this.tell(player, true)
+    }
   }
 
   /**

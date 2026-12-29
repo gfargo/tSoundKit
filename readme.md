@@ -789,6 +789,7 @@ const leave = followJam({
 ```
 
 - The track buttons go to the app before or after, in the order tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
+- It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.
 - Until someone picks, the first of tPiano, tSynth, tBass, tBand, tSampler and tDrums is active, or the one that `TSOUNDKIT_ACTIVE` names (`tbass`). An app that joins later doesn't take over from one that was picked. When the active app quits, the next one takes its place.
 - A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
 - Without `active` in the setting, or without a link, the app always hears its buttons, and the track buttons do nothing. Buttons have to be among the parts it listens to.

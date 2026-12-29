@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { render, type Instance, type RenderOptions } from 'ink'
 import type React from 'react'
+import { terminalFocus } from './focus.js'
 import { KITTY_KEYBOARD } from './keys.js'
 import {
   runUntilExit,
@@ -57,7 +58,9 @@ export const renderApp = (
   element: React.ReactElement,
   options: RenderOptions = {}
 ): Instance => {
-  rawModeEarly((options.stdin ?? process.stdin) as RawModeInput)
+  const { stdin = process.stdin, stdout = process.stdout } = options
+  rawModeEarly(stdin as RawModeInput)
+  terminalFocus.attach(stdin, stdout)
   return render(element, { ...APP_RENDER_OPTIONS, ...options })
 }
 
