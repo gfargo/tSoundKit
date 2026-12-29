@@ -730,7 +730,7 @@ input?.close() // on the way out: an open device keeps the process alive
 - `pedal` comes only when the pedal goes down or up, not for each step of one that says how far down it is, and with several pedals it is down while any of them is.
 - What is played while the app is suspended with `Ctrl+Z` is left out when it comes back, rather than played all at once. Notes and pedals let go of meanwhile are still let go of, and a pedal or wheel ends up where it was left. An app has nothing to do for this.
 - "All notes off" lets go of its channel's notes. Clocks, aftertouch and program changes are left out.
-- Devices are looked for every second (`pollMs`). One in use by another app, as Windows allows only one, is named once and tried again when it is plugged in again.
+- Devices are looked for four times a second (`pollMs`). One in use by another app, as Windows allows only one, is named once and tried again when it is plugged in again.
 - On Linux it needs ALSA's sequencer (`/dev/snd/seq`), and `auto` leaves out the "Midi Through" loopback.
 
 ### Keys, pads and knobs

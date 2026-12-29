@@ -137,12 +137,17 @@ export type FollowJamOptions = {
 
 /**
 Moves tmux to the pane this app is in, so that the computer's keys play the
-active app too.
+active app too. A window zoomed on one pane stays zoomed, on this one. A tmux
+from before 3.1 can't do that and refuses, so it is asked without.
 */
 const showTmuxPane = (environment: NodeJS.ProcessEnv): void => {
   const pane = environment['TMUX_PANE']
   if (pane !== undefined && environment['TMUX'] !== undefined) {
-    execFile('tmux', ['select-pane', '-t', pane], () => undefined).unref()
+    execFile('tmux', ['select-pane', '-Z', '-t', pane], (error) => {
+      if (error) {
+        execFile('tmux', ['select-pane', '-t', pane], () => undefined).unref()
+      }
+    }).unref()
   }
 }
 

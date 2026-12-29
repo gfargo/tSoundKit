@@ -387,7 +387,7 @@ export type MidiInputOptions = {
   */
   only?: readonly MidiGroup[]
   /**
-  How often to look for devices plugged in or out, in ms. Default 1000.
+  How often to look for devices plugged in or out, in ms. Default 250.
   */
   pollMs?: number
 }
@@ -530,7 +530,7 @@ export class MidiInput {
     {
       want = MIDI_AUTO,
       only = MIDI_GROUPS,
-      pollMs = 1000,
+      pollMs = 250,
     }: MidiInputOptions = {}
   ) {
     this.want = want
