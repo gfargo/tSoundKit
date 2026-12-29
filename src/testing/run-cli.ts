@@ -98,6 +98,7 @@ const isolated = (
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_RUNTIME_DIR: runtime,
     TSOUNDKIT_CONFIG_DIR: configDirectory,
+    TSOUNDKIT_UPDATES: 'off',
   }
   /* eslint-enable @typescript-eslint/naming-convention */
 }

@@ -537,6 +537,7 @@ export const sceneEnvironment = (
 
   return {
     HOME: home,
+    TSOUNDKIT_UPDATES: 'off',
     XDG_CONFIG_HOME: path.join(home, 'config'),
     XDG_DATA_HOME: path.join(home, 'data'),
     XDG_STATE_HOME: path.join(home, 'state'),
