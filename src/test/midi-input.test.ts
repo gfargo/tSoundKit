@@ -13,80 +13,9 @@ import {
   type MidiDriver,
   type MidiGroup,
   type MidiInputEvent,
-  type MidiPort,
 } from '../midi-input.js'
+import { fakeMidi } from './fake-midi.js'
 import { LAUNCHKEY_MK3_49 } from './launchkey-mk3-49.js'
-
-/**
-MIDI devices that are plugged in, played and pulled out by the test.
-*/
-const fakeMidi = (...plugged: string[]) => {
-  const ports = [...plugged]
-  const open: Array<{ name: string; send: (bytes: number[]) => void }> = []
-  const busy = new Set<string>()
-  let tries = 0
-  let inputs = 0
-  class Input implements MidiPort {
-    private listener: ((deltaTime: number, bytes: number[]) => void) | undefined
-    private opened: (typeof open)[number] | undefined
-
-    constructor() {
-      inputs++
-    }
-
-    getPortCount() {
-      return ports.length
-    }
-
-    getPortName(port: number) {
-      return ports[port]!
-    }
-
-    openPort(port: number) {
-      tries++
-      const name = ports[port]!
-      if (busy.has(name)) {
-        throw new Error('Internal RtMidi error')
-      }
-
-      this.opened = {
-        name,
-        send: (bytes) => {
-          this.listener?.(0, bytes)
-        },
-      }
-      open.push(this.opened)
-    }
-
-    destroy() {
-      inputs--
-      if (this.opened) {
-        open.splice(open.indexOf(this.opened), 1)
-      }
-    }
-
-    on(_event: 'message', listener: typeof this.listener) {
-      this.listener = listener
-    }
-  }
-
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the native module's name
-  const driver: MidiDriver = { Input }
-  return {
-    driver,
-    ports,
-    busy,
-    openNames: () => open.map(({ name }) => name),
-    tries: () => tries,
-    /**
-    Native inputs not destroyed yet: each keeps the process alive.
-    */
-    inputs: () => inputs,
-    send(name: string, ...bytes: number[]) {
-      open.find((port) => port.name === name)!.send(bytes)
-    },
-  }
-}
 
 const listening = (
   midi: ReturnType<typeof fakeMidi>,
@@ -853,3 +782,91 @@ test.serial(
     input.close()
   }
 )
+
+test('a setting can go by the active app of a jam', (t) => {
+  t.deepEqual(readMidiSetting('auto:active'), {
+    device: 'auto',
+    only: ['keys', 'buttons'],
+    active: ['keys', 'buttons'],
+  })
+  t.deepEqual(readMidiSetting('launchkey:Pads+active'), {
+    device: 'launchkey',
+    only: ['pads', 'keys', 'buttons'],
+    active: ['keys', 'buttons'],
+  })
+  t.deepEqual(readMidiSetting('auto:keys+active').active, ['buttons'])
+  t.is(midiReason('auto:active'), undefined)
+  t.is(midiReason('auto:pads+active'), undefined)
+  t.is(readMidiSetting('hw:active one').device, 'hw:active one')
+})
+
+const LAUNCHKEY = 'Launchkey MK3 49 LKMK3 MIDI Out'
+
+test('only the active app hears the keys and buttons, and always the pads', (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const { input, heard } = listening(midi, 'auto:pads+active')
+  t.true(input.followsActive)
+  input.setActive(false)
+  midi.send(LAUNCHKEY, 0x90, 60, 90)
+  midi.send(LAUNCHKEY, 0x80, 60, 0)
+  midi.send(LAUNCHKEY, 0xbf, 115, 127)
+  midi.send(LAUNCHKEY, 0xb0, 1, 60)
+  t.deepEqual(heard(), [])
+  midi.send(LAUNCHKEY, 0x99, 36, 90)
+  t.deepEqual(heard(), ['noteOn 36'])
+  input.setActive(true)
+  midi.send(LAUNCHKEY, 0x90, 60, 90)
+  midi.send(LAUNCHKEY, 0xbf, 115, 127)
+  t.deepEqual(heard(), ['noteOn 36', 'noteOn 60', 'control'])
+  input.close()
+})
+
+test('what is held as another app takes over is let go of by hand', (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const { input, events, heard } = listening(midi, 'auto:active')
+  midi.send(LAUNCHKEY, 0x90, 60, 90)
+  midi.send(LAUNCHKEY, 0xb0, 64, 127)
+  midi.send(LAUNCHKEY, 0xe0, 0, 100)
+  input.setActive(false)
+  t.is(events.length, 3)
+  midi.send(LAUNCHKEY, 0xe0, 0, 64)
+  midi.send(LAUNCHKEY, 0x90, 60, 0)
+  midi.send(LAUNCHKEY, 0xb0, 64, 0)
+  t.deepEqual(heard().slice(3), ['pitchBend', 'noteOff 60', 'pedal up'])
+  // And none of it from then on.
+  midi.send(LAUNCHKEY, 0xe0, 0, 100)
+  midi.send(LAUNCHKEY, 0xb0, 64, 127)
+  t.is(events.length, 6)
+  t.false(input.pedalDown)
+  input.close()
+})
+
+test('a pedal and wheel held as the app becomes active count', (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const { input, events } = listening(midi, 'auto:active')
+  input.setActive(false)
+  midi.send(LAUNCHKEY, 0xb0, 64, 127)
+  midi.send(LAUNCHKEY, 0xe0, 0, 0)
+  t.deepEqual(events, [])
+  input.setActive(true)
+  t.deepEqual(events, [
+    { type: 'pedal', down: true },
+    {
+      type: 'pitchBend',
+      device: 'Launchkey MK3 49',
+      channel: 0,
+      value: -1,
+    },
+  ])
+  input.close()
+})
+
+test('without the word an app hears everything, active or not', (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const { input, heard } = listening(midi)
+  t.false(input.followsActive)
+  input.setActive(false)
+  midi.send(LAUNCHKEY, 0x90, 60, 90)
+  t.deepEqual(heard(), ['noteOn 60'])
+  input.close()
+})

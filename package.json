@@ -26,6 +26,7 @@
     "./help-text": "./dist/help-text.js",
     "./ink": "./dist/ink.js",
     "./instrument": "./dist/instrument.js",
+    "./jam": "./dist/jam.js",
     "./key-tracker": "./dist/key-tracker.js",
     "./keymap": "./dist/keymap.js",
     "./keys": "./dist/keys.js",
