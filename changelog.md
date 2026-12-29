@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.0](https://github.com/gfargo/tSoundKit/compare/v0.36.0...v0.37.0) (2026-12-29)
+
+
+### 🌟 New Features
+
+* bend PolySynth's notes with a pitch wheel ([#193](https://github.com/gfargo/tSoundKit/issues/193)) ([2666b2d](https://github.com/gfargo/tSoundKit/commit/2666b2decd42dbb809eed0adddf779864814679d))
+* midiPart names the app being played ([#195](https://github.com/gfargo/tSoundKit/issues/195)) ([f8269a9](https://github.com/gfargo/tSoundKit/commit/f8269a90780c5bef0670ea2ced797cb83f6b951e))
+
 ## [0.36.0](https://github.com/gfargo/tSoundKit/compare/v0.35.0...v0.36.0) (2026-12-29)
 
 
