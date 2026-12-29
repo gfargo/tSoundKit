@@ -90,6 +90,13 @@ export const FIRST_APP = 'TSOUNDKIT_ACTIVE'
 
 export type JamButton = Exclude<MidiButton, 'previousApp' | 'nextApp'>
 
+/**
+What it needs of the MIDI devices. One that can't follow the active app is
+always heard.
+*/
+export type JamInput = Pick<MidiInput, 'listen'> &
+  Partial<Pick<MidiInput, 'followsActive' | 'setActive'>>
+
 export type FollowJamOptions = {
   /**
   This app's name, as it joins the others: `tbass`.
@@ -98,7 +105,7 @@ export type FollowJamOptions = {
   /**
   The MIDI devices, from `openMidiInput`. Without them there are no buttons.
   */
-  readonly input?: MidiInput | undefined
+  readonly input?: JamInput | undefined
   /**
   `jam` on the link to the other apps. Without one the app is on its own.
   */
@@ -207,7 +214,7 @@ export const followJam = ({
         return
       }
 
-      input?.setActive(change.active)
+      input?.setActive?.(change.active)
       if (change.active) {
         show()
       }
