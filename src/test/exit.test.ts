@@ -36,7 +36,8 @@ const run = async (
       running.kill('SIGKILL')
       resolve({ code: 'hung', ms: performance.now() - started, output })
     }, ms)
-    running.once('exit', (code) => {
+    // Not on exit: what it printed last may not have been read by then.
+    running.once('close', (code) => {
       clearTimeout(timer)
       resolve({
         code: code ?? -1,
