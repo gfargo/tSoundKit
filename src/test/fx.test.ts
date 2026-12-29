@@ -1,4 +1,5 @@
 import test from 'ava'
+import { Line } from '../fx-parts.js'
 import {
   applyChain,
   Chain,
@@ -252,6 +253,35 @@ test('a synced delay follows the tempo', (t) => {
   t.is(divisionSeconds('1 bar', 120), 2)
 })
 
+test('compensation brings every echo forward alike, not closer together', (t) => {
+  for (const pingpong of ['off', 'on']) {
+    const delay = createEffect('delay', context) as Delay
+    delay.set('sync', 'off')
+    delay.set('time', 200)
+    delay.set('feedback', 0.8)
+    delay.set('tone', 20_000)
+    delay.set('mix', 1)
+    delay.set('pingpong', pingpong)
+    delay.setCompensation(0.05)
+    delay.reset()
+    const audio = new Float32Array(sampleRate * 2)
+    audio[0] = 1
+    audio[1] = 1
+    delay.process(audio)
+    for (const echo of [0.15, 0.35, 0.55]) {
+      const at = Math.round(echo * sampleRate)
+      const near = audio.subarray((at - 20) * 2, (at + 20) * 2)
+      t.true(Math.max(...near) > 0.1, `an echo at ${echo} s, ${pingpong}`)
+    }
+
+    for (const gap of [0.2, 0.3, 0.45]) {
+      const at = Math.round(gap * sampleRate)
+      const near = audio.subarray((at - 20) * 2, (at + 20) * 2)
+      t.true(Math.max(...near) < 0.01, `none at ${gap} s, ${pingpong}`)
+    }
+  }
+})
+
 test('a low-pass filter takes off the highs', (t) => {
   const filter = createEffect('filter', context)
   filter.set('cutoff', 500)
@@ -461,4 +491,13 @@ test('applying a chain adds its tail', (t) => {
   t.is(audio[0], 0)
   const plain = applyChain(audio, spec, { sampleRate, tail: false })
   t.is(plain.length, audio.length)
+})
+
+test('a line read a hair past its oldest sample gives a number', (t) => {
+  const line = new Line(100)
+  line.write(1)
+  line.write(0.5)
+  // The place to read rounds to the end of the buffer, not into it.
+  t.is(line.read(2 + 1e-15 * 2), 1)
+  t.false(Number.isNaN(line.read(2.000000000000001)))
 })

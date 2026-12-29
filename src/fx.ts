@@ -439,7 +439,12 @@ and drifting like tape with `wobble`.
 export class Delay extends BaseEffect {
   private readonly lines: [Line, Line]
   private readonly tones = [new Tone(), new Tone()]
-  private delayFrames = -1
+  private readonly loopTones = [new Tone(), new Tone()]
+  /**
+  From one repeat to the next, and how much sooner than that they are heard.
+  */
+  private loopFrames = -1
+  private earlyFrames = 0
   private wobblePhase = 0
   private compensation = 0
 
@@ -450,39 +455,46 @@ export class Delay extends BaseEffect {
   }
 
   /**
-  Seconds of delay to take off every echo, for a hub that hears its send
-  this much late: a synced echo then still lands on the beat.
+  Seconds sooner to play every echo, for a hub that hears its send this much
+  late: a synced echo then still lands on the beat. The repeats stay as far
+  apart as they were.
   */
   setCompensation(seconds: number): void {
     this.compensation = Math.max(0, seconds)
   }
 
   /**
-  The echo time now, in seconds, after compensation.
+  The time to the first echo now, in seconds, after compensation.
   */
   get seconds(): number {
+    return Math.max(0.001, this.repeatSeconds - this.compensation)
+  }
+
+  /**
+  Seconds from one repeat to the next.
+  */
+  private get repeatSeconds(): number {
     const sync = this.choice('sync')
     const time =
       sync === 'off'
         ? this.now['time']! / 1000
         : divisionSeconds(sync as Division, this.tempo)
-    return Math.min(
-      MAX_DELAY_SECONDS - 0.01,
-      Math.max(0.001, time - this.compensation)
-    )
+    return Math.min(MAX_DELAY_SECONDS - 0.01, Math.max(0.001, time))
   }
 
   protected override ringSeconds(): number {
     const feedback = Math.max(0.001, this.now['feedback']!)
     // Repeats until they are 80 dB down.
-    return this.seconds * (1 + Math.log(1e-4) / Math.log(feedback))
+    return this.repeatSeconds * (1 + Math.log(1e-4) / Math.log(feedback))
   }
 
   protected run(buffer: Float32Array, start: number, count: number): void {
     const { now, sampleRate } = this
-    const target = this.seconds * sampleRate
-    if (this.delayFrames < 0) {
-      this.delayFrames = target
+    const loopTarget = this.repeatSeconds * sampleRate
+    const earlyTarget = loopTarget - this.seconds * sampleRate
+    if (this.loopFrames < 0) {
+      this.loopFrames = loopTarget
+      this.earlyFrames = earlyTarget
     }
 
     const feedback = now['feedback']!
@@ -497,8 +509,9 @@ export class Delay extends BaseEffect {
     const wobbleStep = 0.7 / sampleRate
     const [left, right] = this.lines
     for (let frame = start; frame < start + count; frame++) {
-      this.delayFrames += (target - this.delayFrames) * glide
-      let delay = this.delayFrames
+      this.loopFrames += (loopTarget - this.loopFrames) * glide
+      this.earlyFrames += (earlyTarget - this.earlyFrames) * glide
+      let delay = this.loopFrames
       if (wobble > 0) {
         this.wobblePhase += wobbleStep
         if (this.wobblePhase >= 1) {
@@ -513,16 +526,19 @@ export class Delay extends BaseEffect {
             0.4 * Math.sin(2 * Math.PI * this.wobblePhase * 3.1))
       }
 
-      const echoLeft = this.tones[0]!.process(left.read(delay), tone)
-      const echoRight = this.tones[1]!.process(right.read(delay), tone)
+      const heard = Math.max(1, delay - this.earlyFrames)
+      const echoLeft = this.tones[0]!.process(left.read(heard), tone)
+      const echoRight = this.tones[1]!.process(right.read(heard), tone)
+      const backLeft = this.loopTones[0]!.process(left.read(delay), tone)
+      const backRight = this.loopTones[1]!.process(right.read(delay), tone)
       const inLeft = buffer[frame * 2]!
       const inRight = buffer[frame * 2 + 1]!
       if (pingpong) {
-        left.write((inLeft + inRight) * 0.5 + echoRight * feedback)
-        right.write(echoLeft * feedback)
+        left.write((inLeft + inRight) * 0.5 + backRight * feedback)
+        right.write(backLeft * feedback)
       } else {
-        left.write(inLeft + echoLeft * feedback)
-        right.write(inRight + echoRight * feedback)
+        left.write(inLeft + backLeft * feedback)
+        right.write(inRight + backRight * feedback)
       }
 
       buffer[frame * 2] = inLeft * dryGain + echoLeft * wetGain
@@ -535,11 +551,11 @@ export class Delay extends BaseEffect {
       line.clear()
     }
 
-    for (const tone of this.tones) {
+    for (const tone of [...this.tones, ...this.loopTones]) {
       tone.clear()
     }
 
-    this.delayFrames = -1
+    this.loopFrames = -1
   }
 }
 

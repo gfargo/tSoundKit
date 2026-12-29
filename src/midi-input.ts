@@ -530,7 +530,7 @@ export class MidiInput {
     {
       want = MIDI_AUTO,
       only = MIDI_GROUPS,
-      pollMs = 1000,
+      pollMs = 250,
     }: MidiInputOptions = {}
   ) {
     this.want = want

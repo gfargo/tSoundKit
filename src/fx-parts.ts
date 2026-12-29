@@ -228,6 +228,10 @@ export class Line {
     let position = this.index - clamped
     if (position < 0) {
       position += length
+      // A hair below 0 rounds up to the length itself, past the end.
+      if (position >= length) {
+        position = 0
+      }
     }
 
     const base = Math.floor(position)
