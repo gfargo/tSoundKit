@@ -477,6 +477,8 @@ test('the header part names one device and counts more', (t) => {
   t.is(midiPart([]), undefined)
   t.is(midiPart(['KeyStep 37'])?.text, 'midi: KeyStep 37')
   t.is(midiPart(['KeyStep 37'], { playing: 'tbass' })?.text, 'midi: on tbass')
+  // Which app is played outlasts the tFx link and the app's own extras.
+  t.is(midiPart(['KeyStep 37'], { playing: 'tbass' })?.drop, 1)
   t.is(midiPart([], { playing: 'tbass' }), undefined)
   t.is(midiPart(['A', 'B'])?.text, 'midi: 2 devices')
 })
