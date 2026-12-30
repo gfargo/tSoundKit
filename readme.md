@@ -1186,6 +1186,7 @@ looper.capture() // { result: 'layer', notes: 9 }
 - A loop picked while another plays starts on the next bar, from its top. Picking an empty one stops there.
 - `copyLoop` never writes over a loop with notes. The copy carries on right where the loop was, so it can be changed while the first stays as it is. It gives `undefined` with nothing to copy or no empty loop left.
 - `keepLoop` saves every loop in the one file. An older version of the app opens the last one played.
+- `looper.openBeside(kept)` opens the kept loops but starts on an empty one, for starting fresh without losing them. It gives `false`, and opens nothing, when none is empty.
 - `capture` makes what was just played part of the loop, though nothing was recording. Over a playing loop, the last pass's worth becomes a layer. With no loop, the notes since the last long silence become one, on the shared grid's bars, or without a grid at the tempo they seem to have been played at.
 - For `capture`, pass every note to `noteStart` and `noteEnd`, recording or not: `noteStart` always returns a handle.
 

@@ -1371,6 +1371,36 @@ export class Looper<Sound = never> {
   }
 
   /**
+  Open a kept loop and those kept with it, each in its own place, but start
+  on an empty one, with the tempo, the grid and the click there are: for
+  starting fresh without losing them. Returns whether there was an empty one
+  left. Without, nothing is opened.
+  */
+  openBeside(loop: KeptLoop<Sound>): boolean {
+    const { slot = 0, others = [], ...last } = loop
+    const taken = new Set([slot, ...others.map((other) => other.slot)])
+    const empty = this.slots.findIndex((_, index) => !taken.has(index))
+    if (empty === -1) {
+      return false
+    }
+
+    this.open(
+      {
+        tempo: last.tempo,
+        quantize: this.quantize,
+        click: this.metronome,
+        beatsPerBar: this.startBeatsPerBar,
+        loopTicks: 0,
+        layers: [],
+        slot: empty,
+        others: [...others, { ...last, slot }],
+      },
+      { keepTempo: true }
+    )
+    return true
+  }
+
+  /**
   Take away the newest recorded note, wherever it is in the loop. Only the
   newest `undoNotes` notes can be taken back this way; older ones go with
   their layer.

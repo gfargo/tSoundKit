@@ -16,6 +16,32 @@ export const loopName = <Sound>(looper: Looper<Sound>): string =>
   `Loop ${(looper.nextLoop ?? looper.loopIndex) + 1}`
 
 /**
+Which loop is on, for the screen: `loop 2/4`, or `loop 2/4 → 3` while the
+next one waits for its bar. Undefined while only the first is in use, so an
+app looks as it always did until there is a second.
+*/
+export const loopPlaceText = <Sound>(
+  looper: Looper<Sound>
+): string | undefined => {
+  const { loopCount, loopIndex, nextLoop } = looper
+  if (nextLoop !== undefined) {
+    return `loop ${loopIndex + 1}/${loopCount} → ${nextLoop + 1}`
+  }
+
+  const name = `loop ${loopIndex + 1}/${loopCount}`
+  if (loopIndex > 0) {
+    return name
+  }
+
+  // On the first: named once another has notes.
+  return Array.from({ length: loopCount }, (_, at) => at)
+    .slice(1)
+    .every((at) => looper.isEmptyLoop(at))
+    ? undefined
+    : name
+}
+
+/**
 How many layers the loop has, for a controller's screen: `3 layers`. Nothing
 while one is being recorded, or without any.
 */

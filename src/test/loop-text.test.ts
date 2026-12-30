@@ -4,6 +4,7 @@ import {
   copyLoopNow,
   layersText,
   loopName,
+  loopPlaceText,
   pickedLoopText,
 } from '../loop-text.js'
 import { BAR_TICKS, Looper } from '../looper.js'
@@ -22,6 +23,7 @@ test('says what became of the loops', (t) => {
     layers: [[{ midi: 60, tick: 0, length: 48, velocity: 80 }]],
   })
   t.is(layersText(looper), '1 layer')
+  t.is(loopPlaceText(looper), undefined)
   t.is(copyLoopNow(looper, 0), 'This is loop 1 already')
   t.is(
     copyLoopNow(looper, 1),
@@ -40,6 +42,7 @@ test('says what became of the loops', (t) => {
     'Loop 2 starts at the next bar'
   )
   t.is(loopName(looper), 'Loop 2')
+  t.is(loopPlaceText(looper), 'loop 1/3 → 2')
   t.is(
     pickedLoopText(looper, looper.pickLoop(2)),
     'Loop 3 is empty: the loop stops at the next bar'

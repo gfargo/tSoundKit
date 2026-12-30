@@ -169,6 +169,25 @@ test('every loop is kept in the file, and opens again', (t) => {
   t.throws(() => parseLoop(text.replace('"slot": 0', '"slot": -1'), format))
 })
 
+test('starting fresh leaves the kept loops where they are', (t) => {
+  const { looper } = newLooper({ tempo: 90, loops: 3 })
+  const last = {
+    ...loopOf(60),
+    slot: 1,
+    others: [{ slot: 0, ...loopOf(72) }],
+  }
+  t.true(looper.openBeside(last))
+  t.is(looper.loopIndex, 2)
+  t.is(looper.tempo, 90)
+  t.false(looper.hasLoop)
+  t.is(looper.keptLoops()?.slot, 0)
+  looper.pickLoop(1)
+  t.deepEqual(midis(looper), [60])
+  const { looper: small } = newLooper({ loops: 2 })
+  t.false(small.openBeside(last), 'no empty one')
+  t.is(small.keptLoops(), undefined)
+})
+
 test('one loop alone is kept as it always was', (t) => {
   const { looper } = newLooper()
   looper.open(loopOf(60))
