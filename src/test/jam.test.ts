@@ -9,8 +9,9 @@ import {
   followJam,
   midiButton,
   type JamButton,
+  type JamInput,
 } from '../jam.js'
-import { MidiInput } from '../midi-input.js'
+import { MidiInput, type MidiInputListener } from '../midi-input.js'
 import { outputLevel } from '../output-level.js'
 import { joinSync, type JamChange, type SyncLink } from '../sync.js'
 import { delay } from '../testing.js'
@@ -379,6 +380,49 @@ test('without device buttons, the track buttons pick the app', (t) => {
 
   t.is(press(LAUNCHKEY, 'device select'), 'previousApp')
   t.is(press(LAUNCHKEY, 'device lock'), 'nextApp')
+})
+
+test('one button for play and stop does what the app is not doing', (t) => {
+  const name = 'MPK mini IV'
+  const listeners = new Set<MidiInputListener>()
+  const input: JamInput = {
+    listen(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+  const buttons: string[] = []
+  let playing = false
+  const leave = followJam({
+    app: 'tpiano',
+    input,
+    button(button) {
+      buttons.push(button)
+      playing = button === 'play'
+    },
+    playing: () => playing,
+    stop() {
+      t.fail()
+    },
+    environment: {},
+  })
+  for (let press = 0; press < 3; press++) {
+    for (const listener of listeners) {
+      listener.event?.({
+        type: 'control',
+        device: name,
+        channel: 0,
+        controller: 76,
+        value: 127,
+        control: { kind: 'button', name: 'play stop' },
+      })
+    }
+  }
+
+  t.deepEqual(buttons, ['play', 'stop', 'play'])
+  leave()
 })
 
 test('an app on its own gets the buttons too', (t) => {
