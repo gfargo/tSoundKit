@@ -348,6 +348,11 @@ export type RecordOptions = {
   */
   onLevel?: (peak: number, seconds: number) => void
   /**
+  Each block of audio as it arrives, mono at `sampleRate`: for a `NoteEar`.
+  It is only good until this returns.
+  */
+  onSamples?: (block: Float32Array, sampleRate: number) => void
+  /**
   Called once when recording ends without `stop`: it is full, or the
   recorder quit. What was recorded is kept, and `stop` still returns it.
   */
@@ -450,7 +455,9 @@ const attempt = async (
       'sampleRate' | 'channels' | 'maxSeconds' | 'settleMs' | 'stopWaitMs'
     >
   > &
-    Pick<RecordOptions, 'onLevel' | 'onEnd'> & { spawn: SpawnRecorder }
+    Pick<RecordOptions, 'onLevel' | 'onSamples' | 'onEnd'> & {
+      spawn: SpawnRecorder
+    }
 ): Promise<Attempt> =>
   new Promise((resolve) => {
     const { sampleRate, channels, maxSeconds, settleMs, stopWaitMs } = options
@@ -537,6 +544,7 @@ const attempt = async (
       maxPeak = Math.max(maxPeak, peak)
       buffer.append(block, limit)
       options.onLevel?.(peak, buffer.length / sampleRate)
+      options.onSamples?.(block, sampleRate)
       if (end !== undefined || buffer.length < limit) {
         return
       }
@@ -665,6 +673,7 @@ export const startRecording = async ({
   stopWaitMs = STOP_WAIT_MS,
   spawn = spawnRecorder,
   onLevel,
+  onSamples,
   onEnd,
 }: RecordOptions): Promise<StartedRecording> => {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
@@ -694,6 +703,7 @@ export const startRecording = async ({
       stopWaitMs,
       spawn,
       onLevel,
+      onSamples,
       onEnd,
     })
     if (result.started) {

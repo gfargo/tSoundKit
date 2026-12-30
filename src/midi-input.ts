@@ -734,6 +734,16 @@ export class MidiInput {
   }
 
   /**
+  Play notes as if a key of a device struck them, or let go of them: how a
+  jam plays a chord on the active app. Every `noteOn` needs its `noteOff`.
+  */
+  playNote(event: MidiInputEvent & { type: 'noteOn' | 'noteOff' }): void {
+    if (!this.closed) {
+      this.emit(event)
+    }
+  }
+
+  /**
   Hear what is played and which devices come and go. Returns a function that
   stops listening.
   */

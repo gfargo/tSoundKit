@@ -120,6 +120,27 @@ test('notes played along to the loop land where they were heard', (t) => {
   t.is(note?.length, PPQ)
 })
 
+test('says which notes the loop sounds now', (t) => {
+  const engine = new FakeEngine()
+  const looper = new Looper(engine)
+  looper.setTempo(60)
+  const loopStart = recordOneBar(engine, looper)
+  engine.advanceTo(loopStart + BAR + BEAT)
+  const handle = looper.noteStart(64)
+  engine.advance(BEAT)
+  looper.noteEnd(handle)
+  t.false(looper.soundingNotes().includes(64), 'not while it is played')
+  engine.advanceTo(loopStart + 2 * BAR + BEAT + BEAT / 2)
+  t.true(looper.soundingNotes().includes(64))
+  looper.setMuted(true)
+  t.deepEqual(looper.soundingNotes(), [])
+  looper.setMuted(false)
+  engine.advanceTo(loopStart + 2 * BAR + 2.5 * BEAT)
+  t.false(looper.soundingNotes().includes(64))
+  looper.stop()
+  t.deepEqual(looper.soundingNotes(), [])
+})
+
 /**
 An engine whose output is heard `late` frames after a frame is mixed.
 */

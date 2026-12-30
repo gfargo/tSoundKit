@@ -1104,6 +1104,30 @@ export class Looper<Sound = never> {
   }
 
   /**
+  The MIDI notes the loop sounds at a frame, for `followJam`'s `sounding`:
+  none while it is stopped or muted. A note just recorded isn't among them
+  until it plays back.
+  */
+  soundingNotes(frame = this.heard): number[] {
+    if (
+      this.muted ||
+      this.loopTicks === 0 ||
+      (this.state !== 'playing' && this.state !== 'overdub')
+    ) {
+      return []
+    }
+
+    const at = this.tickAt(frame)
+    const pass = Math.floor(at / this.loopTicks)
+    return this.notes(frame)
+      .filter(
+        ({ tick, length, cycle }) =>
+          cycle < pass && wrap(at - tick, this.loopTicks) < length
+      )
+      .map(({ midi }) => midi)
+  }
+
+  /**
   Like `notes`, and says which notes are in the newest layer: the one Delete
   would take back. For drawing the loop.
   */

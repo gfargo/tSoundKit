@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process'
 import process from 'node:process'
 import { terminalFocus } from './focus.js'
-import type { JamPort } from './jam-link.js'
+import { ANYONE, type JamPort } from './jam-link.js'
 import type { MidiInput, MidiInputEvent } from './midi-input.js'
 import { midiProfile } from './midi-profiles.js'
 import { outputLevel, percent } from './output-level.js'
 import { keyText, playKey } from './scales.js'
 
-export type { JamChange, JamPort } from './jam-link.js'
+export type { JamChange, JamNotes, JamPlay, JamPort } from './jam-link.js'
 
 /**
 Play several apps from one controller: its keys and buttons go to the active
@@ -164,7 +164,9 @@ What it needs of the MIDI devices. One that can't follow the active app is
 always heard.
 */
 export type JamInput = Pick<MidiInput, 'listen'> &
-  Partial<Pick<MidiInput, 'followsActive' | 'setActive' | 'turned'>>
+  Partial<
+    Pick<MidiInput, 'followsActive' | 'playNote' | 'setActive' | 'turned'>
+  >
 
 export type FollowJamOptions = {
   /**
@@ -222,6 +224,11 @@ export type FollowJamOptions = {
   eighth the volume.
   */
   readonly levelKnobs?: boolean
+  /**
+  The MIDI notes the app sounds now, its loop's too, for an app that names
+  the chord of the whole jam. It is asked many times a second.
+  */
+  readonly sounding?: () => Iterable<number>
   readonly now?: () => number
   /**
   Hear that the key what is played is kept to changed (`playKey`), with what to
@@ -233,6 +240,54 @@ export type FollowJamOptions = {
   */
   readonly holdMs?: number
   readonly environment?: NodeJS.ProcessEnv
+}
+
+/**
+How often the notes an app sounds are looked at.
+*/
+const NOTES_MS = 50
+
+/**
+Play the chords other apps send on this one, as if on its keys, while it is
+the active one. What is held stays held until it is let go of there.
+*/
+const playFromJam = (link: JamPort, input: JamInput): (() => void) => {
+  const held = new Map<string, readonly number[]>()
+  const letGo = (id: string) => {
+    for (const note of held.get(id) ?? []) {
+      input.playNote?.({ type: 'noteOff', ...from(id, note) })
+    }
+
+    held.delete(id)
+  }
+
+  const from = (id: string, note: number) => ({
+    device: 'jam',
+    channel: 0,
+    key: `jam:${id}:${note}`,
+    note,
+    source: 'keys' as const,
+  })
+  const stop = link.onPlay?.(({ id, notes, velocity }) => {
+    for (const each of id === ANYONE ? held.keys() : [id]) {
+      letGo(each)
+    }
+
+    if (notes.length === 0 || !link.active) {
+      return
+    }
+
+    held.set(id, notes)
+    for (const note of notes) {
+      input.playNote?.({ type: 'noteOn', velocity, ...from(id, note) })
+    }
+  })
+  return () => {
+    stop?.()
+    for (const id of held.keys()) {
+      letGo(id)
+    }
+  }
 }
 
 /**
@@ -289,6 +344,7 @@ export const followJam = ({
   level,
   levelKnobs = false,
   key,
+  sounding,
   now = () => performance.now(),
   holdMs = HOLD_MS,
   environment = process.env,
@@ -418,6 +474,21 @@ export const followJam = ({
         }
       })
     )
+  }
+
+  if (jam !== undefined && input?.playNote !== undefined) {
+    stops.push(playFromJam(jam, input))
+  }
+
+  if (sounding !== undefined && link?.shareNotes !== undefined) {
+    const timer = setInterval(() => {
+      link.shareNotes?.([...new Set(sounding())].toSorted((a, b) => a - b))
+    }, NOTES_MS)
+    timer.unref()
+    stops.push(() => {
+      clearInterval(timer)
+      link.shareNotes?.([])
+    })
   }
 
   if (key !== undefined) {

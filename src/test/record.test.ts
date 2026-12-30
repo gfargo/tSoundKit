@@ -199,6 +199,7 @@ const tone = (frames: number, level = 0.5) =>
 test('recording keeps what the recorder sends, and what it writes out on stop', async (t) => {
   const fake = new FakeRecorder(tone(100))
   const levels: number[] = []
+  let samples = 0
   const { recording, problems } = await startRecording({
     appName: 'tSampler',
     sampleRate: 1000,
@@ -214,6 +215,10 @@ test('recording keeps what the recorder sends, and what it writes out on stop', 
     onLevel(peak) {
       levels.push(peak)
     },
+    onSamples(block, sampleRate) {
+      t.is(sampleRate, 1000)
+      samples += block.length
+    },
   })
   t.deepEqual(problems, [])
   t.truthy(recording)
@@ -228,6 +233,7 @@ test('recording keeps what the recorder sends, and what it writes out on stop', 
   const audio = await recording!.stop()
   t.deepEqual(fake.signals, ['SIGINT'])
   t.is(audio.length, 500)
+  t.is(samples, 500)
   t.deepEqual(recording!.end, { kind: 'stopped' })
   // Stopping again gives the same audio.
   t.is(await recording!.stop(), audio)
