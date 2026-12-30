@@ -62,6 +62,8 @@ The buttons by their names in the profiles.
 */
 const BUTTONS: Readonly<Record<string, MidiButton>> = {
   play: 'play',
+  // One button for both: `followJam` makes it Stop while the app plays.
+  'play stop': 'play',
   stop: 'stop',
   record: 'record',
   loop: 'loop',
@@ -78,6 +80,9 @@ const BUTTONS: Readonly<Record<string, MidiButton>> = {
   'device select': 'previousApp',
   'device lock': 'nextApp',
 }
+
+const isPlayStop = (event: MidiInputEvent): boolean =>
+  event.type === 'control' && event.control?.name === 'play stop'
 
 /**
 What the track buttons do instead on a controller that has the two for a
@@ -185,6 +190,11 @@ export type FollowJamOptions = {
   A button for this app was pressed.
   */
   readonly button: (button: JamButton) => void
+  /**
+  Whether the app plays now, for a controller with one button for play and
+  stop. Without it that button only plays.
+  */
+  readonly playing?: () => boolean
   /**
   What holding a button does, by the button: `undo` to clear what the app
   records. A button in here is heard as it is let go of, so that holding it
@@ -338,6 +348,7 @@ export const followJam = ({
   input,
   link,
   button: press,
+  playing,
   held = {},
   stop,
   changed,
@@ -413,6 +424,11 @@ export const followJam = ({
         letGo()
         if (button === 'previousApp' || button === 'nextApp') {
           jam?.switchApp(button === 'nextApp' ? 1 : -1)
+          return
+        }
+
+        if (isPlayStop(event) && playing?.() === true) {
+          press('stop')
           return
         }
 

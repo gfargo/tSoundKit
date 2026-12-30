@@ -443,8 +443,7 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
         controllers: {
           undo: 73,
           loop: 74,
-          // Play and Stop are one button here.
-          play: 76,
+          'play stop': 76,
           record: 77,
           overdub: 78,
           // Printed - and +, with < Bank > above. Nothing on it is for
