@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.40.0](https://github.com/gfargo/tSoundKit/compare/v0.39.0...v0.40.0) (2026-12-30)
+
+
+### 🌟 New Features
+
+* hold Undo to clear, and show what was picked on the controller's screen ([#211](https://github.com/gfargo/tSoundKit/issues/211)) ([f2028d0](https://github.com/gfargo/tSoundKit/commit/f2028d006356b2d92a391b046f1493cc43b400da))
+* play through tSoundKit's own player on macOS ([#209](https://github.com/gfargo/tSoundKit/issues/209)) ([74b1a1a](https://github.com/gfargo/tSoundKit/commit/74b1a1a6769470fb8a76b38d83feee98c0f52b17))
+* say when a newer version of an app is on npm ([#210](https://github.com/gfargo/tSoundKit/issues/210)) ([81043ea](https://github.com/gfargo/tSoundKit/commit/81043eaf6891ba3129ec265177deed307403ae31))
+* several loops, capture, and a knob's name on the controller's screen ([#213](https://github.com/gfargo/tSoundKit/issues/213)) ([8882f63](https://github.com/gfargo/tSoundKit/commit/8882f638fa985565615b71cb2c4e63a5e370f29d))
+
 ## [0.39.0](https://github.com/gfargo/tSoundKit/compare/v0.38.0...v0.39.0) (2026-12-29)
 
 
