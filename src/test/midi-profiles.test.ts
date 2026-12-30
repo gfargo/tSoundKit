@@ -457,7 +457,7 @@ const FIXTURES: readonly Fixture[] = [
       '1 70': '',
       '1 73': 'button undo',
       '1 74': 'button loop',
-      '1 76': 'button play',
+      '1 76': 'button play stop',
       '1 77': 'button record',
       '1 80': 'button track left',
       '1 81': 'button track right',
