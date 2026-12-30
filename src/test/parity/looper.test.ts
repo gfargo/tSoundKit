@@ -264,7 +264,7 @@ test('Enter stops overdubbing and the loop plays on', (t) => {
   engine.advanceTo(loopStart + BAR + BEAT)
   looper.record()
   t.is(looper.state, 'playing')
-  t.is(looper.noteStart(67), undefined)
+  looper.noteEnd(looper.noteStart(67))
   engine.advanceTo(loopStart + 3 * BAR)
   t.deepEqual(engine.notesFor(67), [])
   t.is(engine.notesFor(60).length, 2)

@@ -32,6 +32,7 @@
     "./keys": "./dist/keys.js",
     "./launch": "./dist/launch.js",
     "./loop-file": "./dist/loop-file.js",
+    "./loop-text": "./dist/loop-text.js",
     "./looper": "./dist/looper.js",
     "./messages": "./dist/messages.js",
     "./midi": "./dist/midi.js",

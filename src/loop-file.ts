@@ -51,6 +51,11 @@ limit, so a broken file can't ask for a huge loop.
 const MAX_BARS = 1024
 
 /**
+The most loops a file can hold, for the same reason.
+*/
+const MAX_SLOTS = 64
+
+/**
 One kept note: where it starts in the loop and for how long, in ticks, and
 the sound it was played on, if it was kept with one.
 */
@@ -79,7 +84,21 @@ export type KeptLoop<Sound = never> = {
   */
   loopTicks: number
   layers: Array<Array<KeptNote<Sound>>>
+  /**
+  Which of the looper's loops this is, from 0, and the others that have
+  notes. An older version opens this loop alone.
+  */
+  slot?: number
+  others?: Array<KeptSlot<Sound>>
 }
+
+/**
+One of the loops kept beside the one that was played last.
+*/
+export type KeptSlot<Sound = never> = Pick<
+  KeptLoop<Sound>,
+  'beatsPerBar' | 'loopTicks' | 'layers'
+> & { slot: number }
 
 /**
 How a note's sound is kept in the file, beside its other fields.
@@ -169,9 +188,22 @@ export const serializeLoop = <Sound>(
   const { sound: sounds } = format
   const soundFields = (sound: Sound | undefined) =>
     sound === undefined || sounds === undefined ? {} : sounds.write(sound)
+  const { slot, others = [] } = loop
   const hasSounds =
     sounds !== undefined &&
-    loop.layers.some((layer) => layer.some((note) => note.sound !== undefined))
+    [loop, ...others].some(({ layers }) =>
+      layers.some((layer) => layer.some((note) => note.sound !== undefined))
+    )
+  const layersOf = ({ layers }: Pick<KeptLoop<Sound>, 'layers'>) =>
+    layers.map((layer) =>
+      layer.map(({ midi, tick, length, velocity, sound }) => ({
+        midi,
+        tick,
+        length,
+        velocity,
+        ...soundFields(sound),
+      }))
+    )
   return `${JSON.stringify(
     {
       version: meter ? 3 : hasSounds ? 2 : 1,
@@ -181,15 +213,19 @@ export const serializeLoop = <Sound>(
       click: loop.click,
       ...(meter && { beatsPerBar }),
       bars: loop.loopTicks / barTicksFor(beatsPerBar),
-      layers: loop.layers.map((layer) =>
-        layer.map(({ midi, tick, length, velocity, sound }) => ({
-          midi,
-          tick,
-          length,
-          velocity,
-          ...soundFields(sound),
-        }))
-      ),
+      layers: layersOf(loop),
+      ...(slot !== undefined && { slot }),
+      ...(others.length > 0 && {
+        others: others.map((other) => {
+          const beats = other.beatsPerBar ?? BEATS_PER_BAR
+          return {
+            slot: other.slot,
+            beatsPerBar: beats,
+            bars: other.loopTicks / barTicksFor(beats),
+            layers: layersOf(other),
+          }
+        }),
+      }),
     },
     undefined,
     2
@@ -272,7 +308,7 @@ export const parseLoop = <Sound = never>(
     throw new Error(`its notes aren't on a grid of ${PPQ} to the beat`)
   }
 
-  const { tempo, quantize, click, bars, layers } = data
+  const { tempo, quantize, click } = data
   if (!isWhole(tempo, MIN_TEMPO, MAX_TEMPO)) {
     throw new Error(
       `its tempo isn't a whole number from ${MIN_TEMPO} to ${MAX_TEMPO}`
@@ -290,6 +326,41 @@ export const parseLoop = <Sound = never>(
     throw new TypeError("its click isn't true or false")
   }
 
+  const { slot, others } = data
+  if (slot !== undefined && !isWhole(slot, 0, MAX_SLOTS - 1)) {
+    throw new Error("its place isn't a whole number from 0 up")
+  }
+
+  if (others !== undefined && !Array.isArray(others)) {
+    throw new TypeError("its other loops aren't a list")
+  }
+
+  return {
+    tempo,
+    quantize: quantize as Quantize,
+    click,
+    ...readNotes(data, format),
+    ...(slot !== undefined && { slot }),
+    ...(others !== undefined && {
+      others: others.map((other: unknown) => {
+        if (!isRecord(other) || !isWhole(other['slot'], 0, MAX_SLOTS - 1)) {
+          throw new TypeError("one of its other loops isn't a loop")
+        }
+
+        return { slot: other['slot'], ...readNotes(other, format) }
+      }),
+    }),
+  }
+}
+
+/**
+A loop's length and notes. Throws an error that says what's wrong with them.
+*/
+const readNotes = <Sound>(
+  data: Record<string, unknown>,
+  format: LoopFormat<Sound>
+): Pick<KeptLoop<Sound>, 'beatsPerBar' | 'loopTicks' | 'layers'> => {
+  const { bars, layers } = data
   // A loop kept before the beats to a bar were is in 4/4.
   const kept = data['beatsPerBar']
   const beatsPerBar = kept ?? BEATS_PER_BAR
@@ -318,9 +389,6 @@ export const parseLoop = <Sound = never>(
     return layer.map((note: unknown) => readNote(note, loopTicks, format))
   })
   return {
-    tempo,
-    quantize: quantize as Quantize,
-    click,
     ...((format.meter === true || kept !== undefined) && { beatsPerBar }),
     loopTicks,
     layers: notes.filter((layer) => layer.length > 0),
@@ -513,13 +581,13 @@ export const keepLoop = <Sound = never>({
   close: () => string | undefined
   saver: Autosaver
 } => {
-  let hadLoop = looper.kept() !== undefined
+  let hadLoop = looper.keptLoops() !== undefined
   let copyFirst = broken
   let closing = false
   const saver = new Autosaver({
     file,
     content() {
-      const loop = looper.kept()
+      const loop = looper.keptLoops()
       let text: string | undefined
       if (loop !== undefined) {
         text = serializeLoop(loop, format)
@@ -542,7 +610,7 @@ export const keepLoop = <Sound = never>({
     timers,
   })
   const stopListening = looper.listen(() => {
-    hadLoop ||= looper.kept() !== undefined
+    hadLoop ||= looper.keptLoops() !== undefined
     saver.change()
   })
   return {

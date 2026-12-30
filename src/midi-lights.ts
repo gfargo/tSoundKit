@@ -46,8 +46,10 @@ export type MidiShow = {
   /**
   What the player picks with the buttons, such as the sound's name. When it
   changes, the second line shows it for a moment, whatever else that says.
+  With several, such as the sound and the loop, the one that changed shows. An
+  empty one never does.
   */
-  readonly picked?: string
+  readonly picked?: string | readonly string[]
   /**
   Colors for the pads, by the note each plays. One without a color is off.
   Only an app that listens to the pads has them; without `pads` they are all
@@ -213,11 +215,21 @@ The screen and lights of one controller. `MidiInput` makes one for each.
 */
 export class MidiLights {
   private screen: readonly [string, string] | undefined
-  private picked: string | undefined
+  private picked: readonly string[] = []
+  /**
+  The one of them that changed last.
+  */
+  private lastPicked = ''
   /**
   Runs while the second line shows what was picked.
   */
   private pickedTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+  A knob's name and value, while the screen shows them.
+  */
+  private turnedLines: readonly [string, string] | undefined
+  private turnedTimer: ReturnType<typeof setTimeout> | undefined
+  private touchedTimer: ReturnType<typeof setTimeout> | undefined
   private pads: ReadonlyMap<number, PadColor> | undefined
   private readonly down = new Set<number>()
   private state: 'idle' | 'starting' | 'on' | 'paused' | 'closed' = 'idle'
@@ -254,13 +266,18 @@ export class MidiLights {
       if (lines[0] !== this.screen?.[0] || lines[1] !== this.screen?.[1]) {
         // What it is doing matters more than what was picked.
         this.stopShowingPicked()
+        this.stopShowingTurned()
         this.screen = lines
         this.drawScreen()
       }
     }
 
     if (picked !== undefined) {
-      this.showPicked(screenText(picked))
+      this.showPicked(
+        (typeof picked === 'string' ? [picked] : picked).map((each) =>
+          screenText(each)
+        )
+      )
     }
 
     if (pads !== undefined && !isSame(pads, this.pads)) {
@@ -279,6 +296,47 @@ export class MidiLights {
 
     lit.add(this)
     this.enterAfter(this.host.startMs ?? START_MS)
+  }
+
+  /**
+  A knob moved something: show its name and its value for a moment. The app
+  that hears the knob shows them, whichever has the screen. Sent each time,
+  as the controller itself writes a plain number over them.
+  */
+  turned(name: string, value: string): void {
+    if (this.state !== 'on') {
+      return
+    }
+
+    this.stopShowingPicked()
+    this.stopShowingTurned()
+    this.turnedLines = [screenText(name), screenText(value)]
+    this.turnedTimer = setTimeout(() => {
+      this.stopShowingTurned()
+      this.drawScreen()
+    }, this.host.pickedMs ?? PICKED_MS)
+    this.turnedTimer.unref()
+    this.writeScreen(this.turnedLines)
+  }
+
+  /**
+  A knob or fader was moved, whoever it is for: the controller, or another
+  app, writes on the screen, so the app that has it writes its own again
+  after.
+  */
+  touched(): void {
+    clearTimeout(this.touchedTimer)
+    if (this.state !== 'on' || this.screen === undefined) {
+      return
+    }
+
+    this.touchedTimer = setTimeout(
+      () => {
+        this.drawScreen()
+      },
+      (this.host.pickedMs ?? PICKED_MS) + SETTLE_MS
+    )
+    this.touchedTimer.unref()
   }
 
   /**
@@ -440,7 +498,9 @@ export class MidiLights {
   private stopTimers(): void {
     clearTimeout(this.drawTimer)
     clearTimeout(this.modeTimer)
+    clearTimeout(this.touchedTimer)
     this.stopShowingPicked()
+    this.stopShowingTurned()
   }
 
   private drawSoon(): void {
@@ -460,17 +520,22 @@ export class MidiLights {
   Show what was just picked, for a moment. The first is what the app started
   with, so it isn't news, and neither is one the screen says already.
   */
-  private showPicked(picked: string): void {
+  private showPicked(picked: readonly string[]): void {
     const before = this.picked
     this.picked = picked
-    if (before === undefined || before === picked) {
+    const changed = picked.find(
+      (each, index) => before[index] !== undefined && each !== before[index]
+    )
+    if (changed === undefined || changed === '') {
       return
     }
 
     this.stopShowingPicked()
-    if (this.screen?.[1] === picked) {
+    if (this.screen?.[1] === changed) {
       return
     }
+
+    this.lastPicked = changed
 
     this.pickedTimer = setTimeout(() => {
       this.stopShowingPicked()
@@ -485,7 +550,20 @@ export class MidiLights {
     this.pickedTimer = undefined
   }
 
+  private stopShowingTurned(): void {
+    clearTimeout(this.turnedTimer)
+    this.turnedLines = undefined
+  }
+
   private drawScreen(): void {
+    if (this.turnedLines !== undefined) {
+      if (this.state === 'on') {
+        this.writeScreen(this.turnedLines)
+      }
+
+      return
+    }
+
     if (
       this.state !== 'on' ||
       this.screen === undefined ||
@@ -495,10 +573,13 @@ export class MidiLights {
     }
 
     const [name, status] = this.screen
-    const lines = [
+    this.writeScreen([
       name,
-      this.pickedTimer === undefined ? status : (this.picked ?? status),
-    ]
+      this.pickedTimer === undefined ? status : this.lastPicked,
+    ])
+  }
+
+  private writeScreen(lines: readonly [string, string]): void {
     for (const [row, line] of lines.entries()) {
       this.sysex(4, row, ...[...line].map((each) => each.codePointAt(0)!))
     }

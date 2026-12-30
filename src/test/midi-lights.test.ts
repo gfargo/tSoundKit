@@ -187,6 +187,22 @@ test('what was just picked shows for a moment, whatever else it says', async (t)
   input.close()
 })
 
+test('of several things picked, the one that changed shows', async (t) => {
+  const key = fakeLaunchkey()
+  const { input } = key.open({ lightsOptions: { startMs: 0, pickedMs: 60 } })
+  const screen = ['tPiano', '> playing'] as const
+  input.show({ screen, picked: ['organ', 'Loop 1', ''] })
+  t.true(await until(() => key.screen[1] === '> playing'))
+  input.show({ screen, picked: ['organ', 'Loop 2', ''] })
+  t.is(key.screen[1], 'Loop 2')
+  input.show({ screen, picked: ['organ', 'Loop 2', '3 layers'] })
+  t.is(key.screen[1], '3 layers')
+  t.true(await until(() => key.screen[1] === '> playing'))
+  input.show({ screen, picked: ['organ', 'Loop 2', ''] })
+  t.is(key.screen[1], '> playing')
+  input.close()
+})
+
 test('pads and buttons play from the second port', (t) => {
   const key = fakeLaunchkey()
   const { input, events } = key.open()
@@ -269,6 +285,39 @@ test('apps share it: the active one has the screen', async (t) => {
   t.is(key.screen[0], 'tDrums')
   bass.input.close()
   drums.input.close()
+})
+
+test('a knob shows its name and value, and the active app comes back', async (t) => {
+  const key = fakeLaunchkey()
+  const lightsOptions = { startMs: 0, pickedMs: 60 }
+  const bass = key.open({ want: 'auto:active', lightsOptions })
+  const effects = key.open({ want: 'auto:knobs', lightsOptions })
+  effects.input.setActive(false)
+  effects.input.listen({
+    event(event) {
+      if (event.type === 'control') {
+        effects.input.turned(event.device, 'Echo mix', `${event.value}%`)
+      }
+    },
+  })
+  bass.input.show({ screen: ['tBass', '> playing'] })
+  effects.input.show({ screen: ['tFx', ''] })
+  t.true(await until(() => key.screen[0] === 'tBass'))
+  await delay(80)
+  key.midi.send(PLAY, 0xb0, 21, 40)
+  t.deepEqual(key.screen, ['Echo mix', '40%'])
+  key.midi.send(PLAY, 0xb0, 21, 41)
+  t.deepEqual(key.screen, ['Echo mix', '41%'])
+  t.true(await until(() => key.screen[0] === 'tBass'))
+  t.is(key.screen[1], '> playing')
+  // What the app is doing takes over from its own knob at once.
+  bass.input.turned('Launchkey MK3 49', 'Cutoff', '62%')
+  bass.input.turned(bass.input.devices[0]!, 'Cutoff', '62%')
+  t.deepEqual(key.screen, ['Cutoff', '62%'])
+  bass.input.show({ screen: ['tBass', '* RECORDING'] })
+  t.deepEqual(key.screen, ['tBass', '* RECORDING'])
+  bass.input.close()
+  effects.input.close()
 })
 
 test('an app that quits leaves the others their lights', async (t) => {
