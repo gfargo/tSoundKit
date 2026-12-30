@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/gfargo/tSoundKit/compare/v0.41.1...v0.42.0) (2026-12-30)
+
+
+### 🌟 New Features
+
+* share one key across a jam, by scale, instrument or notes ([#218](https://github.com/gfargo/tSoundKit/issues/218)) ([aa014e9](https://github.com/gfargo/tSoundKit/commit/aa014e9ef40e9775cf787d76ea3fc524062b73a2))
+
 ## [0.41.1](https://github.com/gfargo/tSoundKit/compare/v0.41.0...v0.41.1) (2026-12-30)
 
 
