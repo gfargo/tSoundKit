@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { playKey, type PlayKey } from './scales.js'
 
 /**
 Which of the linked apps is the active one: the one a controller's keys and
@@ -52,6 +53,12 @@ export type JamPort = {
   Stop every app.
   */
   stopAll(): void
+  /**
+  Change the key every app plays in, to one `parseScale` reads, or to none with
+  an empty string. Returns whether it could be read. A leader from before this
+  leaves the others as they are.
+  */
+  setKey?(text: string): boolean
   onChange(listener: (change: JamChange) => void): () => void
 }
 
@@ -126,6 +133,7 @@ export type JamMessage =
   | { t: 'pick'; id: string }
   | { t: 'active'; id: string; app: string; picked: boolean }
   | { t: 'stopAll' }
+  | { t: 'key'; key: string }
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value.slice(0, 64) : undefined
@@ -167,6 +175,13 @@ export const readJamMessage = (
       return { t: 'stopAll' }
     }
 
+    case 'key': {
+      const { key } = message
+      return typeof key === 'string'
+        ? { t: 'key', key: key.slice(0, 64) }
+        : undefined
+    }
+
     default: {
       return undefined
     }
@@ -196,7 +211,8 @@ export class Jam<Peer> implements JamPort {
     private readonly wire: {
       readonly toLeader: (message: JamMessage) => void
       readonly toAll: (message: JamMessage) => void
-    }
+    },
+    private readonly key: PlayKey = playKey
   ) {}
 
   get active(): boolean {
@@ -238,6 +254,33 @@ export class Jam<Peer> implements JamPort {
       this.stopEveryone()
     } else {
       this.wire.toLeader({ t: 'stopAll' })
+    }
+  }
+
+  setKey(name: string): boolean {
+    if (!this.key.set(name)) {
+      return false
+    }
+
+    if (this.leads) {
+      this.wire.toAll({ t: 'key', key: this.key.text })
+    } else {
+      this.wire.toLeader({ t: 'key', key: this.key.text })
+    }
+
+    return true
+  }
+
+  get keyName(): string {
+    return this.key.text
+  }
+
+  /**
+  Tell an app that just joined which key the jam is in, if it is in one.
+  */
+  shareKey(): void {
+    if (this.key.scale !== undefined) {
+      this.wire.toAll({ t: 'key', key: this.key.text })
     }
   }
 
@@ -307,6 +350,11 @@ export class Jam<Peer> implements JamPort {
         break
       }
 
+      case 'key': {
+        this.setKey(message.key)
+        break
+      }
+
       // Only a leader says so.
       case 'active': {
         break
@@ -318,10 +366,28 @@ export class Jam<Peer> implements JamPort {
   A follower heard this from the leader.
   */
   heardFromLeader(message: JamMessage): void {
-    if (message.t === 'active') {
-      this.become(message, message.picked)
-    } else if (message.t === 'stopAll') {
-      this.emit({ type: 'stop' })
+    switch (message.t) {
+      case 'active': {
+        this.become(message, message.picked)
+        break
+      }
+
+      case 'stopAll': {
+        this.emit({ type: 'stop' })
+        break
+      }
+
+      case 'key': {
+        this.key.set(message.key)
+        break
+      }
+
+      // Only for a leader.
+      case 'offer':
+      case 'pick':
+      case 'switch': {
+        break
+      }
     }
   }
 
