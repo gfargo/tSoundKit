@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.0](https://github.com/gfargo/tSoundKit/compare/v0.40.0...v0.41.0) (2026-12-30)
+
+
+### 🌟 New Features
+
+* faders and knobs for every app, note editing, and Up and Down that do only that ([#214](https://github.com/gfargo/tSoundKit/issues/214)) ([28d16c8](https://github.com/gfargo/tSoundKit/commit/28d16c884513bbb3366b0250b0979a0f64bb7423))
+
 ## [0.40.0](https://github.com/gfargo/tSoundKit/compare/v0.39.0...v0.40.0) (2026-12-30)
 
 
