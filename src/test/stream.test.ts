@@ -1414,3 +1414,55 @@ test('the heard delay follows a new player', (t) => {
   stream.replacePlayer(fakeSink().sink, 'other', 0.12)
   t.is(stream.heardDelay, 0.12)
 })
+
+test('a player that closes the device itself is only ever asked to stop', async (t) => {
+  const signals: Array<string | undefined> = []
+  const child = Object.assign(slowChild(), {
+    kill(signal?: string) {
+      signals.push(signal)
+      return true
+    },
+  })
+  const launching = launchStreamPlayer(
+    { ...fakePlayer, closesItself: true },
+    quietCallbacks,
+    { settleMs: 1, spawn: (() => child) as unknown as typeof spawn }
+  )
+  child.emit('spawn')
+  const started = await launching
+  t.not(typeof started, 'string')
+  if (typeof started !== 'string') {
+    started.kill('SIGKILL')
+    started.kill()
+  }
+
+  t.deepEqual(signals, ['SIGTERM', 'SIGTERM'])
+})
+
+test('sound moves on from one that never opens without waiting for its exit', async (t) => {
+  const tried: string[] = []
+  const opened = await openStream({
+    appName: 'tTest',
+    renderer: new FakeRenderer(),
+    sampleRate: RATE,
+    clock: () => 0,
+    timers: manualTimers,
+    limiter: false,
+    players: [{ ...player('own'), closesItself: true }, player('sox')],
+    async launch({ name }, { attach }) {
+      tried.push(name)
+      attach(fakeSink().sink)
+      // It takes the signal and stays.
+      return Object.assign(fakeProcess(), { kill: () => true })
+    },
+    available: () => true,
+  })
+  const stream = opened.stream!
+  stream.onStuck!()
+  await settle()
+  stream.onStuck!()
+  await settle()
+  t.deepEqual(tried, ['own', 'own', 'sox'])
+  t.is(stream.name, 'sox')
+  stream.close()
+})
