@@ -71,6 +71,8 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/patches`      | Synth sounds as plain JSON: every setting with its range, steps and how to write it, checks for a saved patch, and a set of ready-made sounds                   |
 | `@gfargo/tsoundkit/arp`          | An arpeggiator: up, down, both ways, in pressed order, at random or as chords, across octaves, with hold, stepped by the app's own clock                        |
 | `@gfargo/tsoundkit/chords`       | Name the chord a set of notes makes, and build a chord from one root note                                                                                       |
+| `@gfargo/tsoundkit/hear`         | The notes in a recording as it comes in, the scale they are likely from, and how far off standard tuning they are                                               |
+| `@gfargo/tsoundkit/harmony`      | Which chord is sounding, the chords in a scale, and which of them go well next                                                                                  |
 | `@gfargo/tsoundkit/fx`           | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | `@gfargo/tsoundkit/fx-link`      | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
 | `@gfargo/tsoundkit/fx-protocol`  | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
@@ -805,6 +807,8 @@ const leave = followJam({
 - A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
 - Without `active` in the setting, or without a link, the app always hears its buttons, and those that switch apps do nothing. Buttons have to be among the parts it listens to.
 - `key(text)` says that the key changed. Pass every note through `playKey.fit(note)`, or a chord through `playKey.fitAll(notes)`, from `@gfargo/tsoundkit/scales`, as it is struck, and keep what it returned for when it is let go. Without a key both return the notes as they are. An app starts in the key `TSOUNDKIT_KEY` names, or `startInKey(flag)`; the leader of a jam tells the rest, and `changeJamKey` from `@gfargo/tsoundkit/sync` changes it from outside. `keyPart()` names it in the header.
+- `sounding()` gives the MIDI notes the app sounds now, its loop's too, and is asked 20 times a second. The others hear them through `link.jam.onNotes`, so one app can name the chord of the whole jam.
+- `link.jam.playNotes(notes)` plays a chord on the active app, as if on its keys, until the next call. `followJam` hands it to the app through its `MidiInput`, so there is nothing to wire there.
 - `level(text)` makes the faders and knobs a volume and a tone for the whole app, with nothing else to wire: every `AudioStream` goes through `outputLevel` from `@gfargo/tsoundkit/output-level`, and tFx hears it at that level too. Say `text` ("Volume 64%") on the message line, and `soundPart` keeps `vol 64%` in the header. The app's fader is the first, or the one `TSOUNDKIT_FADER` names, and the ninth is every app's. `levelKnobs: true` puts knob 1 on the tone and knob 8 on the volume, for an app with no knobs of its own.
 - `midiPart(devices, { playing: app })` is the header part for an app that isn't the active one: `midi: on tbass`.
 - `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
@@ -1818,6 +1822,31 @@ messages.notice(`Saved ${saved.name}`)
 
 A set's folder name is `safeName(name)`: letters and digits in any script, with their accents (`東京の夜`, `ночной-бас`, `café-loop`), lower case, spaces turned to `-`, at most 40 characters. It drops everything unsafe in a file name on macOS, Linux or Windows (`/ \ : * ? " < > |`, dots, control characters) and emoji, adds `_` to names Windows keeps for devices (`con_`), and gives `sample`, or the fallback passed as its second argument, when nothing is left. `sliceSetName(name, { directory, replace })` is the folder name `saveSliceSet` will use, `-2` and all, without saving, so the save prompt can show it.
 
+### Hearing the notes
+
+`NoteEar` from `@gfargo/tsoundkit/hear` tells which notes an instrument plays while it is recorded, and `hearNotes(take, sampleRate)` does so for a whole take:
+
+```ts
+import { guessScales, heardText, NoteEar } from '@gfargo/tsoundkit/hear'
+
+const ear = new NoteEar(44_100)
+await startRecording({
+  appName: 'tSampler',
+  onSamples(block) {
+    for (const { note, cents } of ear.add(block)) {
+      show(noteName(note), cents)
+    }
+  },
+})
+
+// Once it has stopped:
+ear.finish()
+heardText(ear.notes) // 'D E F G A C, likely D celtic, 12 cents sharp'
+guessScales(ear.notes.map(({ note }) => note)) // [{ scale, fit, missing }, ...]
+```
+
+A note is known about 0.2 seconds after it starts. What still rings from before is left out, so it follows a handpan or a harp, and it hears up to six notes of a strum. Drums and noise give nothing. A note struck again softly while it still rings can be missed, and so can one an octave above another that rings. `learnScale(notes)` makes a scale of exactly the notes played, for an instrument whose every note was played once. `tuningOf` gives the middle of how far off the notes are, in cents.
+
 ### Hits and instruments
 
 A set says how it is meant to be played. `kind: 'hits'`, the default, is for drums and one-shots, one slice to a pad. `kind: 'instrument'` is for a sound to play as notes, and each slice can carry the MIDI note it sounds at:
@@ -1960,6 +1989,21 @@ const stepBeats = arpRateBeats(arp.settings.rate)
 With hold on, the pattern keeps playing after the keys come up, and the next key pressed with none held starts a new one. A key added mid-run joins the pattern where it's playing rather than sending it back to the start.
 
 `chordNotes(root, shape)` from `@gfargo/tsoundkit/chords` builds a chord from one key, from the shapes in `CHORD_SHAPES`, and `chordName(notes)` names what a set of notes makes, such as "C major", "Am7", "G7/B" or "perfect 5th".
+
+### Chords that go together
+
+`@gfargo/tsoundkit/harmony` answers what fits. `soundingChord(amounts, scale)` names the chord from how much of each note there was, so a passing note doesn't change it. `chordsIn(scale)` lists the chords made only of a scale's notes, and `nextChords(chord, scale)` puts them in order of how well they follow, each with a reason:
+
+```ts
+import { chordsIn, nextChords, voiceChord } from '@gfargo/tsoundkit/harmony'
+import { parseScale } from '@gfargo/tsoundkit/scales'
+
+const scale = parseScale('D celtic')!
+const [home] = chordsIn(scale)
+const [next] = nextChords(home!.plain, scale)
+next!.why // 'a strong step, a fourth up'
+voiceChord(next!.chord) // the MIDI notes to play for it
+```
 
 ## Adding effects
 

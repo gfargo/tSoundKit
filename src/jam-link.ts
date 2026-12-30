@@ -60,6 +60,47 @@ export type JamPort = {
   */
   setKey?(text: string): boolean
   onChange(listener: (change: JamChange) => void): () => void
+  /**
+  Tell the others which MIDI notes this app sounds now. `followJam` does,
+  with `sounding`.
+  */
+  shareNotes?(notes: readonly number[]): void
+  /**
+  Hear which notes each of the other apps sounds, as they change. Returns a
+  function that stops listening.
+  */
+  onNotes?(listener: (heard: JamNotes) => void): () => void
+  /**
+  Play a chord on the active app, as if on its keys, until the next call. No
+  notes let go of it.
+  */
+  playNotes?(notes: readonly number[], velocity?: number): void
+  /**
+  Hear a chord another app plays here. For `followJam`.
+  */
+  onPlay?(listener: (played: JamPlay) => void): () => void
+  /**
+  The active app's name, as it joined. Undefined without one.
+  */
+  readonly activeApp?: string | undefined
+}
+
+/**
+The notes one app sounds now, none when it is silent or has left.
+*/
+export type JamNotes = {
+  readonly id: string
+  readonly app: string
+  readonly notes: readonly number[]
+}
+
+/**
+What an app plays on the active one: these notes in place of those before.
+*/
+export type JamPlay = {
+  readonly id: string
+  readonly notes: readonly number[]
+  readonly velocity: number
 }
 
 /**
@@ -89,6 +130,11 @@ const FIRST: readonly string[] = [
 ]
 
 /**
+How hard a chord from another app is struck when it doesn't say.
+*/
+const DEFAULT_VELOCITY = 84
+
+/**
 How long a new leader waits for the active app to join it before it makes
 another one active.
 */
@@ -105,6 +151,11 @@ const rank = (order: readonly string[], app: string): number => {
   const index = order.indexOf(app)
   return index === -1 ? order.length : index
 }
+
+/**
+Stands for every app that plays chords here.
+*/
+export const ANYONE = '*'
 
 export type JamPlayer = {
   readonly id: string
@@ -134,9 +185,25 @@ export type JamMessage =
   | { t: 'active'; id: string; app: string; picked: boolean }
   | { t: 'stopAll' }
   | { t: 'key'; key: string }
+  | ({ t: 'notes' } & JamNotes)
+  | ({ t: 'play' } & JamPlay)
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value.slice(0, 64) : undefined
+
+/**
+The most notes an app is taken to sound at once.
+*/
+const MOST_NOTES = 32
+
+const noteList = (value: unknown): number[] | undefined =>
+  Array.isArray(value) &&
+  value.every(
+    (note) =>
+      Number.isSafeInteger(note) && Number(note) >= 0 && Number(note) <= 127
+  )
+    ? (value.slice(0, MOST_NOTES) as number[])
+    : undefined
 
 /**
 Checks a message that came over the socket. Undefined for one that isn't
@@ -182,6 +249,30 @@ export const readJamMessage = (
         : undefined
     }
 
+    case 'notes': {
+      const app = text(message['app'])
+      const notes = noteList(message['notes'])
+      return id === undefined || app === undefined || notes === undefined
+        ? undefined
+        : { t: 'notes', id, app, notes }
+    }
+
+    case 'play': {
+      const notes = noteList(message['notes'])
+      const { velocity } = message
+      return id === undefined || notes === undefined
+        ? undefined
+        : {
+            t: 'play',
+            id,
+            notes,
+            velocity:
+              typeof velocity === 'number' && velocity >= 1 && velocity <= 127
+                ? Math.round(velocity)
+                : DEFAULT_VELOCITY,
+          }
+    }
+
     default: {
       return undefined
     }
@@ -205,6 +296,19 @@ export class Jam<Peer> implements JamPort {
   private handover: NodeJS.Timeout | undefined
   private movedAt = -Infinity
   private readonly listeners = new Set<(change: JamChange) => void>()
+  private readonly noteListeners = new Set<(heard: JamNotes) => void>()
+  private readonly playListeners = new Set<(played: JamPlay) => void>()
+  /**
+  What this app sounds, and what each of the others does, by id.
+  */
+  private ownNotes: readonly number[] = []
+  private readonly sounding = new Map<string, JamNotes>()
+  /**
+  Which app each follower is, from the notes it shares or plays: one that
+  isn't a player, such as a guide, never offers itself.
+  */
+  private readonly ids = new Map<Peer, Set<string>>()
+  private playing = false
 
   constructor(
     private readonly app: string,
@@ -271,6 +375,56 @@ export class Jam<Peer> implements JamPort {
     return true
   }
 
+  get activeApp(): string | undefined {
+    return this.current?.app
+  }
+
+  shareNotes(notes: readonly number[]): void {
+    const { ownNotes } = this
+    if (
+      notes.length === ownNotes.length &&
+      notes.every((note, index) => note === ownNotes[index])
+    ) {
+      return
+    }
+
+    this.ownNotes = notes.slice(0, MOST_NOTES)
+    this.tellNotes()
+  }
+
+  onNotes(listener: (heard: JamNotes) => void): () => void {
+    this.noteListeners.add(listener)
+    for (const heard of this.sounding.values()) {
+      listener(heard)
+    }
+
+    return () => {
+      this.noteListeners.delete(listener)
+    }
+  }
+
+  playNotes(notes: readonly number[], velocity = DEFAULT_VELOCITY): void {
+    this.playing = notes.length > 0
+    const message = {
+      t: 'play',
+      id: this.id,
+      notes: notes.slice(0, MOST_NOTES),
+      velocity,
+    } as const
+    if (this.leads) {
+      this.wire.toAll(message)
+    } else {
+      this.wire.toLeader(message)
+    }
+  }
+
+  onPlay(listener: (played: JamPlay) => void): () => void {
+    this.playListeners.add(listener)
+    return () => {
+      this.playListeners.delete(listener)
+    }
+  }
+
   get keyName(): string {
     return this.key.text
   }
@@ -281,6 +435,23 @@ export class Jam<Peer> implements JamPort {
   shareKey(): void {
     if (this.key.scale !== undefined) {
       this.wire.toAll({ t: 'key', key: this.key.text })
+    }
+  }
+
+  /**
+  Tell an app that just joined which one is active and what they all sound.
+  */
+  greet(): void {
+    if (this.current !== undefined) {
+      this.wire.toAll({ t: 'active', ...this.current, picked: this.picked })
+    }
+
+    for (const heard of this.sounding.values()) {
+      this.wire.toAll({ t: 'notes', ...heard })
+    }
+
+    if (this.ownNotes.length > 0) {
+      this.tellNotes()
     }
   }
 
@@ -322,6 +493,10 @@ export class Jam<Peer> implements JamPort {
     if (this.own !== undefined) {
       this.wire.toLeader({ t: 'offer', id: this.id, first: this.own.first })
     }
+
+    if (this.ownNotes.length > 0) {
+      this.tellNotes()
+    }
   }
 
   /**
@@ -355,6 +530,21 @@ export class Jam<Peer> implements JamPort {
         break
       }
 
+      case 'notes': {
+        this.know(peer, message.id)
+        const heard = { id: message.id, app, notes: message.notes }
+        this.hearNotes(heard)
+        this.wire.toAll({ t: 'notes', ...heard })
+        break
+      }
+
+      case 'play': {
+        this.know(peer, message.id)
+        this.wire.toAll(message)
+        this.hearPlay(message)
+        break
+      }
+
       // Only a leader says so.
       case 'active': {
         break
@@ -382,6 +572,23 @@ export class Jam<Peer> implements JamPort {
         break
       }
 
+      case 'notes': {
+        // The leader tells everyone, the one it is about too.
+        if (message.id !== this.id) {
+          this.hearNotes(message)
+        }
+
+        break
+      }
+
+      case 'play': {
+        if (message.id !== this.id) {
+          this.hearPlay(message)
+        }
+
+        break
+      }
+
       // Only for a leader.
       case 'offer':
       case 'pick':
@@ -395,16 +602,91 @@ export class Jam<Peer> implements JamPort {
   A follower left the leader.
   */
   left(peer: Peer): void {
+    for (const id of this.ids.get(peer) ?? []) {
+      const heard = this.sounding.get(id)
+      if (heard !== undefined) {
+        this.hearNotes({ ...heard, notes: [] })
+        this.wire.toAll({ t: 'notes', ...heard, notes: [] })
+      }
+
+      const letGo = { t: 'play', id, notes: [], velocity: 1 } as const
+      this.wire.toAll(letGo)
+      this.hearPlay(letGo)
+    }
+
+    this.ids.delete(peer)
     if (this.players.delete(peer)) {
       this.settle()
     }
   }
 
   close(): void {
+    if (this.playing) {
+      this.playNotes([])
+    }
+
     clearTimeout(this.handover)
     this.handover = undefined
     this.players.clear()
     this.listeners.clear()
+    this.noteListeners.clear()
+    this.playListeners.clear()
+  }
+
+  private tellNotes(): void {
+    const message = {
+      t: 'notes',
+      id: this.id,
+      app: this.app,
+      notes: this.ownNotes,
+    } as const
+    if (this.leads) {
+      this.wire.toAll(message)
+    } else {
+      this.wire.toLeader(message)
+    }
+  }
+
+  private know(peer: Peer, id: string): void {
+    const known = this.ids.get(peer)
+    if (known === undefined) {
+      this.ids.set(peer, new Set([id]))
+    } else {
+      known.add(id)
+    }
+  }
+
+  private hearNotes({ id, app, notes }: JamNotes): void {
+    const heard = { id, app, notes }
+    if (notes.length === 0) {
+      this.sounding.delete(id)
+    } else {
+      this.sounding.set(id, heard)
+    }
+
+    for (const listener of this.noteListeners) {
+      listener(heard)
+    }
+  }
+
+  private hearPlay({ id, notes, velocity }: JamPlay): void {
+    for (const listener of this.playListeners) {
+      listener({ id, notes, velocity })
+    }
+  }
+
+  /**
+  The leader is gone, or this app doesn't lead any more. What the others sound
+  comes again through the next one, and nothing they were playing here stays
+  down.
+  */
+  startOver(): void {
+    this.ids.clear()
+    for (const heard of this.sounding.values()) {
+      this.hearNotes({ ...heard, notes: [] })
+    }
+
+    this.hearPlay({ id: ANYONE, notes: [], velocity: 1 })
   }
 
   /**

@@ -27,7 +27,7 @@ leader's clock is from its own and converts, so an app never sees the
 leader's clock.
 */
 
-export type { JamChange, JamPort } from './jam-link.js'
+export type { JamChange, JamNotes, JamPlay, JamPort } from './jam-link.js'
 
 export const SYNC_VERSION = 1
 
@@ -631,6 +631,7 @@ export class SyncLink {
           send(socket, { t: 'welcome', grid: this.grid, apps: [] })
           this.shareApps()
           this.seat.shareKey()
+          this.seat.greet()
           break
         }
 
@@ -834,6 +835,7 @@ export class SyncLink {
   there first.
   */
   private async takeOver(): Promise<void> {
+    this.seat.startOver()
     // A short, different wait for each app, so one wins without a race.
     await new Promise((resolve) => {
       setTimeout(resolve, 20 + Math.random() * 80).unref()

@@ -174,6 +174,8 @@ const FLAT_NAMES = [
   'B',
 ]
 
+const USUAL_NAMES = FLAT_NAMES.with(1, 'C#').with(6, 'F#')
+
 /**
 A note as `D`, `f#`, `Bb` or `A3` names it: its pitch class.
 */
@@ -207,6 +209,15 @@ const nameNotes = (root: number, steps: readonly number[]) => {
   return (note: number): string =>
     (flats ? FLAT_NAMES : NOTE_NAMES)[inOctave(note)]!
 }
+
+/**
+Names notes the way a scale spells them: `Bb` in F major, `A#` in B major.
+Without a scale, with flats where they are usual.
+*/
+export const noteSpelling = (scale?: Scale): ((note: number) => string) =>
+  scale === undefined
+    ? (note) => USUAL_NAMES[inOctave(note)]!
+    : nameNotes(scale.root, scale.steps)
 
 /**
 Name a scale by its notes, and spell its root as it is usually written.

@@ -122,6 +122,7 @@ const jamOf = async (
     players.filter(({ input }) => input.active).map(({ app }) => app)
   return {
     players,
+    where,
     join,
     active,
     press(controller: number) {
@@ -142,6 +143,97 @@ const jamOf = async (
     },
   }
 }
+
+test('apps hear which notes the others sound', async (t) => {
+  const where = address('notes')
+  const piano = await joinSync({ app: 'tpiano', tempo: 120, address: where })
+  const bass = await joinSync({ app: 'tbass', tempo: 120, address: where })
+  const guide = await joinSync({ app: 'tguide', tempo: 120, address: where })
+  const sounds = new Map<string, readonly number[]>()
+  guide.jam.onNotes!(({ app, notes }) => {
+    sounds.set(app, notes)
+  })
+  let playing = [64, 60, 60]
+  const stop = followJam({
+    app: 'tpiano',
+    input: undefined,
+    link: piano.jam,
+    button() {
+      t.fail()
+    },
+    stop() {
+      t.fail()
+    },
+    sounding: () => playing,
+  })
+  bass.jam.shareNotes!([36])
+  await until(() => sounds.size === 2)
+  t.deepEqual(sounds.get('tpiano'), [60, 64])
+  t.deepEqual(sounds.get('tbass'), [36])
+
+  // One that joins later hears what sounds already.
+  const late = await joinSync({ app: 'tsynth', tempo: 120, address: where })
+  const known = new Map<string, readonly number[]>()
+  late.jam.onNotes!(({ app, notes }) => {
+    known.set(app, notes)
+  })
+  await until(() => known.size === 2)
+  t.deepEqual(known.get('tpiano'), [60, 64])
+  t.deepEqual(known.get('tbass'), [36])
+
+  playing = []
+  await until(() => sounds.get('tpiano')?.length === 0)
+  t.deepEqual(sounds.get('tpiano'), [])
+
+  // An app that leaves goes quiet.
+  bass.close()
+  await until(() => sounds.get('tbass')?.length === 0)
+  t.deepEqual(sounds.get('tbass'), [])
+  stop()
+  for (const link of [piano, guide, late]) {
+    link.close()
+  }
+})
+
+test('an app plays chords on the active one', async (t) => {
+  const jam = await jamOf('play', ['tpiano', 'tsynth'])
+  const [piano, synth] = jam.players as [
+    (typeof jam.players)[0],
+    (typeof jam.players)[0],
+  ]
+  const [first] = await jam.becomes('tpiano')
+  t.is(first, 'tpiano')
+  const lets: number[] = []
+  piano.input.listen({
+    event(event) {
+      if (event.type === 'noteOff') {
+        lets.push(event.note)
+      }
+    },
+  })
+  const guide = await joinSync({
+    app: 'tguide',
+    tempo: 120,
+    address: jam.where,
+  })
+  await until(() => guide.jam.activeApp === 'tpiano')
+  t.is(guide.jam.activeApp, 'tpiano')
+  guide.jam.playNotes!([48, 60, 64])
+  await until(() => piano.heard.length === 3)
+  t.deepEqual(piano.heard, ['48', '60', '64'])
+  t.deepEqual(synth.heard, [])
+
+  // The next chord takes the place of the last.
+  guide.jam.playNotes!([53, 60])
+  await until(() => piano.heard.length === 5)
+  t.deepEqual(lets, [48, 60, 64])
+
+  // It lets go as it leaves.
+  guide.close()
+  await until(() => lets.length === 5)
+  t.deepEqual(lets, [48, 60, 64, 53, 60])
+  jam.quit()
+})
 
 test('buttons go by their names, and only as they are pressed', (t) => {
   const press = (name: string, value = 127) =>
