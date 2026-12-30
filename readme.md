@@ -784,13 +784,13 @@ const leave = followJam({
     // 'restart', 'mute', 'previous' or 'next' (the sound),
     // 'previousTrack' or 'nextTrack' (the pattern, track or set)
   },
-  clear: () => machine.clearLoop(), // Undo was held
+  held: { undo: () => machine.clearLoop() }, // Undo was held
   stop: () => machine.stop(), // Stop was pressed twice: every app stops
   changed: ({ active, app }) => machine.setActive(active),
 })
 ```
 
-- With `clear`, holding Undo for 0.8 seconds calls it, and a short press gives `undo` as the button is let go of. Without it, `undo` comes as the button goes down.
+- A button in `held` calls that when it is held for 0.8 seconds, and a short press gives the button as it is let go of. Any other button comes as it goes down.
 - On a controller with Device Select and Device Lock, as a Launchkey MK3 has, those two go to the app before and after, and the track buttons pick what the app plays: `previousTrack` and `nextTrack`. On any other, the track buttons go to the app before or after.
 - The order is tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
 - It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.

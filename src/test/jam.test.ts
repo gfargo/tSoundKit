@@ -169,8 +169,10 @@ test('holding Undo clears, and a short press takes back', async (t) => {
     button(button) {
       heard.push(button)
     },
-    clear() {
-      heard.push('clear')
+    held: {
+      undo() {
+        heard.push('clear')
+      },
     },
     stop() {
       heard.push('stop all')

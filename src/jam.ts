@@ -90,8 +90,14 @@ const hasDeviceButtons = (device: string): boolean =>
 The button an event presses. Undefined for one that lets go of a button, for
 a button with no use here, and for anything else.
 */
-export const midiButton = (event: MidiInputEvent): MidiButton | undefined => {
-  if (event.type !== 'control' || event.value === 0) {
+export const midiButton = (event: MidiInputEvent): MidiButton | undefined =>
+  event.type === 'control' && event.value > 0 ? buttonOf(event) : undefined
+
+/**
+The button an event is about, pressed or let go of.
+*/
+const buttonOf = (event: MidiInputEvent): MidiButton | undefined => {
+  if (event.type !== 'control') {
     return undefined
   }
 
@@ -112,12 +118,6 @@ Two presses of Stop closer than this stop every app.
 const DOUBLE_MS = 500
 
 const HOLD_MS = 800
-
-const isUndoLetGo = (event: MidiInputEvent): boolean =>
-  event.type === 'control' &&
-  event.value === 0 &&
-  event.control?.kind === 'button' &&
-  event.control.name === 'undo'
 
 /**
 An app that became active brings its pane to the front, and the terminal says
@@ -159,10 +159,11 @@ export type FollowJamOptions = {
   */
   readonly button: (button: JamButton) => void
   /**
-  Undo was held: clear what the app records. With this, Undo is heard as it
-  is let go of, so that holding it doesn't take something back first.
+  What holding a button does, by the button: `undo` to clear what the app
+  records. A button in here is heard as it is let go of, so that holding it
+  doesn't do what a short press does first.
   */
-  readonly clear?: () => void
+  readonly held?: Partial<Record<JamButton, () => void>>
   /**
   Stop playing: Stop was pressed twice, here or in another app.
   */
@@ -187,7 +188,7 @@ export type FollowJamOptions = {
   readonly focus?: (listener: () => void) => () => void
   readonly now?: () => number
   /**
-  How long Undo is held to clear, in ms. Default 800.
+  How long a button is held to count as held, in ms. Default 800.
   */
   readonly holdMs?: number
   readonly environment?: NodeJS.ProcessEnv
@@ -241,7 +242,7 @@ export const followJam = ({
   input,
   link,
   button: press,
-  clear,
+  held = {},
   stop,
   changed,
   now = () => performance.now(),
@@ -264,9 +265,10 @@ export const followJam = ({
     }
   }
 
-  let holding: ReturnType<typeof setTimeout> | undefined
+  let holding:
+    { button: JamButton; timer: ReturnType<typeof setTimeout> } | undefined
   const letGo = () => {
-    clearTimeout(holding)
+    clearTimeout(holding?.timer)
     holding = undefined
   }
 
@@ -275,26 +277,29 @@ export const followJam = ({
       event(event) {
         const button = midiButton(event)
         if (button === undefined) {
-          if (holding !== undefined && isUndoLetGo(event)) {
+          if (holding !== undefined && buttonOf(event) === holding.button) {
+            const { button: short } = holding
             letGo()
-            press('undo')
+            press(short)
           }
 
           return
         }
 
-        // Another button while Undo is down means neither of the two.
+        // Another button while one is held means neither of its two.
         letGo()
-        if (button === 'undo' && clear !== undefined) {
-          holding = setTimeout(() => {
-            holding = undefined
-            clear()
-          }, holdMs)
+        if (button === 'previousApp' || button === 'nextApp') {
+          jam?.switchApp(button === 'nextApp' ? 1 : -1)
           return
         }
 
-        if (button === 'previousApp' || button === 'nextApp') {
-          jam?.switchApp(button === 'nextApp' ? 1 : -1)
+        const hold = held[button]
+        if (hold !== undefined) {
+          const timer = setTimeout(() => {
+            holding = undefined
+            hold()
+          }, holdMs)
+          holding = { button, timer }
           return
         }
 
