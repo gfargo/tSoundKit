@@ -511,3 +511,24 @@ test('the lines say what matters most', (t) => {
   t.is(appScreen('tBass', { ...playing, recording: true })[1], '* RECORDING')
   t.is(appScreen('tBass', { ...playing, muted: true })[1], 'muted')
 })
+
+test('in a jam, the faders work in an app that is not the one played', (t) => {
+  const key = fakeLaunchkey()
+  const { input, events } = key.open({
+    want: 'auto:faders+active+active-knobs',
+  })
+  const heard = () =>
+    events
+      .splice(0)
+      .filter((event) => event.type === 'control')
+      .map((event) => event.control?.kind)
+  input.setActive(false)
+  key.midi.send(SIDE, 0xbf, 53, 20)
+  key.midi.send(SIDE, 0xbf, 21, 20)
+  t.deepEqual(heard(), ['fader'])
+  input.setActive(true)
+  key.midi.send(SIDE, 0xbf, 53, 40)
+  key.midi.send(SIDE, 0xbf, 21, 40)
+  t.deepEqual(heard(), ['fader', 'knob'])
+  input.close()
+})
