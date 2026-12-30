@@ -1,5 +1,6 @@
 import { spawn as spawnProcess, type ChildProcess } from 'node:child_process'
 import process from 'node:process'
+import { LevelFilter, outputLevel, type OutputLevel } from './output-level.js'
 import { Limiter, type LimiterOptions } from './dsp.js'
 import { GapWatch } from './gap-watch.js'
 import {
@@ -235,6 +236,11 @@ export type AudioStreamOptions = {
   renderer limits its own output.
   */
   limiter?: Omit<LimiterOptions, 'sampleRate' | 'channels'> | false
+  /**
+  The volume and tone it plays at. Default `outputLevel`, which a
+  controller's fader moves.
+  */
+  level?: Pick<OutputLevel, 'volume' | 'tone'>
   clock?: Clock
   timers?: Timers
   /**
@@ -296,6 +302,7 @@ export class AudioStream {
   private sink: Sink | undefined
   private readonly renderer: Renderer
   private readonly limiter: Limiter | undefined
+  private readonly level: LevelFilter
   private readonly encoder = new Pcm16Encoder()
   private readonly lead: number
   private sinkLatency: number
@@ -364,6 +371,11 @@ export class AudioStream {
             sampleRate: this.sampleRate,
             channels: this.channels,
           })
+    this.level = new LevelFilter(
+      options.level ?? outputLevel,
+      this.sampleRate,
+      this.channels
+    )
     this.hadPlayer = options.sink !== undefined
     this.playerStartedAt = this.clock()
     this.startedAt = this.clock() - this.renderer.frame / this.sampleRate
@@ -684,7 +696,8 @@ export class AudioStream {
   }
 
   private limit(audio: Float32Array): Float32Array {
-    return this.limiter ? this.limiter.process(audio) : audio
+    const leveled = this.level.process(audio)
+    return this.limiter ? this.limiter.process(leveled) : leveled
   }
 
   private listenForDrain(sink: Sink | undefined): void {

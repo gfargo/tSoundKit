@@ -1,3 +1,4 @@
+import { outputLevel } from './output-level.js'
 import type { HubState } from './fx-protocol.js'
 import { barWait, type BarWait } from './sync.js'
 import { cellWidth } from './text.js'
@@ -201,13 +202,18 @@ export type SoundState = {
   The player plays with loose timing, as PowerShell does.
   */
   readonly looseTiming?: boolean
+  /**
+  How loud the app is, when a fader has it below full: `vol 64%`. Default
+  what `outputLevel` says.
+  */
+  readonly volume?: string | undefined
 }
 
 /**
 The sound part of the header: nothing while a player works as it should,
 or is still starting. When the player turned the sound off, "sound: off"
 (short "no sound"), and when they muted it, "muted": plain, never dropped,
-not problems. When something is wrong, a problem, never dropped and drawn
+not problems. Below full volume, "vol 64%". When something is wrong, a problem, never dropped and drawn
 in the error colour: "sound: no player", "sound: failed" ("sound: sox
 failed" when `player` names the one that gave up) or "sound: powershell
 (loose timing)", each with a short form.
@@ -219,6 +225,7 @@ export const soundPart = ({
   noPlayer = false,
   failed = false,
   looseTiming = false,
+  volume = outputLevel.text,
 }: SoundState): HeaderPart | undefined => {
   if (off) {
     return { text: 'sound: off', short: 'no sound' }
@@ -248,7 +255,7 @@ export const soundPart = ({
     return { text: 'muted', color: 'muted' }
   }
 
-  return undefined
+  return volume === undefined ? undefined : { text: volume }
 }
 
 /**

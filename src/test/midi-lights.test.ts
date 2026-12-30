@@ -235,9 +235,9 @@ test('what is for a DAW plays nothing', (t) => {
     [0xbf, 3, 2],
     [0xbf, 9, 3],
     [0xbf, 10, 1],
-    // The pads in the session mode, and a button that also sends on channel 1.
+    // The pads in the session mode, and Shift.
     [0x90, 96, 100],
-    [0xb0, 104, 127],
+    [0xb0, 108, 127],
     [0xef, 0, 0],
     [0xbf, 123, 0],
   ]) {
@@ -249,6 +249,52 @@ test('what is for a DAW plays nothing', (t) => {
   key.midi.send(SIDE, 0xbf, 3, 3)
   key.midi.send(SIDE, 0x90, 60, 100)
   t.is(events[0]?.type, 'noteOn')
+  input.close()
+})
+
+test('Up and Down are only that, and the two beside the pads work', async (t) => {
+  const key = fakeLaunchkey()
+  const { input, events } = key.open()
+  const pressed = () =>
+    events
+      .splice(0)
+      .filter((event) => event.type === 'control')
+      .filter((event) => event.value > 0)
+      .map((event) => event.control?.name)
+  // Up and Down send a second number, before or after their own.
+  key.midi.send(SIDE, 0xbf, 106, 127)
+  key.midi.send(SIDE, 0xbf, 104, 127)
+  key.midi.send(SIDE, 0xbf, 104, 0)
+  key.midi.send(SIDE, 0xbf, 106, 0)
+  key.midi.send(SIDE, 0xbf, 105, 127)
+  key.midi.send(SIDE, 0xbf, 107, 127)
+  key.midi.send(SIDE, 0xbf, 105, 0)
+  key.midi.send(SIDE, 0xbf, 107, 0)
+  await delay(60)
+  t.deepEqual(pressed(), ['up', 'down'])
+  key.midi.send(SIDE, 0xb0, 104, 127)
+  key.midi.send(SIDE, 0xb0, 105, 127)
+  await delay(60)
+  t.deepEqual(pressed(), ['scene launch', 'stop solo mute'])
+  // One that comes alone on the other channel is the button too.
+  key.midi.send(SIDE, 0xbf, 105, 127)
+  await delay(60)
+  t.deepEqual(pressed(), ['stop solo mute'])
+  input.close()
+})
+
+test('the knobs and faders work in the modes for a DAW too', (t) => {
+  const key = fakeLaunchkey()
+  const { input, events } = key.open({ want: 'auto' })
+  key.midi.send(SIDE, 0xbf, 21, 10)
+  key.midi.send(SIDE, 0xbf, 61, 20)
+  t.deepEqual(
+    events.map((event) => event.type === 'control' && event.control),
+    [
+      { kind: 'knob', number: 1 },
+      { kind: 'fader', number: 9 },
+    ]
+  )
   input.close()
 })
 
@@ -464,4 +510,25 @@ test('the lines say what matters most', (t) => {
   t.is(appScreen('tBass', playing)[1], '> playing')
   t.is(appScreen('tBass', { ...playing, recording: true })[1], '* RECORDING')
   t.is(appScreen('tBass', { ...playing, muted: true })[1], 'muted')
+})
+
+test('in a jam, the faders work in an app that is not the one played', (t) => {
+  const key = fakeLaunchkey()
+  const { input, events } = key.open({
+    want: 'auto:faders+active+active-knobs',
+  })
+  const heard = () =>
+    events
+      .splice(0)
+      .filter((event) => event.type === 'control')
+      .map((event) => event.control?.kind)
+  input.setActive(false)
+  key.midi.send(SIDE, 0xbf, 53, 20)
+  key.midi.send(SIDE, 0xbf, 21, 20)
+  t.deepEqual(heard(), ['fader'])
+  input.setActive(true)
+  key.midi.send(SIDE, 0xbf, 53, 40)
+  key.midi.send(SIDE, 0xbf, 21, 40)
+  t.deepEqual(heard(), ['fader', 'knob'])
+  input.close()
 })

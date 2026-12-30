@@ -133,6 +133,30 @@ test('newest and older layers differ by mark and colour, and accents by a diamon
   t.false(band![6]!.dim)
 })
 
+test('the note being edited stands out, over one drawn in the same place', (t) => {
+  const picked = { ...note(60, 0, PPQ), picked: true }
+  const layout = {
+    notes: [picked, note(60, 0, PPQ, { newest: true })],
+    label,
+    span: PIANO,
+    loopTicks: BAR_TICKS,
+    position: undefined,
+    width: 40,
+    height: 8,
+  }
+  const inverse = layoutRoll(layout)
+    .flat()
+    .filter((cell) => cell.inverse)
+  t.true(inverse.length > 1)
+  t.true(inverse.every((cell) => cell.bold === true || cell.char !== ' '))
+  t.is(
+    layoutRoll({ ...layout, notes: [note(60, 0, PPQ)] })
+      .flat()
+      .filter((cell) => cell.inverse).length,
+    0
+  )
+})
+
 test('the playhead shows over the bar numbers, and down the rows when asked', (t) => {
   const notes = [note(C4, 0, 2 * PPQ), note(E4, 3 * PPQ, PPQ)]
   const rows = roll({ notes, position: 0.25, recording: true })

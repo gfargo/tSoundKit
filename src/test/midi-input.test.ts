@@ -799,6 +799,12 @@ test('a setting can go by the active app of a jam', (t) => {
     active: ['keys', 'buttons'],
   })
   t.deepEqual(readMidiSetting('auto:keys+active').active, ['buttons'])
+  t.deepEqual(readMidiSetting('auto:faders+active+active-knobs'), {
+    device: 'auto',
+    only: ['faders', 'keys', 'buttons', 'knobs'],
+    active: ['keys', 'buttons', 'knobs'],
+  })
+  t.is(midiReason('auto:active+active-knobs'), undefined)
   t.is(midiReason('auto:active'), undefined)
   t.is(midiReason('auto:pads+active'), undefined)
   t.is(readMidiSetting('hw:active one').device, 'hw:active one')

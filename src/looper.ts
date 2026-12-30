@@ -123,6 +123,8 @@ export type LoopSettings = {
 /**
 What taking back the newest note did.
 - `undone`: a note was taken away.
+- `unedited`: a note `changeNote` changed is as it was.
+- `unremoved`: a note `removeNote` took out came back.
 - `used-up`: notes remain, but every note the history kept is gone.
 - `uncleared`: the loop just cleared came back, with `notes` notes.
 - `nothing`: nothing is recorded.
@@ -130,6 +132,7 @@ What taking back the newest note did.
 export type NoteUndo<Sound = never> =
   | { result: 'undone'; note: LoopNote<Sound> }
   | { result: 'unsnapped'; moved: number }
+  | { result: 'unedited' | 'unremoved'; note: LoopNote<Sound> }
   | { result: 'uncleared'; notes: number }
   | { result: 'used-up' | 'nothing' }
 
@@ -138,6 +141,7 @@ What bringing back the last thing taken back did.
 - `note`: a note taken back came back.
 - `layer`: a layer taken back came back.
 - `snapped`: a snap taken back was done again, moving `moved` notes.
+- `edited`, `removed`: an edit taken back was done again.
 - `cleared`: a clear taken back was done again: the loop is cleared.
 - `nothing`: nothing was taken back since the last note was recorded.
 */
@@ -145,6 +149,7 @@ export type BringBack<Sound = never> =
   | { result: 'note'; note: LoopNote<Sound> }
   | { result: 'layer' }
   | { result: 'snapped'; moved: number }
+  | { result: 'edited' | 'removed'; note: LoopNote<Sound> }
   | { result: 'cleared' }
   | { result: 'nothing' }
 
@@ -185,9 +190,32 @@ takes it back as it would the newest note.
 */
 type LoopSnap<Sound> = { moves: Array<SnapMove<LoopNote<Sound>>> }
 
-const isSnap = <Sound>(
-  item: LoopNote<Sound> | LoopSnap<Sound>
-): item is LoopSnap<Sound> => 'moves' in item
+/**
+Where a note is and how long: what `changeNote` can change.
+*/
+export type NotePlace = Pick<LoopNote, 'midi' | 'tick' | 'length'>
+
+/**
+A note edited by `changeNote`, or taken out by `removeNote`, kept in the
+history like a snap. One taken out remembers where it was, and where its layer
+was if it was the only note there.
+*/
+type NoteEdit<Sound> =
+  | { edited: LoopNote<Sound>; from: NotePlace; to: NotePlace }
+  | {
+      removed: LoopNote<Sound>
+      layer: Layer<Sound>
+      index: number
+      at: number | undefined
+    }
+
+type HistoryItem<Sound> = LoopNote<Sound> | LoopSnap<Sound> | NoteEdit<Sound>
+
+const isSnap = <Sound>(item: HistoryItem<Sound>): item is LoopSnap<Sound> =>
+  'moves' in item
+
+const isEdit = <Sound>(item: HistoryItem<Sound>): item is NoteEdit<Sound> =>
+  'edited' in item || 'removed' in item
 
 /**
 Something taken back, newest last, with where it was, so it can come back
@@ -204,7 +232,7 @@ type ClearedLoop<Sound> = {
   layers: Array<Layer<Sound>>
   loopTicks: number
   beatsPerBar: number
-  history: UndoHistory<LoopNote<Sound> | LoopSnap<Sound>>
+  history: UndoHistory<HistoryItem<Sound>>
   takenBack: Array<TakenBack<Sound>>
 }
 
@@ -534,7 +562,7 @@ export class Looper<Sound = never> {
   Recorded notes, and snaps of the whole loop, that can be taken back one at
   a time, newest first.
   */
-  private history: UndoHistory<LoopNote<Sound> | LoopSnap<Sound>>
+  private history: UndoHistory<HistoryItem<Sound>>
   /**
   Notes and layers taken back since the last note was recorded, newest
   last, so they can be brought back. The notes themselves are in `history`.
@@ -814,6 +842,123 @@ export class Looper<Sound = never> {
     this.endBringingBack()
     this.history.add({ moves })
     return { result: 'snapped', moved: moves.length, quantize: this.quantize }
+  }
+
+  /**
+  The notes that can be edited, in the order they play: the loop's own, to
+  give `changeNote` and `removeNote`. Notes still held aren't among them.
+  */
+  editableNotes(): ReadonlyArray<Readonly<LoopNote<Sound>>> {
+    const held = new Set([...this.held].map((handle) => handle.note))
+    return this.allLayers
+      .flatMap((layer) => layer.notes)
+      .filter((note) => !held.has(note))
+      .toSorted((a, b) =>
+        a.tick === b.tick ? a.midi - b.midi : a.tick - b.tick
+      )
+  }
+
+  /**
+  Change where a note of `editableNotes` is, or how long. `undoNote` puts it
+  back. Returns whether anything changed.
+  */
+  changeNote(
+    note: Readonly<LoopNote<Sound>>,
+    change: Partial<NotePlace>
+  ): boolean {
+    const own = this.ownNote(note)
+    if (own === undefined || !this.hasLoop) {
+      return false
+    }
+
+    const { midi, tick, length } = own
+    const from = { midi, tick, length }
+    const to = { ...from, ...change }
+    to.tick = wrap(Math.round(to.tick), this.loopTicks)
+    to.length = Math.min(this.loopTicks, Math.max(1, Math.round(to.length)))
+    if (to.midi === midi && to.tick === tick && to.length === length) {
+      return false
+    }
+
+    this.endBringingBack()
+    this.placeNote(own, to)
+    this.history.add({ edited: own, from, to })
+    return true
+  }
+
+  /**
+  Take a note of `editableNotes` out of the loop, wherever it is. `undoNote`
+  brings it back.
+  */
+  removeNote(note: Readonly<LoopNote<Sound>>): boolean {
+    const own = this.ownNote(note)
+    const layer = own && this.layerOf(own)
+    if (own === undefined || layer === undefined) {
+      return false
+    }
+
+    this.endBringingBack()
+    const place = this.takeOut(own, layer)
+    this.history.add({ removed: own, layer, ...place })
+    return true
+  }
+
+  private ownNote(
+    note: Readonly<LoopNote<Sound>>
+  ): LoopNote<Sound> | undefined {
+    return this.allLayers
+      .flatMap((layer) => layer.notes)
+      .find((each) => each === note)
+  }
+
+  private takeOut(
+    note: LoopNote<Sound>,
+    layer: Layer<Sound>
+  ): { index: number; at: number | undefined } {
+    const index = layer.notes.indexOf(note)
+    layer.notes.splice(index, 1)
+    let at: number | undefined
+    if (layer.notes.length === 0 && layer !== this.recording) {
+      at = this.layers.indexOf(layer)
+      this.layers.splice(at, 1)
+    }
+
+    this.engine.silenceLoopNote(note.midi, note.sound)
+    this.reschedule()
+    this.changed()
+    return { index, at }
+  }
+
+  private takeBackEdit(edit: NoteEdit<Sound>): NoteUndo<Sound> {
+    this.takenBack.push({ kind: 'snap' })
+    if ('edited' in edit) {
+      this.placeNote(edit.edited, edit.from)
+      return { result: 'unedited', note: { ...edit.edited } }
+    }
+
+    const { removed, layer, index, at = 0 } = edit
+    if (!this.hasLayer(layer)) {
+      this.layers.splice(Math.min(at, this.layers.length), 0, layer)
+    }
+
+    layer.notes.splice(Math.min(index, layer.notes.length), 0, removed)
+    this.reschedule()
+    this.changed()
+    return { result: 'unremoved', note: { ...removed } }
+  }
+
+  private placeNote(note: LoopNote<Sound>, place: NotePlace): void {
+    if (this.layerOf(note) === undefined) {
+      return
+    }
+
+    if (note.midi !== place.midi) {
+      this.engine.silenceLoopNote(note.midi, note.sound)
+    }
+
+    note.midi = place.midi
+    note.length = place.length
+    this.moveNotes([{ note, from: note.tick, to: place.tick }], 'to')
   }
 
   /**
@@ -1197,10 +1342,11 @@ export class Looper<Sound = never> {
   }
 
   /**
-  Copy the loop into the next empty one and go on with the copy, playing or
-  not, right where it is, or into the loop at `to`. The one it was copied from
-  stays as it is. Returns the copy's place, or undefined with nothing to copy
-  or no empty loop there: a loop with notes is never written over.
+  Copy the loop to the place right after it and go on with the copy, playing
+  or not, right where it is, or into the loop at `to`. The one it was copied
+  from stays as it is, one place back. Loops in the way move over into the
+  nearest empty place. Returns the copy's place, or undefined with nothing to copy
+  or no empty loop: a loop with notes is never written over.
   */
   copyLoop({
     to: wanted,
@@ -1213,10 +1359,10 @@ export class Looper<Sound = never> {
             wrap(loopIndex + 1 + step, loopCount)
           )
         : [wanted]
-    const to = places.find(
+    const empty = places.find(
       (index) => index < loopCount && this.isEmptyLoop(index)
     )
-    if (to === undefined || this.layerCount === 0) {
+    if (empty === undefined || this.layerCount === 0) {
       return undefined
     }
 
@@ -1230,6 +1376,16 @@ export class Looper<Sound = never> {
       notes: layer.notes.map((note) => ({ ...note })),
     }))
     this.slots[loopIndex] = this.asSlot()
+    let to = empty
+    if (wanted === undefined) {
+      // Take the empty place out and put one in after this loop.
+      const slots = Array.from({ length: loopCount }, (_, at) => this.slots[at])
+      slots.splice(empty, 1)
+      to = empty > loopIndex ? loopIndex + 1 : loopIndex
+      slots.splice(to, 0, undefined)
+      this.slots.splice(0, loopCount, ...slots)
+    }
+
     this.slots[to] = undefined
     this.loopIndexValue = to
     this.takeSlot({
@@ -1407,6 +1563,14 @@ export class Looper<Sound = never> {
   */
   undoNote(): NoteUndo<Sound> {
     if (this.layerCount === 0) {
+      // The last note may have been taken out by itself.
+      const removed = this.history.takeBack({
+        matches: (each) => isEdit(each) && this.isKept(each),
+      })
+      if (removed && isEdit(removed)) {
+        return this.takeBackEdit(removed)
+      }
+
       return this.cleared ? this.unclear(this.cleared) : { result: 'nothing' }
     }
 
@@ -1419,6 +1583,10 @@ export class Looper<Sound = never> {
       const moved = this.moveNotes(item.moves, 'from')
       this.takenBack.push({ kind: 'snap' })
       return { result: 'unsnapped', moved }
+    }
+
+    if (item && isEdit(item)) {
+      return this.takeBackEdit(item)
     }
 
     const note = item
@@ -1499,6 +1667,16 @@ export class Looper<Sound = never> {
 
     if (taken.kind === 'snap') {
       const snap = this.history.bringBack()
+      if (snap && isEdit(snap)) {
+        if ('removed' in snap) {
+          this.takeOut(snap.removed, snap.layer)
+          return { result: 'removed', note: { ...snap.removed } }
+        }
+
+        this.placeNote(snap.edited, snap.to)
+        return { result: 'edited', note: { ...snap.edited } }
+      }
+
       return snap && isSnap(snap)
         ? { result: 'snapped', moved: this.moveNotes(snap.moves, 'to') }
         : { result: 'nothing' }
@@ -1516,7 +1694,7 @@ export class Looper<Sound = never> {
     }
 
     const note = this.history.bringBack()
-    if (!note || isSnap(note)) {
+    if (!note || isSnap(note) || isEdit(note)) {
       return { result: 'nothing' }
     }
 
@@ -1647,9 +1825,7 @@ export class Looper<Sound = never> {
   recorded.
   */
   private slotOf(layers: Array<Layer<Sound>>): LoopSlot<Sound> {
-    const history = new UndoHistory<LoopNote<Sound> | LoopSnap<Sound>>(
-      this.history.budget
-    )
+    const history = new UndoHistory<HistoryItem<Sound>>(this.history.budget)
     for (const layer of layers) {
       for (const note of layer.notes.toSorted((a, b) => a.tick - b.tick)) {
         history.add(note)
@@ -2019,7 +2195,13 @@ export class Looper<Sound = never> {
   Whether a note in the history is still in the loop, or a snap still has a
   note there to move.
   */
-  private isKept(item: LoopNote<Sound> | LoopSnap<Sound>): boolean {
+  private isKept(item: HistoryItem<Sound>): boolean {
+    if (isEdit(item)) {
+      return 'removed' in item
+        ? item.at !== undefined || this.hasLayer(item.layer)
+        : this.layerOf(item.edited) !== undefined
+    }
+
     return isSnap(item)
       ? item.moves.some(({ note }) => this.layerOf(note) !== undefined)
       : this.layerOf(item) !== undefined

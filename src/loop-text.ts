@@ -88,7 +88,9 @@ export const copyLoopNow = <Sound>(
   const from = looper.loopIndex
   const copy = looper.copyLoop({ to })
   if (copy !== undefined) {
-    return `Copied loop ${from + 1} to loop ${copy + 1}, and you're on the copy`
+    // Making room can have moved the original back by one.
+    const original = to === undefined ? copy - 1 : from
+    return `Copied loop ${original + 1} to loop ${copy + 1}, and you're on the copy`
   }
 
   return to === undefined
