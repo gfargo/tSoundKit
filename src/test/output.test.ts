@@ -585,6 +585,7 @@ test('outputNames lists the stream players, the file players when asked, and non
     'none',
   ])
   t.deepEqual(outputNames({ platform: 'darwin', files: true }), [
+    'coreaudio',
     'sox',
     'ffplay',
     'afplay',

@@ -916,6 +916,12 @@ export const launchStreamPlayer = async (
       }
     })
 
+    if (player.closesItself === true) {
+      // However urgent, only ask: it closes the sound device and exits.
+      const stop = child.kill.bind(child)
+      child.kill = () => stop('SIGTERM')
+    }
+
     const sink = processSink(child, { finishMs })
     const fail = (reason: string) => {
       if (settled) {
@@ -1378,8 +1384,13 @@ export class PlayerSwitcher {
   either. Its exit moves the sound on.
   */
   private killStuck(): void {
-    this.stuckChild = this.child
-    this.child?.kill('SIGKILL')
+    const { child, current } = this
+    this.stuckChild = child
+    child?.kill('SIGKILL')
+    if (child !== undefined && current?.closesItself === true) {
+      // It exits once the sound device lets it, which may be never.
+      this.lost(child, current, this.whyStopped(child, null, null))
+    }
   }
 
   /**

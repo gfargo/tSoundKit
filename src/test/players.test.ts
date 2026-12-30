@@ -1,3 +1,4 @@
+import process from 'node:process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,6 +10,8 @@ import {
   filePlayers,
   installHint,
   isOnPath,
+  MAC_PLAYER,
+  MAC_PLAYER_VARIABLE,
   parseFilePlayer,
   parseStreamPlayer,
   splitCommand,
@@ -108,7 +111,7 @@ test('reads the progress SoX and ffplay print', (t) => {
   )
   t.is(ffplayProgress('pipe:: Invalid data found'), undefined)
   // Both players are asked to report progress, or there'd be none to read.
-  const [sox, ffplay] = streamPlayers('darwin')
+  const [, sox, ffplay] = streamPlayers('darwin')
   t.true(sox?.args(44_100, 2).includes('-S'))
   t.false(sox?.args(44_100, 2).includes('-q'))
   t.true(ffplay?.args(44_100, 2).includes('-stats'))
@@ -262,7 +265,7 @@ test('SoX says how much input it reads at once, which grows with its buffer', (t
   t.is(soxReadBlock(1000, 1000, 1), 2)
   // The others read what is there.
   t.true(
-    streamPlayers('darwin')
+    streamPlayers('linux')
       .filter((player) => player.name !== 'sox')
       .every((player) => player.readBlock === undefined)
   )
@@ -306,7 +309,9 @@ test('bufferScale makes each player hold more, and counts the delay', (t) => {
   t.is(byName('sox').latency, 0.1)
   t.is(byName('ffplay').latency, 0.1)
   const mac = streamPlayers('darwin', 'tTest', { bufferScale: 1.5 })
-  t.is(argumentAfter(mac[0]!.args(44_100, 2), '--buffer'), '3072')
+  t.is(argumentAfter(mac[1]!.args(44_100, 2), '--buffer'), '3072')
+  t.is(mac[0]!.name, 'coreaudio')
+  t.is(mac[0]!.readBlock?.(44_100, 2), 0.025)
 })
 
 test('bufferScale stays between 1 and 8', (t) => {
@@ -403,4 +408,32 @@ test('the Windows install advice names FFmpeg first', (t) => {
     installHint('tTest', 'win32'),
     'Install FFmpeg (winget install ffmpeg) or SoX (winget install sox) and put it on your PATH to hear tTest.'
   )
+})
+
+test('a Mac tries its own player first, then SoX and ffplay', (t) => {
+  const [own, ...others] = streamPlayers('darwin')
+  t.deepEqual(
+    others.map((each) => each.name),
+    ['sox', 'ffplay']
+  )
+  t.is(own?.command, MAC_PLAYER)
+  t.true(own?.closesItself)
+  t.true(others.every((each) => each.closesItself !== true))
+  t.deepEqual(own?.progress?.('played 12.345'), { readSeconds: 12.345 })
+  t.is(own?.progress?.("can't open the sound device (error -50)"), undefined)
+  // It ships ready to run.
+  t.true(isOnPath(MAC_PLAYER))
+  // Under gaps it keeps twice as much ahead, then four times, and no more.
+  const [, bigger] = [own, own?.roomier?.()]
+  t.is(bigger?.readBlock?.(44_100, 2), 0.05)
+  t.is(bigger?.roomier?.().roomier, undefined)
+})
+
+test.serial('TSOUNDKIT_MAC_PLAYER=off leaves it out, for silent tests', (t) => {
+  process.env[MAC_PLAYER_VARIABLE] = 'off'
+  t.teardown(() => {
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- as it was
+    delete process.env[MAC_PLAYER_VARIABLE]
+  })
+  t.is(streamPlayers('darwin')[0]?.name, 'sox')
 })
