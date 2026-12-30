@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Let your browser fill in a MIDI request
+    url: https://music.griffen.codes/midi#request
+    about: Plug your instrument in and play it. The page writes down what it sends.

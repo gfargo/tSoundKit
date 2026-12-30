@@ -836,6 +836,8 @@ input?.show({
 
 ### Supported devices
 
+Yours isn't here? [Request it](https://music.griffen.codes/midi#request): the page listens to your device and fills in the issue for you.
+
 Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. None needs a DAW mode, and nothing is sent to the device, except to a Launchkey MK3 by an app that [shows something on it](#a-controllers-screen-and-pads).
 
 **Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels and buttons. The buttons under its faders sent nothing, and capture, stop solo mute, device select and device lock weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
