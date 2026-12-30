@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.43.0](https://github.com/gfargo/tSoundKit/compare/v0.42.0...v0.43.0) (2026-12-30)
+
+
+### 🌟 New Features
+
+* hear notes and scales, find chords that fit, and share what sounds in a jam ([#223](https://github.com/gfargo/tSoundKit/issues/223)) ([aca2db9](https://github.com/gfargo/tSoundKit/commit/aca2db9455edbf471d26fb79c9962d2e2b7e5365))
+* know more of what popular MIDI controllers send ([#222](https://github.com/gfargo/tSoundKit/issues/222)) ([7df94f4](https://github.com/gfargo/tSoundKit/commit/7df94f4e8c857efdf634d90a3549e82b83eed7c3))
+* one button for play and stop does both ([#224](https://github.com/gfargo/tSoundKit/issues/224)) ([b9d1682](https://github.com/gfargo/tSoundKit/commit/b9d1682d809f5c5383c8408728563762a4163302))
+
+
+### 📝 Documentation
+
+* an issue form for asking for a MIDI instrument ([#220](https://github.com/gfargo/tSoundKit/issues/220)) ([39d125b](https://github.com/gfargo/tSoundKit/commit/39d125b86f734f223bf9008a5d39ded5fea5ca0d))
+
 ## [0.42.0](https://github.com/gfargo/tSoundKit/compare/v0.41.1...v0.42.0) (2026-12-30)
 
 
