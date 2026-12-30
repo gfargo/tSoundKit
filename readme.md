@@ -784,11 +784,13 @@ const leave = followJam({
     // 'restart', 'mute', 'previous' or 'next' (the sound),
     // 'previousTrack' or 'nextTrack' (the pattern, track or set)
   },
+  clear: () => machine.clearLoop(), // Undo was held
   stop: () => machine.stop(), // Stop was pressed twice: every app stops
   changed: ({ active, app }) => machine.setActive(active),
 })
 ```
 
+- With `clear`, holding Undo for 0.8 seconds calls it, and a short press gives `undo` as the button is let go of. Without it, `undo` comes as the button goes down.
 - On a controller with Device Select and Device Lock, as a Launchkey MK3 has, those two go to the app before and after, and the track buttons pick what the app plays: `previousTrack` and `nextTrack`. On any other, the track buttons go to the app before or after.
 - The order is tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
 - It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.
@@ -815,6 +817,7 @@ input?.show({
 
 - Call it whenever something changes. What is left out stays, and what is the same isn't sent again. A device plugged in later gets it too.
 - `appScreen('tDrums', { recording, playing, idle: kitName })` makes the two lines as every app writes them.
+- `picked` is what the player chooses with the buttons, such as the sound's name. When it changes, the second line shows it for a moment, even while that says something else.
 - `pads` takes any `Map` of a MIDI note to a `PadColor`. A pad without one is off, and a pad that is held is white. An app that plays from the pads and gives no colors gets them all in blue.
 - In a jam only the active app has the screen, and only apps that listen to the pads color them.
 - It uses the keyboard's DAW mode, in which the pads and buttons speak on its second port. The app listens to both and hears the same events. Every app that shares the keyboard needs this version: an older one hears no pads or buttons while another shows something.

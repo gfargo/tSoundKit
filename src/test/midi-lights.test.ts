@@ -170,6 +170,23 @@ test('shows the screen and pads, and hands the controller back', async (t) => {
   t.is(key.outputs(), 0)
 })
 
+test('what was just picked shows for a moment, whatever else it says', async (t) => {
+  const key = fakeLaunchkey()
+  const { input } = key.open({ lightsOptions: { startMs: 0, pickedMs: 60 } })
+  const recording = ['tPiano', '* RECORDING'] as const
+  input.show({ screen: recording, picked: 'piano' })
+  t.true(await until(() => key.screen[1] === '* RECORDING'))
+  input.show({ screen: recording, picked: 'organ' })
+  t.deepEqual(key.screen, ['tPiano', 'organ'])
+  t.true(await until(() => key.screen[1] === '* RECORDING'))
+  // What it is doing goes first when that changes.
+  input.show({ screen: recording, picked: 'pad' })
+  t.is(key.screen[1], 'pad')
+  input.show({ screen: ['tPiano', '> playing'], picked: 'pad' })
+  t.is(key.screen[1], '> playing')
+  input.close()
+})
+
 test('pads and buttons play from the second port', (t) => {
   const key = fakeLaunchkey()
   const { input, events } = key.open()

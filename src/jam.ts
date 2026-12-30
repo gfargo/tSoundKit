@@ -111,6 +111,14 @@ Two presses of Stop closer than this stop every app.
 */
 const DOUBLE_MS = 500
 
+const HOLD_MS = 800
+
+const isUndoLetGo = (event: MidiInputEvent): boolean =>
+  event.type === 'control' &&
+  event.value === 0 &&
+  event.control?.kind === 'button' &&
+  event.control.name === 'undo'
+
 /**
 An app that became active brings its pane to the front, and the terminal says
 so a little later. By then the player may have picked another app, so what is
@@ -151,6 +159,11 @@ export type FollowJamOptions = {
   */
   readonly button: (button: JamButton) => void
   /**
+  Undo was held: clear what the app records. With this, Undo is heard as it
+  is let go of, so that holding it doesn't take something back first.
+  */
+  readonly clear?: () => void
+  /**
   Stop playing: Stop was pressed twice, here or in another app.
   */
   readonly stop: () => void
@@ -173,6 +186,10 @@ export type FollowJamOptions = {
   */
   readonly focus?: (listener: () => void) => () => void
   readonly now?: () => number
+  /**
+  How long Undo is held to clear, in ms. Default 800.
+  */
+  readonly holdMs?: number
   readonly environment?: NodeJS.ProcessEnv
 }
 
@@ -224,9 +241,11 @@ export const followJam = ({
   input,
   link,
   button: press,
+  clear,
   stop,
   changed,
   now = () => performance.now(),
+  holdMs = HOLD_MS,
   environment = process.env,
   show = async () => showTmuxPane(environment),
   focus = (listener) => terminalFocus.listen(listener),
@@ -245,11 +264,32 @@ export const followJam = ({
     }
   }
 
+  let holding: ReturnType<typeof setTimeout> | undefined
+  const letGo = () => {
+    clearTimeout(holding)
+    holding = undefined
+  }
+
   const stops = [
     input?.listen({
       event(event) {
         const button = midiButton(event)
         if (button === undefined) {
+          if (holding !== undefined && isUndoLetGo(event)) {
+            letGo()
+            press('undo')
+          }
+
+          return
+        }
+
+        // Another button while Undo is down means neither of the two.
+        letGo()
+        if (button === 'undo' && clear !== undefined) {
+          holding = setTimeout(() => {
+            holding = undefined
+            clear()
+          }, holdMs)
           return
         }
 
@@ -270,6 +310,11 @@ export const followJam = ({
 
         press(button)
       },
+      devices({ gone }) {
+        if (gone.length > 0) {
+          letGo()
+        }
+      },
     }),
     link?.onChange((change) => {
       if (change.type === 'stop') {
@@ -279,6 +324,10 @@ export const followJam = ({
 
       if (jam === undefined) {
         return
+      }
+
+      if (!change.active) {
+        letGo()
       }
 
       input?.setActive?.(change.active)
@@ -301,6 +350,7 @@ export const followJam = ({
 
   jam?.offer({ first: environment[FIRST_APP] === app })
   return () => {
+    letGo()
     for (const each of stops) {
       each?.()
     }
