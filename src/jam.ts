@@ -5,6 +5,7 @@ import type { JamPort } from './jam-link.js'
 import type { MidiInput, MidiInputEvent } from './midi-input.js'
 import { midiProfile } from './midi-profiles.js'
 import { outputLevel, percent } from './output-level.js'
+import { keyText, playKey } from './scales.js'
 
 export type { JamChange, JamPort } from './jam-link.js'
 
@@ -223,6 +224,11 @@ export type FollowJamOptions = {
   readonly levelKnobs?: boolean
   readonly now?: () => number
   /**
+  Hear that the key what is played is kept to changed (`playKey`), with what to
+  say.
+  */
+  readonly key?: (text: string) => void
+  /**
   How long a button is held to count as held, in ms. Default 800.
   */
   readonly holdMs?: number
@@ -282,6 +288,7 @@ export const followJam = ({
   changed,
   level,
   levelKnobs = false,
+  key,
   now = () => performance.now(),
   holdMs = HOLD_MS,
   environment = process.env,
@@ -409,6 +416,14 @@ export const followJam = ({
         if (showing === 0 && !jam.active && now() - shownAt >= OWN_MOVE_MS) {
           jam.pick?.()
         }
+      })
+    )
+  }
+
+  if (key !== undefined) {
+    stops.push(
+      playKey.listen(() => {
+        key(keyText())
       })
     )
   }

@@ -47,6 +47,7 @@
     "./record": "./dist/record.js",
     "./sample-sets": "./dist/sample-sets.js",
     "./set-picker": "./dist/set-picker.js",
+    "./scales": "./dist/scales.js",
     "./settings": "./dist/settings.js",
     "./shots": "./dist/shots.js",
     "./slices": "./dist/slices.js",

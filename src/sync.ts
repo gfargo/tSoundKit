@@ -10,6 +10,7 @@ import {
   type JamMessage,
   type JamPort,
 } from './jam-link.js'
+import { playKey, type PlayKey } from './scales.js'
 import type { MessageBoard } from './messages.js'
 import { cellWidth } from './text.js'
 
@@ -231,6 +232,10 @@ export type SyncOptions = {
   */
   clock?: () => number
   address?: string
+  /**
+  The key the app plays in, to share. Only for tests: it is `playKey`.
+  */
+  key?: PlayKey
 }
 
 const defaultClock = (): number => performance.now() / 1000
@@ -340,18 +345,22 @@ export class SyncLink {
     this.clock = options.clock
     this.address = options.address
     this.grid = options.grid
-    this.seat = new Jam(options.app, {
-      toLeader: (message) => {
-        if (this.socket) {
-          send(this.socket, message)
-        }
+    this.seat = new Jam(
+      options.app,
+      {
+        toLeader: (message) => {
+          if (this.socket) {
+            send(this.socket, message)
+          }
+        },
+        toAll: (message) => {
+          for (const follower of this.followers.keys()) {
+            send(follower, message)
+          }
+        },
       },
-      toAll: (message) => {
-        for (const follower of this.followers.keys()) {
-          send(follower, message)
-        }
-      },
-    })
+      options.key
+    )
     this.jam = this.seat
   }
 
@@ -621,6 +630,7 @@ export class SyncLink {
           this.followers.set(socket, appName(message['app']))
           send(socket, { t: 'welcome', grid: this.grid, apps: [] })
           this.shareApps()
+          this.seat.shareKey()
           break
         }
 
@@ -647,7 +657,11 @@ export class SyncLink {
         default: {
           const jam = readJamMessage(message)
           const app = this.followers.get(socket)
-          if (jam !== undefined && app !== undefined) {
+          if (jam?.t === 'key') {
+            // From an app, or from `changeJamKey`, which isn't one.
+            this.jam.setKey?.(jam.key)
+            send(socket, { t: 'key', key: this.seat.keyName })
+          } else if (jam !== undefined && app !== undefined) {
             this.seat.heardFrom(socket, app, jam)
           }
         }
@@ -851,15 +865,58 @@ export const joinSync = async ({
   beatsPerBar = 4,
   clock = defaultClock,
   address = syncAddress(),
+  key = playKey,
 }: SyncOptions): Promise<SyncLink> => {
   const link = new SyncLink({
     app,
+    key,
     clock,
     address,
     grid: { tempo: clampTempo(tempo), beatsPerBar, anchor: clock() },
   })
   await link.start()
   return link
+}
+
+/**
+Change the key of the jam that is running, from outside it: to one
+`parseScale` reads, or to none with an empty string. Resolves with the key it
+is in then, or undefined when no jam answers, as one led by an app from before
+this doesn't.
+*/
+export const changeJamKey = async (
+  key: string,
+  { address = syncAddress(), waitMs = 1500 } = {}
+): Promise<string | undefined> => {
+  if (addressState(address) !== 'ours') {
+    return undefined
+  }
+
+  return new Promise((resolve) => {
+    const socket = net.connect(address)
+    const done = (answer?: string) => {
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(answer)
+    }
+
+    const timer = setTimeout(done, waitMs)
+    socket.once('error', () => {
+      done()
+    })
+    socket.once('close', () => {
+      done()
+    })
+    onLines(socket, (message) => {
+      const answer = readJamMessage(message)
+      if (answer?.t === 'key') {
+        done(answer.key)
+      }
+    })
+    socket.once('connect', () => {
+      send(socket, { t: 'key', key })
+    })
+  })
 }
 
 /**
