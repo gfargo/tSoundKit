@@ -198,6 +198,7 @@ test('a scene has its own home, config, runtime and temp folders', (t) => {
   })
   t.deepEqual(environment, {
     HOME: '/tmp/tsk-shots-abc123/homes/tfx-rack',
+    TSOUNDKIT_UPDATES: 'off',
     TSOUNDKIT_MAC_PLAYER: 'off',
     XDG_CONFIG_HOME: '/tmp/tsk-shots-abc123/homes/tfx-rack/config',
     XDG_DATA_HOME: '/tmp/tsk-shots-abc123/homes/tfx-rack/data',

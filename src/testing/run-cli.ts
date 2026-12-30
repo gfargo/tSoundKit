@@ -98,6 +98,7 @@ const isolated = (
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_RUNTIME_DIR: runtime,
     TSOUNDKIT_CONFIG_DIR: configDirectory,
+    TSOUNDKIT_UPDATES: 'off',
     // MAC_PLAYER_VARIABLE: a test's silent players on PATH play instead.
     TSOUNDKIT_MAC_PLAYER: 'off',
   }

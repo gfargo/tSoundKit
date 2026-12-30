@@ -59,6 +59,7 @@
     "./theme": "./dist/theme.js",
     "./too-small": "./dist/too-small.js",
     "./undo": "./dist/undo.js",
+    "./updates": "./dist/updates.js",
     "./wav": "./dist/wav.js",
     "./wav-export": "./dist/wav-export.js",
     "./worker": "./dist/worker.js",

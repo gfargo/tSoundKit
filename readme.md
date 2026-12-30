@@ -51,6 +51,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/testing/ink` | For the apps' tests: draw with Ink in a terminal of a set size, type keys and resize it                                                                         |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
+| `@gfargo/tsoundkit/updates`     | Look for a newer version of an app on npm once a day, remind of it once, and say how to update it where it is installed                                         |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/midi-input`  | Play from a MIDI controller: its keys, pads, pedal and knobs as events, told apart, from devices plugged in now or later, and no failing without MIDI           |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
@@ -93,6 +94,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/launch`      | A one-line error, not a crash, when a full-screen app is started without a terminal                                                                             |
 | `@gfargo/tsoundkit/keymap`      | The keys the apps share (record, play, take back, tempo, tap, click, help, quit), their help labels, a check for clashes, and where each app differs            |
 | `@gfargo/tsoundkit/undo`        | A bounded history for taking back recorded notes and hits one at a time, and the `--undo` flag check                                                            |
+| `@gfargo/tsoundkit/updates`     | Look for a newer version of an app on npm once a day, remind of it once, and say how to update it where it is installed                                         |
 | `@gfargo/tsoundkit/midi`        | Standard MIDI files for a loop, a pattern or a whole song, read back or from other programs, a file writer that never overwrites, and local-time file stamps    |
 | `@gfargo/tsoundkit/settings`    | Each app's config folder and settings file, read and saved safely, with flags winning over the file                                                             |
 | `@gfargo/tsoundkit/calibrate`   | The output latency, measured from taps along to a click, and the check screen every app shows: Enter saves, Esc skips                                           |
@@ -2242,6 +2244,24 @@ await runUntilExit(app, async ({ signal, error }) => {
 The process then ends with `endProcess(status)`: it sets `process.exitCode` and lets the process end on its own once nothing is left running, rather than calling `process.exit()`. On Node 24, and Node 26 before 26.15.1, `process.exit()` can hang for good: it waits for V8's background threads, and a compile job on one of them can be waiting for a garbage collection the main thread never makes ([nodejs/node#64274](https://github.com/nodejs/node/issues/64274)). Worker threads and large transfers to the main thread make that likelier. Should something still hold the process open 2 seconds later (`FORCED_EXIT_MS`), `endProcess` calls `process.exit()` with the same status. So `shutDown` should close what the app opened, its output, players and timers, or each quit takes 2 seconds. Worker pools, sync's sockets, the send to tFx and autosave's timer don't hold the process open; nor do the timers of a held key or a question left open. Call `endProcess` yourself where an app ends on its own after its threads or players have run, such as after an export; a flag error before anything has started can still call `process.exit()`.
 
 A second signal while an async `shutDown` runs exits at once, for a save that hangs. `signals` picks which signals to handle, `onError` replaces printing the error, and `EXIT_SIGNALS` maps each signal to its status. Ink's `useInput` can keep a process alive after a signal that nothing handles, with the terminal left raw on the alternate screen, so every app should end this way.
+
+## Saying a newer version is out
+
+`remindOfUpdate` from `updates` looks up the app's latest version on npm in the background, at most once a day. When there is a newer one it says so in the app, and once the app has quit it prints the command that updates it, where it can be copied:
+
+```ts
+import { remindOfUpdate } from '@gfargo/tsoundkit/updates'
+
+void remindOfUpdate({
+  app: 'tBass',
+  from: import.meta.url,
+  say: (text) => machine.say(text),
+})
+```
+
+It says so once a day at most, never throws, and nothing waits for it. It does nothing offline, in CI, or for a copy that runs from `npx`, a project or its source. The command names the folder the app is in when the first `npm` on PATH belongs to another version of Node. The lookup is a plain request to npm for the package's version. `{"updates": false}` in `settings.json` in tSoundKit's own config folder turns it off for every app, and so does `TSOUNDKIT_UPDATES=off`, which `runCli` and the screenshot scenes set.
+
+A launcher speaks for its apps with `hushReminders(names)`, and uses `latestVersions`, `installedPackage`, `isNewer` and `updateCommand` itself.
 
 ## Readme screenshots
 

@@ -538,6 +538,7 @@ export const sceneEnvironment = (
 
   return {
     HOME: home,
+    TSOUNDKIT_UPDATES: 'off',
     // It isn't on PATH, so the silent players there wouldn't replace it.
     [MAC_PLAYER_VARIABLE]: 'off',
     XDG_CONFIG_HOME: path.join(home, 'config'),
