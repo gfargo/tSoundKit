@@ -270,7 +270,12 @@ export class NoteEar {
   */
   readonly notes: HeardNote[] = []
   private readonly rate: number
+  /**
+  How many frames make one at the ear's rate, or for slower sound how many
+  times each is used.
+  */
   private readonly every: number
+  private readonly repeat: number
   private readonly changes = new Spectrum(CHANGE_WINDOW)
   private readonly pitches = new Spectrum(NOTE_WINDOW)
   private readonly lowest: number
@@ -301,7 +306,8 @@ export class NoteEar {
     { lowest = 36, highest = 96, minClarity = 0.35 }: EarOptions = {}
   ) {
     this.every = Math.max(1, Math.round(sampleRate / EAR_RATE))
-    this.rate = sampleRate / this.every
+    this.repeat = Math.max(1, Math.round(EAR_RATE / sampleRate))
+    this.rate = (sampleRate * this.repeat) / this.every
     this.lowest = lowest
     this.highest = highest
     this.minClarity = minClarity
@@ -334,7 +340,8 @@ export class NoteEar {
   }
 
   private take(block: Float32Array): void {
-    const needed = this.length + Math.ceil(block.length / this.every) + 1
+    const needed =
+      this.length + Math.ceil((block.length * this.repeat) / this.every) + 1
     if (needed > this.data.length) {
       const grown = new Float32Array(Math.max(needed, this.data.length * 2))
       grown.set(this.data.subarray(0, this.length))
@@ -348,8 +355,12 @@ export class NoteEar {
         continue
       }
 
-      this.data[this.length] = this.sum / this.every
-      this.length++
+      this.data.fill(
+        this.sum / this.every,
+        this.length,
+        this.length + this.repeat
+      )
+      this.length += this.repeat
       this.sum = 0
       this.summed = 0
     }

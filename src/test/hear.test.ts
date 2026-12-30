@@ -142,6 +142,20 @@ test('hears the same in blocks as they come', (t) => {
   t.true(Math.abs(ear.notes[1]!.at - 0.8) < 0.05)
 })
 
+test('hears notes in sound of a low sample rate', (t) => {
+  const tones = HANDPAN.map((note, index) => ({ at: 0.3 + index * 0.6, note }))
+  const data = play(tones, 6.5)
+  const slow = new Float32Array(Math.floor(data.length / 4))
+  for (const index of slow.keys()) {
+    slow[index] = data[index * 4]!
+  }
+
+  t.deepEqual(
+    hearNotes(slow, RATE / 4).map(({ note }) => note),
+    HANDPAN
+  )
+})
+
 test('says how far off standard tuning it is', (t) => {
   for (const cents of [-32, 0, 18]) {
     const tones = HANDPAN.map((note, index) => ({
