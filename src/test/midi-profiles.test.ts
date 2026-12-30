@@ -156,10 +156,12 @@ const FIXTURES: readonly Fixture[] = [
       '1 11': 'button 1',
       '16 74': 'button capture',
       '16 103': 'button track left',
+      '16 115': 'button play',
+      '16 116': 'button stop',
       '16 117': 'button record',
     },
     controlsSource:
-      "Launchkey MK4 programmer's reference guide v2 (channel 16) and the factory custom modes in Novation's Components guide, article 20229018847506",
+      "Launchkey MK4 programmer's reference guide v2 (channel 16; Play and Stop have numbers only in its DAW mode) and the factory custom modes in Novation's Components guide, article 20229018847506",
   },
   {
     profile: 'Launchkey Mini',
@@ -215,7 +217,11 @@ const FIXTURES: readonly Fixture[] = [
     keys: [1],
     pads: [10],
     padsSource: "Launchkey MK4 programmer's reference guide v2",
-    controls: { '1 21': 'knob 1', '16 117': 'button record' },
+    controls: {
+      '1 21': 'knob 1',
+      '16 115': 'button play',
+      '16 117': 'button record',
+    },
     controlsSource: "Launchkey MK4 programmer's reference guide v2",
   },
   {
@@ -431,12 +437,149 @@ const FIXTURES: readonly Fixture[] = [
         side: ['MIDIIN2 (MPK mini IV)'],
         source: `Windows: ${BITWIG}`,
       },
+      {
+        play: ['MPK mini IV:MPK mini IV MPK mini IV MIDI Po 24:0'],
+        side: [
+          'MPK mini IV:MPK mini IV MPK mini IV DAW Por 24:1',
+          'MPK mini IV:MPK mini IV MPK mini IV Plugin  24:2',
+        ],
+        source: `Linux: the first two from ${BITWIG}; not confirmed on the device`,
+      },
     ],
     keys: [1],
     pads: [10],
-    padsSource: 'not given; the usual rule',
-    controls: { '1 1': 'wheel mod', '1 70': '' },
-    controlsSource: 'the knobs are not given',
+    padsSource:
+      "read off the keyboard: github.com/bxshi/melodee-mpk-mini-4 and github.com/jamesccupps/mpk-mini-iv-tools; Akai's guide doesn't give it",
+    controls: {
+      '1 1': 'wheel mod',
+      '1 24': 'knob 1',
+      '1 31': 'knob 8',
+      '1 70': '',
+      '1 73': 'button undo',
+      '1 74': 'button loop',
+      '1 76': 'button play',
+      '1 77': 'button record',
+      '1 80': 'button track left',
+      '1 81': 'button track right',
+    },
+    controlsSource:
+      "Ableton's and Bitwig's scripts, and the three projects in the profile's sources that listened to the keyboard or read its firmware",
+  },
+  {
+    profile: 'KeyLab Essential mk3',
+    ports: [
+      {
+        play: ['KL Essential 49 mk3 MIDI'],
+        side: [
+          'KL Essential 49 mk3 DINTHRU',
+          'KL Essential 49 mk3 MCU/HUI',
+          'KL Essential 49 mk3 ALV',
+        ],
+        source: 'manual 1.1.6, p. 39',
+      },
+      { play: ['KeyLab Essential 61 mk3 MIDI'], source: `macOS: ${BITWIG}` },
+    ],
+    keys: [1],
+    // Channel 11 in its DAW program.
+    pads: [10, 11],
+    padsSource:
+      "manual 1.1.6, p. 16; the DAW program's read off a 61: github.com/kalexis1994/rfcontroller-arturia-keylab-essential-mk3",
+    controls: {
+      '1 1': 'wheel mod',
+      '1 74': 'knob 1',
+      '1 17': 'knob 9',
+      '1 73': 'fader 1',
+      '1 85': 'fader 9',
+      '1 30': '',
+      '1 96': 'knob 1',
+      '1 104': 'knob 9',
+      '1 105': 'fader 1',
+      '1 113': 'fader 9',
+      '1 20': 'button stop',
+      '1 21': 'button play',
+      '1 22': 'button record',
+      '1 24': 'button loop',
+      '1 41': 'button quantise',
+      '1 42': 'button undo',
+    },
+    controlsSource:
+      "the user program: Spectrasonics' Omnisphere 3 hardware guide; the DAW program: read off a 61 by the same project",
+  },
+  {
+    profile: 'KeyLab mk3',
+    ports: [
+      {
+        play: ['KeyLab 49 mk3 MIDI'],
+        side: ['KeyLab 49 mk3 DAW'],
+        source: 'manual 1.0.2, 2.1',
+      },
+    ],
+    keys: [1],
+    pads: [10],
+    padsSource: 'manual 1.0.2, 2.10',
+    controls: {
+      '1 1': 'wheel mod',
+      '1 74': 'knob 1',
+      '1 17': 'knob 9',
+      '1 73': 'fader 1',
+      '1 85': 'fader 9',
+      '1 21': '',
+    },
+    controlsSource: 'manual 1.0.2, 5.4.10.4 and 5.4.11.3',
+  },
+  {
+    profile: 'KeyStep 37 mk2',
+    ports: [
+      {
+        play: ['KeyStep 37 mk2'],
+        source:
+          'its USB name in github.com/HelgeSverre/keystepmk2-firmware-sdk; the manual gives none',
+      },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: 'manual 1.1.0: it has none',
+    controls: {
+      '1 16': 'knob 1',
+      '1 74': 'knob 5',
+      '1 73': 'knob 9',
+      '1 83': 'knob 16',
+    },
+    controlsSource: 'manual 1.1.0, 1.1.9.1',
+  },
+  {
+    profile: 'Kontrol S MK3',
+    ports: [
+      {
+        play: ['KONTROL S49 MK3 Main'],
+        side: ['KONTROL S49 MK3 DAW', 'KONTROL S49 MK3 Ext'],
+        source:
+          "macOS: Bitwig's guide to it; the third from NI's forum, discussion 50372",
+      },
+      {
+        play: ['KONTROL S61 MK3'],
+        side: ['MIDIIN2 (KONTROL S61 MK3)', 'MIDIIN3 (KONTROL S61 MK3)'],
+        source: "Windows: Bitwig's guide to it, and NI's manual for the third",
+      },
+      {
+        play: ['KONTROL S88 MK3 KONTROL S88 MK3'],
+        side: ['KONTROL S88 MK3 KONTROL S88 MK3 #2'],
+        source: "Linux: Bitwig's guide to it; not confirmed on the device",
+      },
+    ],
+    keys: [1, 10],
+    pads: [],
+    padsSource: "NI's manual: it has none",
+    controls: {
+      '1 1': 'wheel mod',
+      '1 14': 'knob 1',
+      '1 21': 'knob 8',
+      '1 29': 'knob 16',
+      '1 112': 'button 1',
+      '1 119': 'button 8',
+    },
+    controlsSource:
+      "NI's online manual, MIDI mode; the mod wheel from the manual of 27 September 2024",
   },
   {
     profile: 'KeyLab Essential',
@@ -446,22 +589,12 @@ const FIXTURES: readonly Fixture[] = [
         side: ['Arturia Keylab Essential MIDI IN2'],
         source: "Arturia's article 4405741101458",
       },
-      {
-        play: ['KL Essential 49 mk3 MIDI'],
-        side: [
-          'KL Essential 49 mk3 DINTHRU',
-          'KL Essential 49 mk3 MCU/HUI',
-          'KL Essential 49 mk3 ALV',
-        ],
-        source: 'mk3 manual 1.1.6, p. 39',
-      },
     ],
     keys: [1],
     pads: [10],
-    padsSource: 'manual 1.0.0, p. 11, and mk3 manual 1.1.6, p. 16',
-    controls: { '1 1': 'wheel mod' },
-    controlsSource:
-      'mk3 manual 1.1.6, p. 13; the knobs and faders are not given',
+    padsSource: 'manual 1.0.0, p. 11',
+    controls: { '1 1': 'wheel mod', '1 74': '' },
+    controlsSource: 'manual 1.0.0; the knobs and faders are not given',
   },
   {
     profile: 'KeyLab mkII',
