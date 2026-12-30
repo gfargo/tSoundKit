@@ -1,0 +1,48 @@
+name: Support my MIDI instrument
+description: Ask for a keyboard, pads or controller to be added, or say how a listed one works.
+title: 'MIDI: '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Any MIDI keyboard's keys play already. This is for its pads, knobs, faders and buttons.
+
+        The quickest way is [the request page](https://music.griffen.codes/midi#request): plug it in, play each part, and it fills in this form. You can also fill it in by hand. Only the first two answers are needed.
+  - type: input
+    id: instrument
+    attributes:
+      label: Instrument
+      description: Maker, model and version, as printed on it.
+      placeholder: Arturia KeyLab 61 mk3
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is this about?
+      options:
+        - It isn't on the list, please add it
+        - It's on the list, and something is wrong
+        - It's on the list, and I checked that it works
+    validations:
+      required: true
+  - type: textarea
+    id: messages
+    attributes:
+      label: What it sends
+      description: From the request page or a MIDI monitor. Lowest and highest key, then each pad, then each knob, fader and button from left to right. A link to the maker's MIDI chart helps too.
+      placeholder: |
+        Channel 10, notes in order: 36, 37, 38, 39
+        Channel 1, control 21: 0 to 127
+      render: text
+  - type: textarea
+    id: wishes
+    attributes:
+      label: What should it do?
+      description: Which app you play, and what you'd like the pads, knobs or buttons to do. If something is wrong, say what happens instead.
+  - type: input
+    id: system
+    attributes:
+      label: System and app version
+      placeholder: macOS 26, tPiano 0.39.0
