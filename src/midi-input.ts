@@ -4,9 +4,11 @@ import { DROP_FIRST, type HeaderPart } from './header.js'
 import { MidiLights, type LightsOptions, type MidiShow } from './midi-lights.js'
 import {
   isMidiSidePort,
+  isPressOnly,
   midiControl,
   midiProfile,
   midiSource,
+  readStartStop,
   type MidiControl,
   type MidiProfile,
   type MidiSource,
@@ -561,6 +563,11 @@ export class MidiInput {
   */
   private readonly sides = new Map<OpenPort, SidePort>()
   private readonly sideTried = new Set<OpenPort>()
+  /**
+  The ports that only the buttons are on, by the port to play from. One that
+  can't be opened is there as undefined, so it is tried once.
+  */
+  private readonly buttonPorts = new Map<OpenPort, MidiPort | undefined>()
   private readonly usesLights: boolean
   private readonly lightsOptions: LightsOptions
   private shown: MidiShow | undefined
@@ -760,6 +767,7 @@ export class MidiInput {
     )
     if (changed.size === 0) {
       this.openSides(names)
+      this.openButtonPorts(names)
       return
     }
 
@@ -796,6 +804,7 @@ export class MidiInput {
     this.problemsValue = problems
     this.ports.push(...opened)
     this.openSides(names)
+    this.openButtonPorts(names)
     const connected = without(opened, closing)
     const gone = without(closing, opened)
     for (const listener of this.listeners) {
@@ -961,6 +970,78 @@ export class MidiInput {
     }
   }
 
+  /**
+  Open the port the buttons are on, of each device that has them on another
+  than the one to play from. As with `openSides`, it can come later, and with
+  two of one device both are left alone.
+  */
+  private openButtonPorts(names: readonly string[]): void {
+    if (!this.only.has('buttons')) {
+      return
+    }
+
+    for (const port of this.ports) {
+      const { profile } = port
+      if (profile?.buttonPort === undefined || isMidiSidePort(port.name)) {
+        continue
+      }
+
+      const ofDevice = names.filter((name) => midiProfile(name) === profile)
+      const found = ofDevice.filter((name) => profile.buttonPort!.test(name))
+      const isOnly =
+        found.length === 1 &&
+        ofDevice.filter((name) => !isMidiSidePort(name)).length === 1
+      if (!isOnly) {
+        this.closeButtonPort(port)
+      } else if (!this.buttonPorts.has(port)) {
+        const name = found[0]!
+        this.buttonPorts.set(
+          port,
+          this.openButtonPort(port, names.indexOf(name), name)
+        )
+      }
+    }
+  }
+
+  private openButtonPort(
+    port: OpenPort,
+    index: number,
+    name: string
+  ): MidiPort | undefined {
+    const input = new this.driver.Input()
+    try {
+      if (input.getPortName(index) !== name) {
+        throw new Error('It is gone')
+      }
+
+      input.on('message', (_deltaTime, bytes) => {
+        const message = readMidiMessage(bytes)
+        if (
+          message?.type === 'control' &&
+          midiControl(port.profile, message.channel, message.controller)
+            ?.kind === 'button'
+        ) {
+          this.hear(port, bytes)
+        }
+      })
+      input.openPort(index)
+      return input
+    } catch {
+      input.destroy()
+      return undefined
+    }
+  }
+
+  private closeButtonPort(port: OpenPort): void {
+    try {
+      this.buttonPorts.get(port)?.destroy()
+    } catch {
+      // It is gone already.
+    }
+
+    this.buttonPorts.delete(port)
+  }
+
   private closeSide(port: OpenPort): void {
     const side = this.sides.get(port)
     if (side === undefined) {
@@ -985,6 +1066,7 @@ export class MidiInput {
   private letGo(port: OpenPort): void {
     this.closeSide(port)
     this.sideTried.delete(port)
+    this.closeButtonPort(port)
     try {
       port.port.destroy()
     } catch {
@@ -1149,7 +1231,9 @@ export class MidiInput {
   }
 
   private play(port: OpenPort, bytes: ArrayLike<number>): void {
-    const message = this.portIds.has(port) ? readMidiMessage(bytes) : undefined
+    const message = this.portIds.has(port)
+      ? readMidiMessage(readStartStop(port.profile, bytes))
+      : undefined
     if (!message) {
       return
     }
@@ -1255,14 +1339,25 @@ export class MidiInput {
       return
     }
 
-    this.emit({
-      type: 'control',
-      device: port.device,
-      channel,
-      controller,
-      value,
-      ...(control && { control }),
-    })
+    const tell = (now: number) => {
+      this.emit({
+        type: 'control',
+        device: port.device,
+        channel,
+        controller,
+        value: now,
+        ...(control && { control }),
+      })
+    }
+
+    if (!isPressOnly(port.profile, channel, controller)) {
+      tell(value)
+    } else if (value > 0) {
+      // Let go of at once. Should one say so itself after all, that is not
+      // news.
+      tell(value)
+      tell(0)
+    }
   }
 
   /**

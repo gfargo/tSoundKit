@@ -913,3 +913,112 @@ test('without the word an app hears everything, active or not', (t) => {
   t.deepEqual(heard(), ['noteOn 60'])
   input.close()
 })
+
+const MPK_MIDI = 'MPK mini IV MIDI Port'
+const MPK_DAW = 'MPK mini IV DAW Port'
+
+/**
+The controls heard, as `play 127`.
+*/
+const controlsOf = (events: readonly MidiInputEvent[]): string[] =>
+  events
+    .filter((event) => event.type === 'control')
+    .map(
+      ({ control, value }) =>
+        `${control?.name ?? control?.number ?? '?'} ${value}`
+    )
+
+test('Play and Stop of a Launchkey MK4 are heard as its buttons', (t) => {
+  const midi = fakeMidi(MK4_MIDI)
+  const { input, events } = listening(midi)
+  t.teardown(() => {
+    input.close()
+  })
+
+  midi.send(MK4_MIDI, 0xfa)
+  midi.send(MK4_MIDI, 0xfc)
+  // Clock, continue and a byte that is nothing on its own.
+  midi.send(MK4_MIDI, 0xf8)
+  midi.send(MK4_MIDI, 0xfb)
+  midi.send(MK4_MIDI, 0x90)
+  t.deepEqual(controlsOf(events), ['play 127', 'play 0', 'stop 127', 'stop 0'])
+})
+
+test('start and stop mean nothing on a device whose profile has no such buttons', (t) => {
+  const midi = fakeMidi('CASIO USB-MIDI', LAUNCHKEY_MK3_49.port)
+  const { input, events } = listening(midi)
+  t.teardown(() => {
+    input.close()
+  })
+
+  midi.send('CASIO USB-MIDI', 0xfa)
+  midi.send(LAUNCHKEY_MK3_49.port, 0xfa)
+  t.deepEqual(events, [])
+})
+
+test('the buttons of an MPK mini IV come from its second port, and nothing else does', (t) => {
+  const midi = fakeMidi(MPK_MIDI, MPK_DAW, 'MPK mini IV Plugin Port')
+  const { input, events, heard } = listening(midi)
+  t.deepEqual(input.devices, ['MPK mini IV'])
+  t.deepEqual(midi.openNames(), [MPK_MIDI, MPK_DAW])
+  // A pad, a knob that says which way it turned, the mod wheel, a pedal.
+  midi.send(MPK_DAW, 0x99, 36, 100)
+  midi.send(MPK_DAW, 0xb0, 24, 1)
+  midi.send(MPK_DAW, 0xb0, 1, 64)
+  midi.send(MPK_DAW, 0xb0, 64, 127)
+  t.deepEqual(events, [])
+  midi.send(MPK_DAW, 0xb0, 77, 127)
+  t.deepEqual(controlsOf(events), ['record 127', 'record 0'])
+  // Let go of by a unit that says so: no news.
+  midi.send(MPK_DAW, 0xb0, 77, 0)
+  t.is(events.length, 2)
+  midi.send(MPK_MIDI, 0x99, 36, 100)
+  midi.send(MPK_MIDI, 0xb0, 24, 90)
+  t.deepEqual(heard().slice(2), ['noteOn 36', 'control'])
+  t.is(controlsOf(events).at(-1), '1 90')
+  input.close()
+  t.is(midi.inputs(), 0)
+})
+
+test("an MPK mini IV's button port can come and go on its own", (t) => {
+  const midi = fakeMidi(MPK_MIDI)
+  const { input, changes } = listening(midi)
+  midi.ports.push(MPK_DAW)
+  input.look()
+  t.deepEqual(midi.openNames(), [MPK_MIDI, MPK_DAW])
+  midi.ports.pop()
+  input.look()
+  t.deepEqual(midi.openNames(), [MPK_MIDI])
+  t.deepEqual(changes, [])
+  midi.ports.push(MPK_DAW)
+  input.look()
+  midi.ports.length = 0
+  input.look()
+  t.deepEqual(midi.openNames(), [])
+  input.close()
+  t.is(midi.inputs(), 0)
+})
+
+test('the button port is left alone when the buttons are not wanted, when it is taken, and with two of one device', (t) => {
+  const notWanted = fakeMidi(MPK_MIDI, MPK_DAW)
+  const pads = listening(notWanted, 'auto:pads')
+  t.deepEqual(notWanted.openNames(), [MPK_MIDI])
+  pads.input.close()
+
+  const taken = fakeMidi(MPK_MIDI, MPK_DAW)
+  taken.busy.add(MPK_DAW)
+  const busy = listening(taken)
+  const tries = taken.tries()
+  busy.input.look()
+  t.is(taken.tries(), tries)
+  t.deepEqual(busy.input.problems, [])
+  t.deepEqual(taken.openNames(), [MPK_MIDI])
+  busy.input.close()
+  t.is(taken.inputs(), 0)
+
+  const two = fakeMidi(MPK_MIDI, MPK_DAW, MPK_MIDI, MPK_DAW)
+  const both = listening(two)
+  t.deepEqual(two.openNames(), [MPK_MIDI, MPK_MIDI])
+  both.input.close()
+  t.is(two.inputs(), 0)
+})

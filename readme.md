@@ -838,32 +838,36 @@ input?.show({
 
 Yours isn't here? [Request it](https://music.griffen.codes/midi#request): the page listens to your device and fills in the issue for you.
 
-Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. None needs a DAW mode, and nothing is sent to the device, except to a Launchkey MK3 by an app that [shows something on it](#a-controllers-screen-and-pads).
+Any MIDI device plays. These are also known by the names of their ports (`MIDI_PROFILES`, `midiProfile(name)`), so their pads and controls are told apart and their ports for a DAW are left alone. A profile describes the device with its factory settings. None needs a DAW mode, except for the KeyLab Essential mk3's buttons, and nothing is sent to the device, except to a Launchkey MK3 by an app that [shows something on it](#a-controllers-screen-and-pads).
 
 **Only a Launchkey MK3 49 has been checked on the device**, on a Mac: its port names, keys, pads, knobs, faders, wheels and buttons. The buttons under its faders sent nothing, and capture, stop solo mute, device select and device lock weren't tried. Everything else comes from documents, the makers' own where they give it, and other programs' scripts; each profile lists its own in `sources`.
 
 | Device                                          | Pads              | Controls named                      | Checked on the device |
 | ----------------------------------------------- | ----------------- | ----------------------------------- | --------------------- |
 | Novation Launchkey MK3                          | Channel 10        | Knobs, faders, buttons              | The 49, as above      |
-| Novation Launchkey MK1, MK2, MK4                | Channel 10        | Knobs, faders, buttons              | No                    |
+| Novation Launchkey MK4                          | Channel 10        | Knobs, faders, buttons              | No                    |
+| Novation Launchkey MK1, MK2                     | Channel 10        | Knobs, faders, buttons              | No                    |
 | Novation Launchkey Mini, Mini MK3, Mini MK4     | Channel 10        | Knobs, some buttons                 | No                    |
 | Novation FLkey                                  | Channel 10        | Knobs, faders                       | No                    |
 | Novation Launchpad                              | All of it         |                                     | No                    |
 | Novation Launch Control XL (not the 3)          | Its buttons       | Knobs, faders, arrow buttons        | No                    |
 | Akai MPK mini MK3, MPK mini Plus                | Channel 10        | Knobs, the Plus's transport buttons | No                    |
-| Akai MPK mini IV                                | Channel 10 \*     | Mod wheel                           | No                    |
+| Akai MPK mini IV                                | Channel 10        | Knobs, buttons                      | No                    |
 | Akai MPD218, other MPDs                         | All of it         | The MPD218's knobs                  | No                    |
 | Akai LPD8 (the first)                           | All of it         | Knobs                               | No                    |
 | Akai APC Key 25 mk2                             | A port of its own |                                     | No                    |
 | Arturia MiniLab 3                               | Channel 10        | Knobs, faders, transport buttons    | No                    |
-| Arturia KeyLab Essential                        | Channel 10        | Mod wheel                           | No                    |
+| Arturia KeyLab Essential mk3                    | Channel 10        | Knobs, faders, buttons              | No                    |
+| Arturia KeyLab mk3                              | Channel 10        | Knobs, faders                       | No                    |
+| Arturia KeyLab Essential (the first)            | Channel 10        | Mod wheel                           | No                    |
 | Arturia KeyLab mkII                             | Channel 10 \*     | Mod wheel                           | No                    |
 | Arturia BeatStep (not the Pro)                  | All of it         | Knobs                               | No                    |
-| Arturia KeyStep, KeyStep 37                     | None              | The 37's knobs                      | No                    |
+| Arturia KeyStep, KeyStep 37, KeyStep 37 mk2     | None              | The 37s' knobs                      | No                    |
 | M-Audio Oxygen Pro, Oxygen MKV                  | Channel 10 \*     | Mod wheel                           | No                    |
 | M-Audio Keystation MK3                          | None              | Mod wheel                           | No                    |
 | Alesis V49 MKII                                 | Channel 10 \*     | Mod wheel                           | No                    |
 | Nektar Impact LX+, GX                           | Count as keys     | Mod wheel                           | No                    |
+| Native Instruments Kontrol S MK3                | None              | Knobs, the 8 above the screen       | No                    |
 | Native Instruments Komplete Kontrol A, M, S MK2 | None              | Knobs, the S series' buttons        | No                    |
 | Roland A-49                                     | None              | Knobs                               | No                    |
 | Roland SPD-SX                                   | All of it         |                                     | No                    |
@@ -875,7 +879,11 @@ Any MIDI device plays. These are also known by the names of their ports (`MIDI_P
 - With any other device, notes on channel 10 are pads and the rest are keys, and only the modulation wheel is named. Its other knobs and faders still arrive, as controls without a name.
 - Many controllers keep presets that change what they send, and a profile fits only the factory settings. Those whose documents don't say what their knobs send, or whose presets differ too much, have only their ports and pads known.
 - Pads on the keys' channel can't be told from keys. The Impact LX+ comes that way, and a MPK mini MK2 is reported to. Set the pads to channel 10 on the device to tell them apart.
-- A few devices need a setting first: the Komplete Kontrol its MIDI mode, and the SPD-SX its USB mode set to audio and MIDI.
+- A few devices need a setting first: the Kontrol S MK3 and the Komplete Kontrol their MIDI mode, the KeyStep 37 mk2 its MIDI CC button lit, and the SPD-SX its USB mode set to audio and MIDI.
+- The MPK mini IV's knobs need one of its plug-in or user presets, as in its DAW preset they only say which way they turn. Its buttons are on its DAW port, so an app that listens to the buttons opens that port too and takes nothing else from it. They were read in the DAW preset, and nobody has written down what they do in the others. They only say that they were pressed, so holding Undo is the same as a short press, and its one Play/Stop button plays but doesn't stop. The buttons marked - and + count as the track buttons.
+- The KeyLab Essential mk3's knobs, faders and pads work in a user program and in its DAW program. Its buttons are known only in the DAW program: press Prog until the screen says so.
+- Play and Stop on a Launchkey MK4 send MIDI's own start and stop messages, which count as its buttons. Its screen and pad colors aren't used: Novation's guide doesn't say whether every app that shares the keyboard hears of the mode they need.
+- No document gives what these send, so they aren't named: the KeyLab mk3's buttons, and the Kontrol S MK3's transport buttons.
 - The APC Key 25 mk2's pads are on a port for Live that `auto` leaves out. `--midi "apc key 25 mk2 control"` listens to it instead of the keys.
 - Chords played from a Launchkey's or FLkey's pads in a chord mode count as keys.
 

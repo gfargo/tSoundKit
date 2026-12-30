@@ -3,9 +3,10 @@ import type { MidiLightsProfile } from './midi-lights.js'
 /**
 What common MIDI controllers send, so an app can tell a keyboard's keys from
 its pads and say which knob was turned. Each is matched by the name of its
-port and describes the device as it starts up, with its factory settings:
-nothing here needs a DAW. Nothing is sent to it either, unless its profile has
-`lights` and the app shows something on it (see `midi-lights.ts`).
+port and describes the device as it starts up, with its factory settings, or in
+the mode its profile names: nothing here needs a DAW. Nothing is sent to it
+either, unless its profile has `lights` and the app shows something on it (see
+`midi-lights.ts`).
 
 Each profile lists the documents it was read from; one that only says every
 note comes from a pad, as its maker sells it as a pad grid, has none. Only a
@@ -46,6 +47,11 @@ export type MidiControlGroup = {
   Controller numbers of a row, from the left, or by name.
   */
   readonly controllers: readonly number[] | Readonly<Record<string, number>>
+  /**
+  For buttons that say they were pressed and not that they were let go of: each
+  press is handed on as both, or it would count as held.
+  */
+  readonly pressOnly?: true
 }
 
 export type MidiProfile = {
@@ -68,6 +74,16 @@ export type MidiProfile = {
   The first that matches names the control.
   */
   readonly controls: readonly MidiControlGroup[]
+  /**
+  Matches the port its buttons are on, for one that has them on another than
+  the one to play from. Nothing but the buttons in `controls` is taken from it.
+  */
+  readonly buttonPort?: RegExp
+  /**
+  Its Play and Stop send MIDI's own start and stop messages, which have no
+  channel or number. They count as the `play` and `stop` in `controls`.
+  */
+  readonly startStop?: true
   /**
   How to reach its screen and the lights of its pads, for one whose second
   port, which `skip` matches, gives them to a program.
@@ -107,6 +123,17 @@ The second port of other makers' controllers, by what the system calls it.
 */
 const SECOND_PORT = /\bmidi ?in ?2\b|\bport ?2\b| \d+:1$/iv
 
+/**
+The Launchkey MK4's Play and Stop. The numbers are those of its DAW mode: on
+the port to play from it sends MIDI's start and stop messages instead.
+*/
+const LAUNCHKEY_MK4_START_STOP: MidiControlGroup = {
+  kind: 'button',
+  channel: LAUNCHKEY_BUTTON_CHANNEL,
+  controllers: { play: 115, stop: 116 },
+  pressOnly: true,
+}
+
 const NOVATION = 'https://fael-downloads-prod.focusrite.com/customer/prod'
 const INMUSIC = 'https://cdn.inmusicbrands.com'
 const ARTURIA = 'https://dl.arturia.net/products'
@@ -118,16 +145,27 @@ const NOVATION_HELP = 'https://support.novationmusic.com/hc/en-gb/articles'
 const LAUNCHKEY_MK4_SOURCES = [
   `${NOVATION}/downloads/launchkey_mk4_programmer_s_reference_guide_v2_en.pdf`,
   `${NOVATION}/downloads/launchkey_mk4_49_user_guide_v3_en.pdf`,
+  'https://userguides.novationmusic.com/hc/en-gb/articles/23754923378066',
   `${NOVATION_HELP}/20229018847506-Launchkey-MK4-Components-Guide`,
   `${NOVATION_HELP}/20499018257554-Launchkey-MK4-FL-Studio-Setup`,
 ]
+
+/**
+What the nine knobs and nine faders of Arturia's bigger keyboards send in a
+user program that wasn't changed.
+*/
+const KEYLAB_KNOBS: readonly number[] = [74, 71, 76, 77, 93, 18, 19, 16, 17]
+const KEYLAB_FADERS: readonly number[] = [73, 75, 79, 72, 80, 81, 82, 83, 85]
 
 export const MIDI_PROFILES: readonly MidiProfile[] = [
   {
     name: 'Launchkey Mini MK4',
     match: /launchkey (?:mini\b.+\bmk4|mk4 mini)\b/iv,
     skip: LAUNCHKEY_DAW,
+    startStop: true,
     controls: [
+      // Stop is Shift and Play.
+      LAUNCHKEY_MK4_START_STOP,
       {
         kind: 'button',
         channel: LAUNCHKEY_BUTTON_CHANNEL,
@@ -178,8 +216,12 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     match:
       /\blaunchkey\b.+\bmk4\b|\blkmk4\b|\blaunchkey \d\d (?:midi|daw) (?:in|out)\b/iv,
     skip: LAUNCHKEY_DAW,
+    // Its screen and pad colors need its DAW mode, as the MK3's do. The guide
+    // doesn't say whether every app that shares the keyboard hears of that
+    // mode, and one that didn't would lose the pads, so it has no `lights`.
+    startStop: true,
     controls: [
-      // Play and Stop send MIDI's own start and stop messages instead.
+      LAUNCHKEY_MK4_START_STOP,
       {
         kind: 'button',
         channel: LAUNCHKEY_BUTTON_CHANNEL,
@@ -380,13 +422,47 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     ],
   },
   {
-    // Its guide gives the ports, but not what the knobs send.
+    // Akai's guides give the ports and what each part is for, and only one of
+    // the numbers. The rest is from Ableton's and Bitwig's scripts and from
+    // three projects that listened to the keyboard or read its firmware. They
+    // agree on the numbers. Whether a button says it was let go of they don't:
+    // it said nothing when listened to.
     name: 'MPK mini IV',
     match: /\bmpk mini iv\b/iv,
     skip: /\bdaw\b|\bplugin\b|\bsoftware\b|\bdin\b|\bmidiin\d\b| \d+:[1-4]$/iv,
-    controls: [MOD_WHEEL],
+    buttonPort: /\bdaw\b|\bmidiin2\b| \d+:1$/iv,
+    controls: [
+      // On the port to play from, in its plug-in and user presets. In its DAW
+      // preset they are on the DAW's port, where they say which way they turn
+      // and not where they are, so those aren't taken.
+      { kind: 'knob', channel: 0, controllers: row(24, 8) },
+      {
+        kind: 'button',
+        channel: 0,
+        pressOnly: true,
+        controllers: {
+          undo: 73,
+          loop: 74,
+          // Play and Stop are one button here.
+          play: 76,
+          record: 77,
+          overdub: 78,
+          // Printed - and +, with < Bank > above. Nothing on it is for
+          // tracks, so what these two do here is our choice.
+          'track left': 80,
+          'track right': 81,
+          tap: 82,
+        },
+      },
+      MOD_WHEEL,
+    ],
     sources: [
       `${INMUSIC}/akai/mpk-mini-4/guides/MPK%20mini%20IV%20-%20User%20Guide%20-%20v1.4.pdf`,
+      'https://github.com/gluon/AbletonLive12_MIDIRemoteScripts/tree/main/MPK_mini_IV',
+      'https://github.com/bitwig/bitwig-extensions/tree/main/src/main/java/com/bitwig/extensions/controllers/akai/mpkmk4',
+      'https://github.com/bxshi/melodee-mpk-mini-4/blob/HEAD/docs/PROTOCOL.md',
+      'https://github.com/giusmarci/open-mpk4/blob/HEAD/docs/hardware/hardware-map.md',
+      'https://github.com/jamesccupps/mpk-mini-iv-tools/blob/HEAD/PROTOCOL.md',
     ],
   },
   {
@@ -469,15 +545,70 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
     ],
   },
   {
-    // The documents don't give the knobs and faders of either model.
+    // Two of its programs, which share no number: a user program as it comes,
+    // and the DAW program, picked with Prog on the keyboard. Only the second
+    // is known to send the buttons. Its pads are on channel 11 there.
+    name: 'KeyLab Essential mk3',
+    match: /\b(?:keylab|kl) essential\b.+\bmk3\b/iv,
+    skip: /\bdaw\b|\bmidi ?in2\b|\bdin ?thru\b|\bmcu\b|\bhui\b|\balv\b/iv,
+    pads: [9, 10],
+    controls: [
+      { kind: 'knob', controllers: KEYLAB_KNOBS },
+      { kind: 'fader', controllers: KEYLAB_FADERS },
+      { kind: 'knob', channel: 0, controllers: row(96, 9) },
+      { kind: 'fader', channel: 0, controllers: row(105, 9) },
+      {
+        kind: 'button',
+        channel: 0,
+        controllers: {
+          stop: 20,
+          play: 21,
+          record: 22,
+          tap: 23,
+          loop: 24,
+          rewind: 25,
+          forward: 26,
+          metronome: 27,
+          save: 40,
+          quantise: 41,
+          undo: 42,
+          redo: 43,
+        },
+      },
+      MOD_WHEEL,
+    ],
+    sources: [
+      `${ARTURIA}/keylab-essential-49-mk3/manual/keylab-essential-mk3_Manual_1_1_6_EN.pdf`,
+      'https://support.spectrasonics.net/manual/Omnisphere3HW/3/en/topic/setting-up-the-keylab-essential-88-mk3',
+      'https://github.com/kalexis1994/rfcontroller-arturia-keylab-essential-mk3/blob/HEAD/controller/MIDI-MAP.md',
+      'https://github.com/bitwig/bitwig-extensions/tree/main/src/main/java/com/bitwig/extensions/controllers/arturia/keylab/essentialMk3',
+    ],
+  },
+  {
+    // The documents don't give its knobs and faders.
     name: 'KeyLab Essential',
     match: /\bkeylab essential\b|\bkl essential\b/iv,
     skip: /\bdaw\b|\bmidi ?in2\b|\bdin ?thru\b|\bmcu\b|\bhui\b|\balv\b/iv,
     controls: [MOD_WHEEL],
     sources: [
       `${ARTURIA}/keylab-essential-49/manual/keylab-essential_Manual_1_0_0_EN.pdf`,
-      `${ARTURIA}/keylab-essential-49-mk3/manual/keylab-essential-mk3_Manual_1_1_6_EN.pdf`,
       `${ARTURIA_HELP}/4405741101458-KeyLab-Essential-General-Questions`,
+    ],
+  },
+  {
+    // As its user programs come. Its buttons are for a DAW in every program
+    // and on the DAW's port, and the manual doesn't give what they send.
+    name: 'KeyLab mk3',
+    match: /\bkeylab \d\d mk3\b/iv,
+    skip: /\bdaw\b|\bmidi ?in2\b| \d+:1$/iv,
+    controls: [
+      { kind: 'knob', controllers: KEYLAB_KNOBS },
+      { kind: 'fader', controllers: KEYLAB_FADERS },
+      MOD_WHEEL,
+    ],
+    sources: [
+      `${ARTURIA}/keylab-49-mk3/manual/keylab-mk3_Manual_1_0_2_EN.pdf`,
+      `${ARTURIA_HELP}/15604245986460-KeyLab-mk3-General-Questions`,
     ],
   },
   {
@@ -505,6 +636,25 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
       },
     ],
     sources: [`${ARTURIA}/beatstep/manual/BeatStep_Manual_1_0_1_EN.pdf`],
+  },
+  {
+    // Its knobs send these once its MIDI CC button is lit, in four banks. A
+    // picture in the manual has 79 where its text has 97.
+    name: 'KeyStep 37 mk2',
+    match: /\bkeystep 37 mk ?(?:2|ii)\b/iv,
+    pads: [],
+    controls: [
+      {
+        kind: 'knob',
+        controllers: [
+          16, 17, 18, 19, 74, 71, 76, 77, 73, 75, 97, 72, 80, 81, 82, 83,
+        ],
+      },
+      MOD_WHEEL,
+    ],
+    sources: [
+      `${ARTURIA}/keystep-37-mk2/manual/keystep-37-mk2_Manual_1_1_0_EN.pdf`,
+    ],
   },
   {
     // The KeyStep Pro has a drum track, so it follows the usual rule.
@@ -578,6 +728,29 @@ export const MIDI_PROFILES: readonly MidiProfile[] = [
       'https://img.audiomania.ru/data/nektar_se61.pdf',
       'https://m.media-amazon.com/images/I/81QF6BkOvNL.pdf',
       'https://hookup.co.jp/assets/upload/support/attachments/2017/07/6274/Nektar-DAW-Integration-for-Impact-GX49-and-61_JP.pdf',
+    ],
+  },
+  {
+    // In its MIDI mode, with the template it comes with. It has no pads. Its
+    // transport buttons speak to NI's software and to a DAW, and no document
+    // gives a MIDI number for them. The names of the third port and of the
+    // extra one that MIDI 2.0 adds are from NI's forum.
+    name: 'Kontrol S MK3',
+    match: /\bkontrol s\d\d mk3\b/iv,
+    skip: /\bdaw\b|\bmidi ?in[23]\b|\bext\b|\(midi\)|\bmidi 2\.0\b| #\d$| \d+:[1-9]$/iv,
+    pads: [],
+    controls: [
+      // The second eight are on its second page.
+      { kind: 'knob', controllers: row(14, 16) },
+      { kind: 'button', controllers: row(112, 8) },
+      MOD_WHEEL,
+    ],
+    sources: [
+      'https://docs.native-instruments.com/online-guides/kontrol-s-mk3-manual/en/midi-mode',
+      `${NI}/komplete_kontrol/Kontrol_S_Series_MK3_Manual_English_270924.pdf`,
+      'https://downloads.bitwig.com/extensions/Kontrol_S-Series_Mk3.pdf',
+      'https://community.native-instruments.com/discussion/50372',
+      'https://community.native-instruments.com/discussion/49554',
     ],
   },
   {
@@ -675,29 +848,76 @@ export const midiControl = (
   controller: number
 ): MidiControl | undefined => {
   for (const group of (profile ?? UNKNOWN).controls) {
-    if (group.channel !== undefined && group.channel !== channel) {
-      continue
-    }
-
-    const { kind, controllers } = group
-    if (isRow(controllers)) {
-      const index = controllers.indexOf(controller)
-      if (index !== -1) {
-        return { kind, number: index + 1 }
-      }
-
-      continue
-    }
-
-    const named = Object.entries(controllers).find(
-      ([, number]) => number === controller
-    )
-    if (named) {
-      return { kind, name: named[0] }
+    const control = controlIn(group, channel, controller)
+    if (control) {
+      return control
     }
   }
 
   return undefined
+}
+
+/**
+Whether what sends this controller number only says that it was pressed.
+*/
+export const isPressOnly = (
+  profile: MidiProfile | undefined,
+  channel: number,
+  controller: number
+): boolean =>
+  profile?.controls.find((group) => controlIn(group, channel, controller))
+    ?.pressOnly ?? false
+
+const START = 0xfa
+const STOP = 0xfc
+
+/**
+MIDI's start or stop message as the press of the button that sent it, on a
+device whose profile says so. Any other message as it is.
+*/
+export const readStartStop = (
+  profile: MidiProfile | undefined,
+  bytes: ArrayLike<number>
+): ArrayLike<number> => {
+  const status = bytes[0]
+  if (
+    bytes.length !== 1 ||
+    profile?.startStop === undefined ||
+    (status !== START && status !== STOP)
+  ) {
+    return bytes
+  }
+
+  const name = status === START ? 'play' : 'stop'
+  for (const { kind, channel = 0, controllers } of profile.controls) {
+    const number =
+      kind === 'button' && !isRow(controllers) ? controllers[name] : undefined
+    if (number !== undefined) {
+      return [0xb0 + channel, number, 127]
+    }
+  }
+
+  return bytes
+}
+
+const controlIn = (
+  { kind, channel: only, controllers }: MidiControlGroup,
+  channel: number,
+  controller: number
+): MidiControl | undefined => {
+  if (only !== undefined && only !== channel) {
+    return undefined
+  }
+
+  if (isRow(controllers)) {
+    const index = controllers.indexOf(controller)
+    return index === -1 ? undefined : { kind, number: index + 1 }
+  }
+
+  const named = Object.entries(controllers).find(
+    ([, number]) => number === controller
+  )
+  return named && { kind, name: named[0] }
 }
 
 const isRow = (
