@@ -24,6 +24,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { MAC_PLAYER_VARIABLE } from './players.js'
 
 // Scenes.
 
@@ -538,6 +539,8 @@ export const sceneEnvironment = (
   return {
     HOME: home,
     TSOUNDKIT_UPDATES: 'off',
+    // It isn't on PATH, so the silent players there wouldn't replace it.
+    [MAC_PLAYER_VARIABLE]: 'off',
     XDG_CONFIG_HOME: path.join(home, 'config'),
     XDG_DATA_HOME: path.join(home, 'data'),
     XDG_STATE_HOME: path.join(home, 'state'),

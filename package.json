@@ -88,7 +88,8 @@
   "files": [
     "dist",
     "!dist/test",
-    "changelog.md"
+    "changelog.md",
+    "native"
   ],
   "keywords": [
     "audio",
