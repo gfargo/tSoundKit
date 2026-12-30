@@ -46,8 +46,10 @@ export type MidiShow = {
   /**
   What the player picks with the buttons, such as the sound's name. When it
   changes, the second line shows it for a moment, whatever else that says.
+  With several, such as the sound and the loop, the one that changed shows. An
+  empty one never does.
   */
-  readonly picked?: string
+  readonly picked?: string | readonly string[]
   /**
   Colors for the pads, by the note each plays. One without a color is off.
   Only an app that listens to the pads has them; without `pads` they are all
@@ -213,7 +215,11 @@ The screen and lights of one controller. `MidiInput` makes one for each.
 */
 export class MidiLights {
   private screen: readonly [string, string] | undefined
-  private picked: string | undefined
+  private picked: readonly string[] = []
+  /**
+  The one of them that changed last.
+  */
+  private lastPicked = ''
   /**
   Runs while the second line shows what was picked.
   */
@@ -267,7 +273,11 @@ export class MidiLights {
     }
 
     if (picked !== undefined) {
-      this.showPicked(screenText(picked))
+      this.showPicked(
+        (typeof picked === 'string' ? [picked] : picked).map((each) =>
+          screenText(each)
+        )
+      )
     }
 
     if (pads !== undefined && !isSame(pads, this.pads)) {
@@ -510,17 +520,22 @@ export class MidiLights {
   Show what was just picked, for a moment. The first is what the app started
   with, so it isn't news, and neither is one the screen says already.
   */
-  private showPicked(picked: string): void {
+  private showPicked(picked: readonly string[]): void {
     const before = this.picked
     this.picked = picked
-    if (before === undefined || before === picked) {
+    const changed = picked.find(
+      (each, index) => before[index] !== undefined && each !== before[index]
+    )
+    if (changed === undefined || changed === '') {
       return
     }
 
     this.stopShowingPicked()
-    if (this.screen?.[1] === picked) {
+    if (this.screen?.[1] === changed) {
       return
     }
+
+    this.lastPicked = changed
 
     this.pickedTimer = setTimeout(() => {
       this.stopShowingPicked()
@@ -560,7 +575,7 @@ export class MidiLights {
     const [name, status] = this.screen
     this.writeScreen([
       name,
-      this.pickedTimer === undefined ? status : (this.picked ?? status),
+      this.pickedTimer === undefined ? status : this.lastPicked,
     ])
   }
 

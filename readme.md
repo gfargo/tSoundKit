@@ -110,6 +110,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/set-picker`  | The sample-set picker every app shows: the list, why a set can't play, and what to do when there are none                                                       |
 | `@gfargo/tsoundkit/looper`      | The loop recorder the keyboard apps share: count in, record, close on whole bars, overdub, take back and bring back notes and layers, and stay on the beat grid |
 | `@gfargo/tsoundkit/loop-file`   | Keep the loop between sessions: its file format, saving as you go, and a lock so two copies of an app never write over each other                               |
+| `@gfargo/tsoundkit/loop-text`   | What the apps with several loops say as one is picked, copied or captured                                                                                       |
 
 ## Streaming sound to a player
 
@@ -819,7 +820,7 @@ input?.show({
 
 - Call it whenever something changes. What is left out stays, and what is the same isn't sent again. A device plugged in later gets it too.
 - `appScreen('tDrums', { recording, playing, idle: kitName })` makes the two lines as every app writes them.
-- `picked` is what the player chooses with the buttons, such as the sound's name. When it changes, the second line shows it for a moment, even while that says something else.
+- `picked` is what the player chooses with the buttons, such as the sound's name. When it changes, the second line shows it for a moment, even while that says something else. Give it a list for several, such as the sound and the loop, and the one that changed shows.
 - `input.turned(device, 'Cutoff', '62%')` shows what a knob just did, for a moment, in place of the plain number the controller writes. The app that hears the knob calls it each time. In a jam it shows whichever app has the screen, and that app writes its own lines again after.
 - `pads` takes any `Map` of a MIDI note to a `PadColor`. A pad without one is off, and a pad that is held is white. An app that plays from the pads and gives no colors gets them all in blue.
 - In a jam only the active app has the screen, and only apps that listen to the pads color them.
@@ -1175,6 +1176,7 @@ const looper = new Looper(engine, { loops: 4 })
 looper.pickLoop(1) // 'next-bar' while a loop plays, otherwise 'now'
 looper.nextLoop // 1 until that bar, then undefined
 looper.copyLoop() // into the next empty one, which plays on: 2
+looper.copyLoop({ to: 3 }) // or into this one, if it's empty
 looper.isEmptyLoop(3) // true
 
 looper.capture() // { result: 'layer', notes: 9 }

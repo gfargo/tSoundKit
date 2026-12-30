@@ -1198,14 +1198,24 @@ export class Looper<Sound = never> {
 
   /**
   Copy the loop into the next empty one and go on with the copy, playing or
-  not, right where it is. The one it was copied from stays as it is. Returns
-  the copy's place, or undefined with nothing to copy or no empty loop left.
+  not, right where it is, or into the loop at `to`. The one it was copied from
+  stays as it is. Returns the copy's place, or undefined with nothing to copy
+  or no empty loop there: a loop with notes is never written over.
   */
-  copyLoop(heard = this.heard): number | undefined {
+  copyLoop({
+    to: wanted,
+    heard = this.heard,
+  }: { to?: number; heard?: number } = {}): number | undefined {
     const { loopCount, loopIndex } = this
-    const to = Array.from({ length: loopCount - 1 }, (_, step) =>
-      wrap(loopIndex + 1 + step, loopCount)
-    ).find((index) => this.isEmptyLoop(index))
+    const places =
+      wanted === undefined
+        ? Array.from({ length: loopCount - 1 }, (_, step) =>
+            wrap(loopIndex + 1 + step, loopCount)
+          )
+        : [wanted]
+    const to = places.find(
+      (index) => index < loopCount && this.isEmptyLoop(index)
+    )
     if (to === undefined || this.layerCount === 0) {
       return undefined
     }

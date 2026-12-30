@@ -187,6 +187,22 @@ test('what was just picked shows for a moment, whatever else it says', async (t)
   input.close()
 })
 
+test('of several things picked, the one that changed shows', async (t) => {
+  const key = fakeLaunchkey()
+  const { input } = key.open({ lightsOptions: { startMs: 0, pickedMs: 60 } })
+  const screen = ['tPiano', '> playing'] as const
+  input.show({ screen, picked: ['organ', 'Loop 1', ''] })
+  t.true(await until(() => key.screen[1] === '> playing'))
+  input.show({ screen, picked: ['organ', 'Loop 2', ''] })
+  t.is(key.screen[1], 'Loop 2')
+  input.show({ screen, picked: ['organ', 'Loop 2', '3 layers'] })
+  t.is(key.screen[1], '3 layers')
+  t.true(await until(() => key.screen[1] === '> playing'))
+  input.show({ screen, picked: ['organ', 'Loop 2', ''] })
+  t.is(key.screen[1], '> playing')
+  input.close()
+})
+
 test('pads and buttons play from the second port', (t) => {
   const key = fakeLaunchkey()
   const { input, events } = key.open()
