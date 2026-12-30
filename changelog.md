@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/gfargo/tSoundKit/compare/v0.41.0...v0.41.1) (2026-12-30)
+
+
+### 🐞 Bug Fixes
+
+* get macOS's MIDI service up before an app opens MIDI ([#216](https://github.com/gfargo/tSoundKit/issues/216)) ([34f1800](https://github.com/gfargo/tSoundKit/commit/34f1800feac7bed222bf54d43cae7445e1390990))
+
 ## [0.41.0](https://github.com/gfargo/tSoundKit/compare/v0.40.0...v0.41.0) (2026-12-30)
 
 
