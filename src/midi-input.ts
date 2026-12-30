@@ -13,6 +13,7 @@ import {
 } from './midi-profiles.js'
 import { checkAway, RESUME_SIGNAL_MS, watchResume } from './resume-watch.js'
 import { SideButtons } from './side-buttons.js'
+import { wakeMidi } from './wake-midi.js'
 
 export {
   MIDI_PROFILES,
@@ -1412,6 +1413,10 @@ export type OpenMidiInputOptions = MidiInputOptions & {
   Whether this machine has MIDI at all. Only for tests.
   */
   hasMidi?: () => boolean
+  /**
+  Gets the system's MIDI service up first, and lets go of it. Only for tests.
+  */
+  wake?: () => Promise<(() => void) | undefined>
 }
 
 /**
@@ -1469,6 +1474,7 @@ mentioned.
 export const openMidiInput = async ({
   load = loadDriver,
   hasMidi = machineHasMidi,
+  wake = load === loadDriver ? wakeMidi : async () => () => undefined,
   ...options
 }: OpenMidiInputOptions = {}): Promise<{
   input?: MidiInput
@@ -1488,6 +1494,14 @@ export const openMidiInput = async ({
       : {}
   }
 
+  const letGo = await wake()
+  if (letGo === undefined) {
+    return {
+      problem:
+        "MIDI: macOS's MIDI service didn't start, so MIDI devices can't play. Start the app again to retry",
+    }
+  }
+
   let input: MidiInput
   try {
     const driver = await load()
@@ -1500,6 +1514,8 @@ export const openMidiInput = async ({
             "MIDI: couldn't load @julusian/midi, so MIDI devices can't play",
         }
       : {}
+  } finally {
+    letGo()
   }
 
   if (input.problems.length > 0) {
