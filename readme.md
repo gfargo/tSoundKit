@@ -708,7 +708,7 @@ writeNewFile(directory, `pattern-a-${fileStamp()}`, '.mid', bytes) // pattern-a-
 
 ## Playing from a MIDI keyboard
 
-`openMidiInput` listens to the MIDI devices plugged in, and connects to one plugged in later. It needs the native module `@julusian/midi`, an optional peer dependency: an app that takes MIDI lists it in its `optionalDependencies`, so an install where it can't be built or loaded still works, without MIDI.
+`openMidiInput` listens to the MIDI devices plugged in, and connects to one plugged in later. It needs the native module `@julusian/midi`, an optional peer dependency: an app that takes MIDI lists it in its `optionalDependencies`, so an install where it can't be built or loaded still works, without MIDI. On macOS it first makes sure the system's MIDI service is up, from a helper process: the native module ends the app when the service doesn't start in time.
 
 ```ts
 import { midiPart, openMidiInput } from '@gfargo/tsoundkit/midi-input'

@@ -447,6 +447,39 @@ test('no MIDI on the machine matters only when a device was asked for', async (t
   t.truthy(asked.problem)
 })
 
+test('MIDI is opened only once its service is up, which is then let go of', async (t) => {
+  const order: string[] = []
+  const midi = fakeMidi('Keys')
+  const options = {
+    async load() {
+      order.push('load')
+      return midi.driver
+    },
+    hasMidi: () => true,
+  }
+  const { input } = await openMidiInput({
+    ...options,
+    async wake() {
+      order.push('wake')
+      return () => {
+        order.push(`let go with ${midi.inputs()} open`)
+      }
+    },
+  })
+  t.deepEqual(order, ['wake', 'load', `let go with ${midi.inputs()} open`])
+  t.true(midi.inputs() > 0)
+  input!.close()
+
+  order.length = 0
+  const asleep = await openMidiInput({
+    ...options,
+    wake: async () => undefined,
+  })
+  t.is(asleep.input, undefined)
+  t.true(asleep.problem?.includes("didn't start"))
+  t.deepEqual(order, [])
+})
+
 test('a name nothing matches says what there is, and connects later', async (t) => {
   const midi = fakeMidi('KeyStep 37')
   const { input, problem } = await openMidiInput({
