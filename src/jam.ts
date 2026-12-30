@@ -4,6 +4,7 @@ import { terminalFocus } from './focus.js'
 import type { JamPort } from './jam-link.js'
 import type { MidiInput, MidiInputEvent } from './midi-input.js'
 import { midiProfile } from './midi-profiles.js'
+import { outputLevel, percent } from './output-level.js'
 
 export type { JamChange, JamPort } from './jam-link.js'
 
@@ -137,6 +138,24 @@ whoever starts the apps together.
 */
 export const FIRST_APP = 'TSOUNDKIT_ACTIVE'
 
+/**
+The variable that says which fader is an app's volume, from 1, for whoever
+starts the apps together. An app on its own has the first.
+*/
+export const FADER = 'TSOUNDKIT_FADER'
+
+/**
+The last of the nine is every app's.
+*/
+const EVERY_FADER = 9
+
+/**
+The knobs of an app that has none of its own: the first and the last of
+eight.
+*/
+const TONE_KNOB = 1
+const VOLUME_KNOB = 8
+
 export type JamButton = Exclude<MidiButton, 'previousApp' | 'nextApp'>
 
 /**
@@ -144,7 +163,7 @@ What it needs of the MIDI devices. One that can't follow the active app is
 always heard.
 */
 export type JamInput = Pick<MidiInput, 'listen'> &
-  Partial<Pick<MidiInput, 'followsActive' | 'setActive'>>
+  Partial<Pick<MidiInput, 'followsActive' | 'setActive' | 'turned'>>
 
 export type FollowJamOptions = {
   /**
@@ -191,6 +210,17 @@ export type FollowJamOptions = {
   goes by the terminal, for an app drawn with `renderApp`.
   */
   readonly focus?: (listener: () => void) => () => void
+  /**
+  A fader, or a knob with `levelKnobs`, moved the app's volume or tone, which
+  is done by then: what to say of it, such as `Volume 64%`. Without this the
+  faders do nothing.
+  */
+  readonly level?: (text: string) => void
+  /**
+  For an app with no knobs of its own: the first turns the tone and the
+  eighth the volume.
+  */
+  readonly levelKnobs?: boolean
   readonly now?: () => number
   /**
   How long a button is held to count as held, in ms. Default 800.
@@ -250,6 +280,8 @@ export const followJam = ({
   held = {},
   stop,
   changed,
+  level,
+  levelKnobs = false,
   now = () => performance.now(),
   holdMs = HOLD_MS,
   environment = process.env,
@@ -277,9 +309,32 @@ export const followJam = ({
     holding = undefined
   }
 
+  const fader = Number(environment[FADER] ?? 1)
+  const setLevel = (event: MidiInputEvent) => {
+    if (level === undefined || event.type !== 'control') {
+      return
+    }
+
+    const { kind, number } = event.control ?? {}
+    const isVolume =
+      (kind === 'fader' && (number === EVERY_FADER || number === fader)) ||
+      (levelKnobs && kind === 'knob' && number === VOLUME_KNOB)
+    const isTone = levelKnobs && kind === 'knob' && number === TONE_KNOB
+    if (!isVolume && !isTone) {
+      return
+    }
+
+    const what = isVolume ? 'volume' : 'tone'
+    outputLevel[what] = event.value / 127
+    const value = percent(outputLevel[what])
+    input?.turned?.(event.device, `${app} ${what}`, value)
+    level(`${isVolume ? 'Volume' : 'Tone'} ${value}`)
+  }
+
   const stops = [
     input?.listen({
       event(event) {
+        setLevel(event)
         const button = midiButton(event)
         if (button === undefined) {
           if (holding !== undefined && buttonOf(event) === holding.button) {

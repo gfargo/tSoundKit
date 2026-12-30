@@ -30,6 +30,10 @@ export type RollNote = {
   length: number
   accent: boolean
   newest: boolean
+  /**
+  The one being edited: it stands out from the rest, over any other there.
+  */
+  picked?: boolean
 }
 
 /**
@@ -81,6 +85,11 @@ export const ROLL_GLYPHS = {
 What the roll's marks mean, for a help screen or a legend under the roll.
 */
 export const ROLL_LEGEND = `Piano roll: ${ROLL_GLYPHS.newestStart} a note of the newest layer, ${ROLL_GLYPHS.olderStart} an older one, ${ROLL_GLYPHS.newestAccent} a louder note.`
+
+/**
+The note being edited, which is in inverse video too.
+*/
+const PICKED_COLOR = 'magenta'
 
 const EPSILON = 1e-9
 
@@ -543,14 +552,18 @@ const markNotes = (
   rows: readonly RollRow[],
   { loopTicks, cells, ticksPerCell, playhead, shortest }: Grid,
   position: number | undefined
-): { marks: number[][]; lit: boolean[][] } => {
+): { marks: number[][]; lit: boolean[][]; picked: boolean[][] } => {
   const tick =
     playhead === undefined || position === undefined
       ? undefined
       : position * loopTicks
   const marks = rows.map(() => Array.from({ length: cells }, () => 0))
   const lit = rows.map(() => Array.from({ length: cells }, () => false))
-  for (const note of notes) {
+  const picked = lit.map((row) => [...row])
+  // The picked one last, so that it is over the others.
+  for (const note of notes.toSorted(
+    (a, b) => Number(a.picked ?? false) - Number(b.picked ?? false)
+  )) {
     const row = rows.findIndex(
       ({ low, high }) => note.row >= low && note.row <= high
     )
@@ -566,15 +579,16 @@ const markNotes = (
       cells,
       ticksPerCell
     ).entries()) {
-      marks[row]![cell] = Math.max(
-        marks[row]![cell]!,
-        strength(index === 0, note.newest, note.accent)
-      )
+      const mark = strength(index === 0, note.newest, note.accent)
+      marks[row]![cell] = note.picked
+        ? mark
+        : Math.max(marks[row]![cell]!, mark)
+      picked[row]![cell] ||= note.picked ?? false
       lit[row]![cell] ||= playing
     }
   }
 
-  return { marks, lit }
+  return { marks, lit, picked }
 }
 
 /**
@@ -668,16 +682,21 @@ export const layoutRoll = (layout: RollLayout): RollCell[][] => {
     return [header, ...emptyRows(grid, height - 1, labelWidth, layout)]
   }
 
-  const { marks, lit } = markNotes(notes, rows, shape, position)
+  const { marks, lit, picked } = markNotes(notes, rows, shape, position)
   return [
     header,
     ...rows.map((row, index): RollCell[] => [
       ...labelCells(row, layout, labelWidth),
-      ...marks[index]!.map((mark, cell) =>
-        mark === 0
-          ? { ...grid[cell]! }
+      ...marks[index]!.map((mark, cell) => {
+        if (mark === 0) {
+          return { ...grid[cell]! }
+        }
+
+        const isPicked = picked[index]![cell] === true
+        return isPicked
+          ? { ...noteCell(mark, true, layout), color: PICKED_COLOR }
           : noteCell(mark, lit[index]![cell]!, layout)
-      ),
+      }),
     ]),
   ]
 }

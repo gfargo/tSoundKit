@@ -1,5 +1,6 @@
 import test from 'ava'
 import { parseLoop, serializeLoop, type LoopFormat } from '../loop-file.js'
+import { copyLoopNow } from '../loop-text.js'
 import { BAR_TICKS, Looper, PPQ, type LoopSettings } from '../looper.js'
 import { FakeEngine } from './loop-helpers.js'
 
@@ -122,8 +123,8 @@ test('a copy plays on where the loop is, and leaves the first as it was', (t) =>
   looper.play()
   const start = engine.frame + 96
   engine.advanceTo(start + BAR + BEAT)
-  t.is(looper.copyLoop(), 2, 'the next empty one')
-  t.is(looper.loopIndex, 2)
+  t.is(looper.copyLoop(), 1, 'right after it, with loop 2 moved over')
+  t.is(looper.loopIndex, 1)
   t.is(looper.state, 'playing')
   engine.advanceTo(start + 2 * BAR + BEAT)
   t.deepEqual(
@@ -135,6 +136,25 @@ test('a copy plays on where the loop is, and leaves the first as it was', (t) =>
   looper.stop()
   looper.pickLoop(0)
   t.deepEqual(midis(looper), [60])
+})
+
+test('a copy goes beside the loop, wherever the empty place is', (t) => {
+  const { looper } = newLooper()
+  looper.open({
+    ...loopOf(60),
+    slot: 1,
+    others: [
+      { slot: 2, ...loopOf(72) },
+      { slot: 3, ...loopOf(74) },
+    ],
+  })
+  t.is(copyLoopNow(looper), "Copied loop 1 to loop 2, and you're on the copy")
+  t.is(looper.loopIndex, 1)
+  const all = [0, 1, 2, 3].map((index) => {
+    looper.pickLoop(index)
+    return midis(looper)
+  })
+  t.deepEqual(all, [[60], [60], [72], [74]])
 })
 
 test('there is no copy of nothing, or with every loop full', (t) => {

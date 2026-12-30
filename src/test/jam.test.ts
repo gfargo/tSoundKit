@@ -3,8 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'ava'
-import { FIRST_APP, followJam, midiButton, type JamButton } from '../jam.js'
+import {
+  FADER,
+  FIRST_APP,
+  followJam,
+  midiButton,
+  type JamButton,
+} from '../jam.js'
 import { MidiInput } from '../midi-input.js'
+import { outputLevel } from '../output-level.js'
 import { joinSync, type JamChange, type SyncLink } from '../sync.js'
 import { delay } from '../testing.js'
 import { fakeMidi } from './fake-midi.js'
@@ -455,3 +462,41 @@ test.serial('Stop twice stops every app', async (t) => {
   t.is(synth!.buttons.length, 2)
   jam.quit()
 })
+
+test.serial(
+  'a fader is the volume, and knobs too in an app without its own',
+  (t) => {
+    const midi = fakeMidi(LAUNCHKEY)
+    const input = new MidiInput(midi.driver, { want: 'auto', pollMs: 60_000 })
+    const said: string[] = []
+    const leave = followJam({
+      app: 'tbass',
+      input,
+      button: () => undefined,
+      stop: () => undefined,
+      level(text) {
+        said.push(text)
+      },
+      levelKnobs: true,
+      environment: { [FADER]: '2' },
+    })
+    midi.send(LAUNCHKEY, 0xb0, 71, 0)
+    t.is(outputLevel.volume, 1, "another app's fader")
+    midi.send(LAUNCHKEY, 0xb0, 72, 0)
+    t.is(outputLevel.volume, 0)
+    midi.send(LAUNCHKEY, 0xb0, 79, 127)
+    midi.send(LAUNCHKEY, 0xb0, 21, 0)
+    midi.send(LAUNCHKEY, 0xb0, 21, 127)
+    midi.send(LAUNCHKEY, 0xb0, 22, 5)
+    midi.send(LAUNCHKEY, 0xb0, 28, 127)
+    t.deepEqual(said, [
+      'Volume 0%',
+      'Volume 100%',
+      'Tone 0%',
+      'Tone 100%',
+      'Volume 100%',
+    ])
+    leave()
+    input.close()
+  }
+)

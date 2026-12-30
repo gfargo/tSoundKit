@@ -12,6 +12,7 @@ import {
   type MidiSource,
 } from './midi-profiles.js'
 import { checkAway, RESUME_SIGNAL_MS, watchResume } from './resume-watch.js'
+import { SideButtons } from './side-buttons.js'
 
 export {
   MIDI_PROFILES,
@@ -21,6 +22,7 @@ export {
   type MidiProfile,
   type MidiSource,
 } from './midi-profiles.js'
+
 export { appScreen, type MidiShow, type PadColor } from './midi-lights.js'
 
 /**
@@ -67,7 +69,16 @@ listened to all the time, as the pads are with `auto:pads+active`.
 */
 export const MIDI_ACTIVE = 'active'
 
-const ACTIVE_GROUPS: readonly MidiGroup[] = ['keys', 'buttons']
+/**
+The word beside it for the knobs, only while the app is the active one: for a
+jam where no app has them all the time.
+*/
+export const MIDI_ACTIVE_KNOBS = 'active-knobs'
+
+const ACTIVE_GROUPS: ReadonlyMap<string, readonly MidiGroup[]> = new Map([
+  [MIDI_ACTIVE, ['keys', 'buttons']],
+  [MIDI_ACTIVE_KNOBS, ['knobs']],
+])
 
 /**
 What a `midi` setting asks for: the device, as `auto`, `off` or part of a
@@ -97,21 +108,21 @@ export const readMidiSetting = (
           .toLowerCase()
           .split('+')
   const named = groups.filter((group) => isGroup(group))
-  const follows = groups.includes(MIDI_ACTIVE)
+  const follows = groups.flatMap((group) => ACTIVE_GROUPS.get(group) ?? [])
   if (
     groups.length === 0 ||
-    groups.some((group) => !(group === MIDI_ACTIVE || isGroup(group)))
+    groups.some((group) => !(ACTIVE_GROUPS.has(group) || isGroup(group)))
   ) {
     return { device: text }
   }
 
   const name = text.slice(0, colon).trim()
   const device = name === '' ? MIDI_AUTO : name
-  if (!follows) {
+  if (follows.length === 0) {
     return { device, only: named }
   }
 
-  const active = ACTIVE_GROUPS.filter((group) => !named.includes(group))
+  const active = [...new Set(follows)].filter((group) => !named.includes(group))
   return { device, only: [...named, ...active], active }
 }
 
@@ -127,7 +138,7 @@ export const midiReason = (value: string | undefined): string | undefined => {
   // What follows `auto:` can't be a name, so it is a part that isn't one.
   return value !== undefined &&
     /^\s*auto:/iv.test(readMidiSetting(value).device)
-    ? `can only listen to ${[...MIDI_GROUPS, MIDI_ACTIVE].join(', ')}, joined by +, as in auto:keys+pads`
+    ? `can only listen to ${[...MIDI_GROUPS, ...ACTIVE_GROUPS.keys()].join(', ')}, joined by +, as in auto:keys+pads`
     : undefined
 }
 
@@ -427,6 +438,7 @@ type SidePort = {
   readonly input: MidiPort
   readonly output: MidiOutputPort
   readonly lights: MidiLights
+  readonly buttons: SideButtons
 }
 
 type OpenPort = {
@@ -924,16 +936,21 @@ export class MidiInput {
         hasScreen: () => this.activeValue && this.only.has('keys'),
         hasPads: () => this.hears('pads'),
       })
-      input.on('message', (_deltaTime, bytes) => {
-        if (!lights.hear(bytes) && isFromSide(profile, lights, bytes)) {
+      const buttons = new SideButtons((bytes) => {
+        if (isFromSide(profile, lights, bytes)) {
           // As if from the port to play from: a pad held as the mode changes
           // is let go of on the other port.
           this.hear(port, bytes)
         }
       })
+      input.on('message', (_deltaTime, bytes) => {
+        if (!lights.hear(bytes)) {
+          buttons.hear(bytes)
+        }
+      })
       input.openPort(index)
       output.openPort(to)
-      this.sides.set(port, { input, output, lights })
+      this.sides.set(port, { input, output, lights, buttons })
       if (this.shown !== undefined) {
         lights.show(this.shown)
       }
@@ -951,6 +968,7 @@ export class MidiInput {
 
     this.sides.delete(port)
     side.lights.close()
+    side.buttons.close()
     for (const each of [side.input, side.output]) {
       try {
         each.destroy()
