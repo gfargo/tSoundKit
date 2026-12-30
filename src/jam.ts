@@ -27,6 +27,10 @@ export type MidiButton =
   | 'quantize'
   | 'undo'
   /**
+  Keep what was just played, though nothing was recording it.
+  */
+  | 'capture'
+  /**
   Play from the top, playing or not.
   */
   | 'restart'
@@ -62,6 +66,7 @@ const BUTTONS: Readonly<Record<string, MidiButton>> = {
   metronome: 'click',
   quantise: 'quantize',
   undo: 'undo',
+  capture: 'capture',
   'scene launch': 'restart',
   'stop solo mute': 'mute',
   up: 'previous',

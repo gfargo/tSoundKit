@@ -218,6 +218,12 @@ export class MidiLights {
   Runs while the second line shows what was picked.
   */
   private pickedTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+  A knob's name and value, while the screen shows them.
+  */
+  private turnedLines: readonly [string, string] | undefined
+  private turnedTimer: ReturnType<typeof setTimeout> | undefined
+  private touchedTimer: ReturnType<typeof setTimeout> | undefined
   private pads: ReadonlyMap<number, PadColor> | undefined
   private readonly down = new Set<number>()
   private state: 'idle' | 'starting' | 'on' | 'paused' | 'closed' = 'idle'
@@ -254,6 +260,7 @@ export class MidiLights {
       if (lines[0] !== this.screen?.[0] || lines[1] !== this.screen?.[1]) {
         // What it is doing matters more than what was picked.
         this.stopShowingPicked()
+        this.stopShowingTurned()
         this.screen = lines
         this.drawScreen()
       }
@@ -279,6 +286,47 @@ export class MidiLights {
 
     lit.add(this)
     this.enterAfter(this.host.startMs ?? START_MS)
+  }
+
+  /**
+  A knob moved something: show its name and its value for a moment. The app
+  that hears the knob shows them, whichever has the screen. Sent each time,
+  as the controller itself writes a plain number over them.
+  */
+  turned(name: string, value: string): void {
+    if (this.state !== 'on') {
+      return
+    }
+
+    this.stopShowingPicked()
+    this.stopShowingTurned()
+    this.turnedLines = [screenText(name), screenText(value)]
+    this.turnedTimer = setTimeout(() => {
+      this.stopShowingTurned()
+      this.drawScreen()
+    }, this.host.pickedMs ?? PICKED_MS)
+    this.turnedTimer.unref()
+    this.writeScreen(this.turnedLines)
+  }
+
+  /**
+  A knob or fader was moved, whoever it is for: the controller, or another
+  app, writes on the screen, so the app that has it writes its own again
+  after.
+  */
+  touched(): void {
+    clearTimeout(this.touchedTimer)
+    if (this.state !== 'on' || this.screen === undefined) {
+      return
+    }
+
+    this.touchedTimer = setTimeout(
+      () => {
+        this.drawScreen()
+      },
+      (this.host.pickedMs ?? PICKED_MS) + SETTLE_MS
+    )
+    this.touchedTimer.unref()
   }
 
   /**
@@ -440,7 +488,9 @@ export class MidiLights {
   private stopTimers(): void {
     clearTimeout(this.drawTimer)
     clearTimeout(this.modeTimer)
+    clearTimeout(this.touchedTimer)
     this.stopShowingPicked()
+    this.stopShowingTurned()
   }
 
   private drawSoon(): void {
@@ -485,7 +535,20 @@ export class MidiLights {
     this.pickedTimer = undefined
   }
 
+  private stopShowingTurned(): void {
+    clearTimeout(this.turnedTimer)
+    this.turnedLines = undefined
+  }
+
   private drawScreen(): void {
+    if (this.turnedLines !== undefined) {
+      if (this.state === 'on') {
+        this.writeScreen(this.turnedLines)
+      }
+
+      return
+    }
+
     if (
       this.state !== 'on' ||
       this.screen === undefined ||
@@ -495,10 +558,13 @@ export class MidiLights {
     }
 
     const [name, status] = this.screen
-    const lines = [
+    this.writeScreen([
       name,
       this.pickedTimer === undefined ? status : (this.picked ?? status),
-    ]
+    ])
+  }
+
+  private writeScreen(lines: readonly [string, string]): void {
     for (const [row, line] of lines.entries()) {
       this.sysex(4, row, ...[...line].map((each) => each.codePointAt(0)!))
     }

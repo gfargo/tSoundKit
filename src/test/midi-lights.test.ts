@@ -271,6 +271,39 @@ test('apps share it: the active one has the screen', async (t) => {
   drums.input.close()
 })
 
+test('a knob shows its name and value, and the active app comes back', async (t) => {
+  const key = fakeLaunchkey()
+  const lightsOptions = { startMs: 0, pickedMs: 60 }
+  const bass = key.open({ want: 'auto:active', lightsOptions })
+  const effects = key.open({ want: 'auto:knobs', lightsOptions })
+  effects.input.setActive(false)
+  effects.input.listen({
+    event(event) {
+      if (event.type === 'control') {
+        effects.input.turned(event.device, 'Echo mix', `${event.value}%`)
+      }
+    },
+  })
+  bass.input.show({ screen: ['tBass', '> playing'] })
+  effects.input.show({ screen: ['tFx', ''] })
+  t.true(await until(() => key.screen[0] === 'tBass'))
+  await delay(80)
+  key.midi.send(PLAY, 0xb0, 21, 40)
+  t.deepEqual(key.screen, ['Echo mix', '40%'])
+  key.midi.send(PLAY, 0xb0, 21, 41)
+  t.deepEqual(key.screen, ['Echo mix', '41%'])
+  t.true(await until(() => key.screen[0] === 'tBass'))
+  t.is(key.screen[1], '> playing')
+  // What the app is doing takes over from its own knob at once.
+  bass.input.turned('Launchkey MK3 49', 'Cutoff', '62%')
+  bass.input.turned(bass.input.devices[0]!, 'Cutoff', '62%')
+  t.deepEqual(key.screen, ['Cutoff', '62%'])
+  bass.input.show({ screen: ['tBass', '* RECORDING'] })
+  t.deepEqual(key.screen, ['tBass', '* RECORDING'])
+  bass.input.close()
+  effects.input.close()
+})
+
 test('an app that quits leaves the others their lights', async (t) => {
   const key = fakeLaunchkey()
   const apps = [key.open(), key.open(), key.open({ want: 'auto:active' })]

@@ -701,6 +701,19 @@ export class MidiInput {
   }
 
   /**
+  Say what a knob on `device` just did, such as `Cutoff` and `62%`: a screen
+  shows it for a moment, in a jam too whichever app has it. For the app that
+  heard the knob, each time it does.
+  */
+  turned(device: string, name: string, value: string): void {
+    for (const [port, { lights }] of this.sides) {
+      if (port.device === device) {
+        lights.turned(name, value)
+      }
+    }
+  }
+
+  /**
   Hear what is played and which devices come and go. Returns a function that
   stops listening.
   */
@@ -1215,6 +1228,10 @@ export class MidiInput {
     }
 
     const control = midiControl(port.profile, channel, controller)
+    if (control?.kind === 'knob' || control?.kind === 'fader') {
+      this.sides.get(port)?.lights.touched()
+    }
+
     if (!this.hears(groupOf(control))) {
       return
     }

@@ -783,7 +783,7 @@ const leave = followJam({
   link: follower?.link.jam, // the link from joinSync or followSync
   button(button) {
     // 'play', 'stop', 'record', 'loop', 'click', 'quantize', 'undo',
-    // 'restart', 'mute', 'previous' or 'next' (the sound),
+    // 'capture', 'restart', 'mute', 'previous' or 'next' (the sound),
     // 'previousTrack' or 'nextTrack' (the pattern, track or set)
   },
   held: { undo: () => machine.clearLoop() }, // Undo was held
@@ -801,7 +801,7 @@ const leave = followJam({
 - Without `active` in the setting, or without a link, the app always hears its buttons, and those that switch apps do nothing. Buttons have to be among the parts it listens to.
 - `midiPart(devices, { playing: app })` is the header part for an app that isn't the active one: `midi: on tbass`.
 - `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
-- `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing.
+- `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing. `Looper.capture()` is what Capture MIDI does, `pickLoop` what the track buttons do, and `copyLoop` suits holding one ([more](#several-loops-and-capture)).
 - Every linked app needs this version. One without it is never the active one.
 
 ### A controller's screen and pads
@@ -820,6 +820,7 @@ input?.show({
 - Call it whenever something changes. What is left out stays, and what is the same isn't sent again. A device plugged in later gets it too.
 - `appScreen('tDrums', { recording, playing, idle: kitName })` makes the two lines as every app writes them.
 - `picked` is what the player chooses with the buttons, such as the sound's name. When it changes, the second line shows it for a moment, even while that says something else.
+- `input.turned(device, 'Cutoff', '62%')` shows what a knob just did, for a moment, in place of the plain number the controller writes. The app that hears the knob calls it each time. In a jam it shows whichever app has the screen, and that app writes its own lines again after.
 - `pads` takes any `Map` of a MIDI note to a `PadColor`. A pad without one is off, and a pad that is held is white. An app that plays from the pads and gives no colors gets them all in blue.
 - In a jam only the active app has the screen, and only apps that listen to the pads color them.
 - It uses the keyboard's DAW mode, in which the pads and buttons speak on its second port. The app listens to both and hears the same events. Every app that shares the keyboard needs this version: an older one hears no pads or buttons while another shows something.
@@ -1166,6 +1167,25 @@ const looper = new Looper<Voice>(engine, { beatsPerBar: 3 })
 const held = looper.noteStart(60, 96, looper.heard, 'saw')
 looper.letRing(held) // the key is up, the note rings on
 ```
+
+#### Several loops, and capture
+
+```ts
+const looper = new Looper(engine, { loops: 4 })
+looper.pickLoop(1) // 'next-bar' while a loop plays, otherwise 'now'
+looper.nextLoop // 1 until that bar, then undefined
+looper.copyLoop() // into the next empty one, which plays on: 2
+looper.isEmptyLoop(3) // true
+
+looper.capture() // { result: 'layer', notes: 9 }
+```
+
+- Each loop has its own layers, length and undo history. The tempo, the snap grid and the click are the same for all.
+- A loop picked while another plays starts on the next bar, from its top. Picking an empty one stops there.
+- `copyLoop` never writes over a loop with notes. The copy carries on right where the loop was, so it can be changed while the first stays as it is. It gives `undefined` with nothing to copy or no empty loop left.
+- `keepLoop` saves every loop in the one file. An older version of the app opens the last one played.
+- `capture` makes what was just played part of the loop, though nothing was recording. Over a playing loop, the last pass's worth becomes a layer. With no loop, the notes since the last long silence become one, on the shared grid's bars, or without a grid at the tempo they seem to have been played at.
+- For `capture`, pass every note to `noteStart` and `noteEnd`, recording or not: `noteStart` always returns a handle.
 
 Notes are recorded where the player heard them (`engine.heardFrame()`), so playing along to the loop never lands late by the output's delay. `LoopSync` keeps a looper on the shared beat grid from `@gfargo/tsoundkit/sync`: it starts on the grid's bars, stays on them, and shares its tempo with the other apps. Give it the app's `SyncFollower` (made first, on the same link, with a `setTempo` that calls `looper.followTempo`) and the follower is the one tempo follower: it holds the looper to the app's `range` and says what changed, and `LoopSync` only lines the bars up. Without one, `LoopSync` follows the grid's tempo itself, held to `range` (`MIN_TEMPO` to `MAX_TEMPO` by default), so the looper never plays at 300 BPM when it goes up to 240. While the grid's tempo is out of range, the looper is held at the nearest end of it, playing slower or faster than the others, until the tempo comes back. `looper` is typed by what `LoopSync` uses (`SyncedLooper`: `grid`, `onTempo`, `tempo`, `followTempo`), so an app's own looper works as well as tSoundKit's `Looper`.
 
