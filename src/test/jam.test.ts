@@ -159,6 +159,52 @@ test('buttons go by their names, and only as they are pressed', (t) => {
   t.is(midiButton({ type: 'pedal', down: true }), undefined)
 })
 
+test('holding Undo clears, and a short press takes back', async (t) => {
+  const midi = fakeMidi(LAUNCHKEY)
+  const input = new MidiInput(midi.driver, { pollMs: 60_000 })
+  const heard: string[] = []
+  const leave = followJam({
+    app: 'tpiano',
+    input,
+    button(button) {
+      heard.push(button)
+    },
+    held: {
+      undo() {
+        heard.push('clear')
+      },
+    },
+    stop() {
+      heard.push('stop all')
+    },
+    holdMs: 40,
+  })
+  const send = (controller: number, value: number) => {
+    midi.send(LAUNCHKEY, 0xbf, controller, value)
+  }
+
+  const undo = 77
+  send(undo, 127)
+  t.deepEqual(heard, [], 'not known yet')
+  send(undo, 0)
+  t.deepEqual(heard, ['undo'])
+  send(undo, 127)
+  await until(() => heard.length > 1)
+  send(undo, 0)
+  t.deepEqual(heard, ['undo', 'clear'], 'and letting go does no more')
+  // Another button in between is only that button.
+  send(undo, 127)
+  send(PLAY, 127)
+  send(undo, 0)
+  await delay(80)
+  t.deepEqual(heard, ['undo', 'clear', 'play'])
+  send(undo, 127)
+  leave()
+  await delay(80)
+  t.is(heard.length, 3)
+  input.close()
+})
+
 test('a real Launchkey MK3 49 says which button it is', (t) => {
   // As recorded from one, pressed in this order.
   const recorded: ReadonlyArray<[number, string]> = [

@@ -90,8 +90,14 @@ const hasDeviceButtons = (device: string): boolean =>
 The button an event presses. Undefined for one that lets go of a button, for
 a button with no use here, and for anything else.
 */
-export const midiButton = (event: MidiInputEvent): MidiButton | undefined => {
-  if (event.type !== 'control' || event.value === 0) {
+export const midiButton = (event: MidiInputEvent): MidiButton | undefined =>
+  event.type === 'control' && event.value > 0 ? buttonOf(event) : undefined
+
+/**
+The button an event is about, pressed or let go of.
+*/
+const buttonOf = (event: MidiInputEvent): MidiButton | undefined => {
+  if (event.type !== 'control') {
     return undefined
   }
 
@@ -110,6 +116,8 @@ export const midiButton = (event: MidiInputEvent): MidiButton | undefined => {
 Two presses of Stop closer than this stop every app.
 */
 const DOUBLE_MS = 500
+
+const HOLD_MS = 800
 
 /**
 An app that became active brings its pane to the front, and the terminal says
@@ -151,6 +159,12 @@ export type FollowJamOptions = {
   */
   readonly button: (button: JamButton) => void
   /**
+  What holding a button does, by the button: `undo` to clear what the app
+  records. A button in here is heard as it is let go of, so that holding it
+  doesn't do what a short press does first.
+  */
+  readonly held?: Partial<Record<JamButton, () => void>>
+  /**
   Stop playing: Stop was pressed twice, here or in another app.
   */
   readonly stop: () => void
@@ -173,6 +187,10 @@ export type FollowJamOptions = {
   */
   readonly focus?: (listener: () => void) => () => void
   readonly now?: () => number
+  /**
+  How long a button is held to count as held, in ms. Default 800.
+  */
+  readonly holdMs?: number
   readonly environment?: NodeJS.ProcessEnv
 }
 
@@ -224,9 +242,11 @@ export const followJam = ({
   input,
   link,
   button: press,
+  held = {},
   stop,
   changed,
   now = () => performance.now(),
+  holdMs = HOLD_MS,
   environment = process.env,
   show = async () => showTmuxPane(environment),
   focus = (listener) => terminalFocus.listen(listener),
@@ -245,16 +265,41 @@ export const followJam = ({
     }
   }
 
+  let holding:
+    { button: JamButton; timer: ReturnType<typeof setTimeout> } | undefined
+  const letGo = () => {
+    clearTimeout(holding?.timer)
+    holding = undefined
+  }
+
   const stops = [
     input?.listen({
       event(event) {
         const button = midiButton(event)
         if (button === undefined) {
+          if (holding !== undefined && buttonOf(event) === holding.button) {
+            const { button: short } = holding
+            letGo()
+            press(short)
+          }
+
           return
         }
 
+        // Another button while one is held means neither of its two.
+        letGo()
         if (button === 'previousApp' || button === 'nextApp') {
           jam?.switchApp(button === 'nextApp' ? 1 : -1)
+          return
+        }
+
+        const hold = held[button]
+        if (hold !== undefined) {
+          const timer = setTimeout(() => {
+            holding = undefined
+            hold()
+          }, holdMs)
+          holding = { button, timer }
           return
         }
 
@@ -270,6 +315,11 @@ export const followJam = ({
 
         press(button)
       },
+      devices({ gone }) {
+        if (gone.length > 0) {
+          letGo()
+        }
+      },
     }),
     link?.onChange((change) => {
       if (change.type === 'stop') {
@@ -279,6 +329,10 @@ export const followJam = ({
 
       if (jam === undefined) {
         return
+      }
+
+      if (!change.active) {
+        letGo()
       }
 
       input?.setActive?.(change.active)
@@ -301,6 +355,7 @@ export const followJam = ({
 
   jam?.offer({ first: environment[FIRST_APP] === app })
   return () => {
+    letGo()
     for (const each of stops) {
       each?.()
     }

@@ -44,6 +44,11 @@ export type MidiShow = {
   */
   readonly screen?: readonly [string, string]
   /**
+  What the player picks with the buttons, such as the sound's name. When it
+  changes, the second line shows it for a moment, whatever else that says.
+  */
+  readonly picked?: string
+  /**
   Colors for the pads, by the note each plays. One without a color is off.
   Only an app that listens to the pads has them; without `pads` they are all
   one color.
@@ -104,6 +109,10 @@ export type LightsOptions = {
   a jam knows by then whether it is the active one. Default 400.
   */
   readonly startMs?: number
+  /**
+  How long the screen shows what was just picked, in ms. Default 1500.
+  */
+  readonly pickedMs?: number
 }
 
 type LightsHost = LightsOptions & {
@@ -137,6 +146,7 @@ const PAD_NOTE = 0x99
 const WIDTH = 16
 
 const START_MS = 400
+const PICKED_MS = 1500
 /**
 Several messages come with one change of mode, and more with several apps.
 */
@@ -203,6 +213,11 @@ The screen and lights of one controller. `MidiInput` makes one for each.
 */
 export class MidiLights {
   private screen: readonly [string, string] | undefined
+  private picked: string | undefined
+  /**
+  Runs while the second line shows what was picked.
+  */
+  private pickedTimer: ReturnType<typeof setTimeout> | undefined
   private pads: ReadonlyMap<number, PadColor> | undefined
   private readonly down = new Set<number>()
   private state: 'idle' | 'starting' | 'on' | 'paused' | 'closed' = 'idle'
@@ -229,7 +244,7 @@ export class MidiLights {
   /**
   Show something. The controller is left alone until the first time.
   */
-  show({ screen, pads }: MidiShow): void {
+  show({ screen, picked, pads }: MidiShow): void {
     if (this.state === 'closed') {
       return
     }
@@ -237,9 +252,15 @@ export class MidiLights {
     if (screen !== undefined) {
       const lines = [screenText(screen[0]), screenText(screen[1])] as const
       if (lines[0] !== this.screen?.[0] || lines[1] !== this.screen?.[1]) {
+        // What it is doing matters more than what was picked.
+        this.stopShowingPicked()
         this.screen = lines
         this.drawScreen()
       }
+    }
+
+    if (picked !== undefined) {
+      this.showPicked(screenText(picked))
     }
 
     if (pads !== undefined && !isSame(pads, this.pads)) {
@@ -419,6 +440,7 @@ export class MidiLights {
   private stopTimers(): void {
     clearTimeout(this.drawTimer)
     clearTimeout(this.modeTimer)
+    this.stopShowingPicked()
   }
 
   private drawSoon(): void {
@@ -434,6 +456,35 @@ export class MidiLights {
     this.drawTimer.unref()
   }
 
+  /**
+  Show what was just picked, for a moment. The first is what the app started
+  with, so it isn't news, and neither is one the screen says already.
+  */
+  private showPicked(picked: string): void {
+    const before = this.picked
+    this.picked = picked
+    if (before === undefined || before === picked) {
+      return
+    }
+
+    this.stopShowingPicked()
+    if (this.screen?.[1] === picked) {
+      return
+    }
+
+    this.pickedTimer = setTimeout(() => {
+      this.stopShowingPicked()
+      this.drawScreen()
+    }, this.host.pickedMs ?? PICKED_MS)
+    this.pickedTimer.unref()
+    this.drawScreen()
+  }
+
+  private stopShowingPicked(): void {
+    clearTimeout(this.pickedTimer)
+    this.pickedTimer = undefined
+  }
+
   private drawScreen(): void {
     if (
       this.state !== 'on' ||
@@ -443,7 +494,12 @@ export class MidiLights {
       return
     }
 
-    for (const [row, line] of this.screen.entries()) {
+    const [name, status] = this.screen
+    const lines = [
+      name,
+      this.pickedTimer === undefined ? status : (this.picked ?? status),
+    ]
+    for (const [row, line] of lines.entries()) {
       this.sysex(4, row, ...[...line].map((each) => each.codePointAt(0)!))
     }
   }
