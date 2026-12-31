@@ -165,6 +165,17 @@ export type SnapLoop =
   | { result: 'on-grid' | 'grid-off' | 'no-loop' }
 
 /**
+The grid a snap goes to when none is picked.
+*/
+export const SNAP_GRID: Quantize = '1/16'
+
+/**
+What pressing Quantise did: as `SnapLoop`, or `grid` when there was nothing to
+snap and the grid moved on instead.
+*/
+export type QuantizePress = SnapLoop | { result: 'grid'; quantize: Quantize }
+
+/**
 What capturing the notes just played did:
 - `loop`: they are the loop now, `bars` long at `tempo`, and it plays.
 - `layer`: they were played over the loop and are a layer of it now.
@@ -812,15 +823,16 @@ export class Looper<Sound = never> {
   /**
   Snap every note of the loop to the grid, as if each had been played on
   it: notes recorded with the grid off, or on another grid. Notes still
-  held stay where they are. Backspace takes the snap back, and Ctrl+Y does
+  held stay where they are. The grid is the one picked unless another is given.
+  Backspace takes the snap back, and Ctrl+Y does
   it again, as with a note.
   */
-  snapLoop(): SnapLoop {
+  snapLoop(quantize: Quantize = this.quantize): SnapLoop {
     if (!this.hasLoop || this.layerCount === 0) {
       return { result: 'no-loop' }
     }
 
-    if (gridTicks(this.quantize, PPQ) === 0) {
+    if (gridTicks(quantize, PPQ) === 0) {
       return { result: 'grid-off' }
     }
 
@@ -829,7 +841,7 @@ export class Looper<Sound = never> {
       this.allLayers.flatMap((layer) =>
         layer.notes.filter((note) => !held.has(note))
       ),
-      this.quantize,
+      quantize,
       PPQ,
       { loop: this.loopTicks }
     )
@@ -841,7 +853,56 @@ export class Looper<Sound = never> {
     // What was taken back can't come back once something new is done.
     this.endBringingBack()
     this.history.add({ moves })
-    return { result: 'snapped', moved: moves.length, quantize: this.quantize }
+    return { result: 'snapped', moved: moves.length, quantize }
+  }
+
+  /**
+  Take back a snap, when that is the newest thing done to the loop: before a
+  button that takes back a whole layer does. Returns how many notes went back,
+  or undefined when it was something else.
+  */
+  undoSnap(): number | undefined {
+    const newest = this.history.takeBack({
+      matches: (each) => this.isKept(each),
+    })
+    if (newest === undefined || !isSnap(newest)) {
+      if (newest !== undefined) {
+        this.history.bringBack()
+      }
+
+      return undefined
+    }
+
+    const moved = this.moveNotes(newest.moves, 'from')
+    this.takenBack.push({ kind: 'snap' })
+    return moved
+  }
+
+  /**
+  What a controller's Quantise does: it snaps the notes already in the loop, to
+  the grid or, with that off, to 1/16 notes, and leaves the grid as it is. With
+  nothing to snap yet it moves on to the next grid, for the notes to come.
+  */
+  pressQuantize(): QuantizePress {
+    return this.hasLoop && this.layerCount > 0
+      ? this.snapLoop(this.quantize === 'off' ? SNAP_GRID : this.quantize)
+      : { result: 'grid', quantize: this.cycleQuantize() }
+  }
+
+  /**
+  What holding it does: it moves on to the next grid. Straight after a snap the
+  loop is snapped again to the new one, from where its notes were played, or
+  left as it was played when the grid goes off.
+  */
+  holdQuantize(): { quantize: Quantize; moved?: number } {
+    const wasSnapped = this.undoSnap() !== undefined
+    const quantize = this.cycleQuantize()
+    if (!wasSnapped) {
+      return { quantize }
+    }
+
+    const snap = this.snapLoop()
+    return { quantize, moved: snap.result === 'snapped' ? snap.moved : 0 }
   }
 
   /**

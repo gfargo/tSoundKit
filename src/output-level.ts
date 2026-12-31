@@ -15,9 +15,19 @@ const HIGHEST_HERTZ = 18_000
 const clamp = (value: number): number =>
   Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
 
+/**
+What changed, and who changed it: the app itself, as with a fader, or tFx.
+*/
+export type LevelChange = {
+  readonly what: 'volume' | 'tone' | 'muted'
+  readonly from: 'app' | 'tfx'
+}
+
 export class OutputLevel {
   private volumeValue = 1
   private toneValue = 1
+  private mutedValue = false
+  private readonly listeners = new Set<(change: LevelChange) => void>()
 
   /**
   Where the fader is, 0 to 1. At 1 the sound is as the app makes it.
@@ -27,7 +37,7 @@ export class OutputLevel {
   }
 
   set volume(value: number) {
-    this.volumeValue = clamp(value)
+    this.setVolume(value, 'app')
   }
 
   /**
@@ -38,14 +48,80 @@ export class OutputLevel {
   }
 
   set tone(value: number) {
-    this.toneValue = clamp(value)
+    const tone = clamp(value)
+    if (tone === this.toneValue) {
+      return
+    }
+
+    this.toneValue = tone
+    this.emit({ what: 'tone', from: 'app' })
   }
 
   /**
-  `Volume 64%`, or undefined at full.
+  Whether tFx has this app muted. The volume stays where it is for when it
+  comes back. An app's own mute key is the app's affair and isn't this.
+  */
+  get muted(): boolean {
+    return this.mutedValue
+  }
+
+  /**
+  `vol 64%` or `muted in tFx`, or undefined at full.
   */
   get text(): string | undefined {
+    if (this.mutedValue) {
+      return 'muted in tFx'
+    }
+
     return this.volumeValue === 1 ? undefined : `vol ${percent(this.volume)}`
+  }
+
+  /**
+  Take what tFx says of the volume and the mute. What is left out stays.
+  */
+  setFromFx({
+    volume,
+    muted,
+  }: {
+    readonly volume?: number | undefined
+    readonly muted?: boolean | undefined
+  }): void {
+    if (volume !== undefined) {
+      this.setVolume(volume, 'tfx')
+    }
+
+    if (muted === undefined || muted === this.mutedValue) {
+      return
+    }
+
+    this.mutedValue = muted
+    this.emit({ what: 'muted', from: 'tfx' })
+  }
+
+  /**
+  Hear each change. Returns a function that stops listening.
+  */
+  listen(listener: (change: LevelChange) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private setVolume(value: number, from: LevelChange['from']): void {
+    const volume = clamp(value)
+    if (volume === this.volumeValue) {
+      return
+    }
+
+    this.volumeValue = volume
+    this.emit({ what: 'volume', from })
+  }
+
+  private emit(change: LevelChange): void {
+    for (const listener of this.listeners) {
+      listener(change)
+    }
   }
 }
 
@@ -55,6 +131,13 @@ export const percent = (value: number): string => `${Math.round(value * 100)}%`
 The one the app's stream follows.
 */
 export const outputLevel = new OutputLevel()
+
+// Squared, so the fader's travel sounds even.
+const gainOf = ({
+  volume,
+  muted = false,
+}: Pick<OutputLevel, 'volume'> &
+  Partial<Pick<OutputLevel, 'muted'>>): number => (muted ? 0 : volume ** 2)
 
 /**
 Puts a stream's sound at an `OutputLevel`, in place.
@@ -68,18 +151,18 @@ export class LevelFilter {
   private readonly stages: Float64Array
 
   constructor(
-    private readonly level: Pick<OutputLevel, 'volume' | 'tone'>,
+    private readonly level: Pick<OutputLevel, 'volume' | 'tone'> &
+      Partial<Pick<OutputLevel, 'muted'>>,
     private readonly sampleRate: number,
     private readonly channels: number
   ) {
-    this.gain = level.volume ** 2
+    this.gain = gainOf(level)
     this.open = level.tone
     this.stages = new Float64Array(channels * 2)
   }
 
   process(audio: Float32Array): Float32Array {
-    // Squared, so the fader's travel sounds even.
-    const gain = this.level.volume ** 2
+    const gain = gainOf(this.level)
     const { tone } = this.level
     if (gain === 1 && tone === 1 && this.gain === 1 && this.open === 1) {
       return audio

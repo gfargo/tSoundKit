@@ -760,7 +760,8 @@ The `midi` setting can limit an app to parts of a controller, after a colon and 
 
 | Setting                    | Listens to                                                                        |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `auto`                     | Everything on every device                                                        |
+| `auto`                     | Everything on every device, and [in turn](#one-controller-several-apps) in a jam  |
+| `auto:all`                 | Everything on every device, in a jam too, whichever app is active                 |
 | `auto:pads` (or `:pads`)   | The pads of every device                                                          |
 | `launchkey:keys`           | The keys of devices with "launchkey" in the name                                  |
 | `auto:knobs+faders`        | Knobs and faders                                                                  |
@@ -779,7 +780,7 @@ The `midi` setting can limit an app to parts of a controller, after a colon and 
 
 ### One controller, several apps
 
-Linked apps can take turns with one controller. `followJam` from `@gfargo/tsoundkit/jam` wires an app to the controller's buttons and, with a `midi` setting that has `active` in it, to whose turn it is:
+Linked apps can take turns with one controller. `followJam` from `@gfargo/tsoundkit/jam` wires an app to the controller's buttons and to whose turn it is:
 
 ```ts
 import { followJam } from '@gfargo/tsoundkit/jam'
@@ -805,15 +806,17 @@ const leave = followJam({
 - It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.
 - Until someone picks, the first of tPiano, tSynth, tBass, tBand, tSampler and tDrums is active, or the one that `TSOUNDKIT_ACTIVE` names (`tbass`). An app that joins later doesn't take over from one that was picked. When the active app quits, the next one takes its place.
 - A chord, pedal or bend held while the active app changes stays with the old app until it is let go of. A pedal or wheel still held counts for the new one too.
-- Without `active` in the setting, or without a link, the app always hears its buttons, and those that switch apps do nothing. Buttons have to be among the parts it listens to.
+- A setting that names no parts, such as `auto` or `launchkey`, takes turns as soon as the app has a link: it hears the keys, pads, knobs and buttons only while it is the active app. `keepsPads: true` leaves the pads to it all the time, for an app that pads are the way to play. A setting that names parts keeps to them: `auto:all` hears everything whichever app is active.
+- Without a link the app always hears its buttons, and those that switch apps do nothing. Buttons have to be among the parts it listens to.
 - `key(text)` says that the key changed. Pass every note through `playKey.fit(note)`, or a chord through `playKey.fitAll(notes)`, from `@gfargo/tsoundkit/scales`, as it is struck, and keep what it returned for when it is let go. Without a key both return the notes as they are. An app starts in the key `TSOUNDKIT_KEY` names, or `startInKey(flag)`; the leader of a jam tells the rest, and `changeJamKey` from `@gfargo/tsoundkit/sync` changes it from outside. `keyPart()` names it in the header.
 - `playing()` says whether the app plays now, so that a controller with one button for play and stop can do both.
 - `sounding()` gives the MIDI notes the app sounds now, its loop's too, and is asked 20 times a second. The others hear them through `link.jam.onNotes`, so one app can name the chord of the whole jam.
 - `link.jam.playNotes(notes)` plays a chord on the active app, as if on its keys, until the next call. `followJam` hands it to the app through its `MidiInput`, so there is nothing to wire there.
-- `level(text)` makes the faders and knobs a volume and a tone for the whole app, with nothing else to wire: every `AudioStream` goes through `outputLevel` from `@gfargo/tsoundkit/output-level`, and tFx hears it at that level too. Say `text` ("Volume 64%") on the message line, and `soundPart` keeps `vol 64%` in the header. The app's fader is the first, or the one `TSOUNDKIT_FADER` names, and the ninth is every app's. `levelKnobs: true` puts knob 1 on the tone and knob 8 on the volume, for an app with no knobs of its own.
+- `level(text)` makes the faders and knobs a volume and a tone for the whole app, with nothing else to wire: every `AudioStream` goes through `outputLevel` from `@gfargo/tsoundkit/output-level`, and tFx hears it at that level too. Say `text` ("Volume 64%") on the message line, and `soundPart` keeps `vol 64%` in the header. An app on its own has the first fader. In a jam each app gets one of its own: the one `TSOUNDKIT_FADER` names, or else the first that is free. The ninth is every app's. tFx can turn the same volume and mute the app, and `level` says so then too. `levelKnobs: true` puts knob 1 on the tone and knob 8 on the volume, for an app with no knobs of its own.
 - `midiPart(devices, { playing: app })` is the header part for an app that isn't the active one: `midi: on tbass`.
 - `midiButton(event)` gives the button for an event on its own, for a device whose [profile](#supported-devices) names its buttons.
 - `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing. `Looper.capture()` is what Capture MIDI does, `pickLoop` what the track buttons do, and `copyLoop` suits holding one ([more](#several-loops-and-capture)).
+- On Windows an app with a setting that names no parts keeps the device it opened, as no other app can open it too.
 - Every linked app needs this version. One without it is never the active one.
 
 ### A controller's screen and pads
@@ -1174,6 +1177,8 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 `clear` can be taken back too. With the loop cleared, `undoNote` brings it back, stopped, with its notes and what could be taken back before, and returns `{ result: 'uncleared', notes }`; `bringBack` then clears it again with `{ result: 'cleared' }`. That lasts until a new note is recorded or a loop opened; `canTakeBackClear` says whether it still can, and `clear()` returns whether the loop it cleared can come back (a first take not yet closed can't). `keepLoop` leaves the kept file as it was while the clear can still be taken back, and writes the empty loop once it can't, or on `close()`; an app keeping the loop itself should do the same.
 
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
+
+`pressQuantize()` is what a controller's Quantise button does: it snaps the loop to the grid, or to 1/16 notes with the grid off, and leaves the grid as it is. With nothing to snap yet it moves on to the next grid. `holdQuantize()` suits holding the button: it moves on to the next grid, and straight after a snap it snaps again from where the notes were played. Call `undoSnap()` before `undoLayer()` on an Undo button, so that a snap goes back before a whole layer does.
 
 Three things an app can turn on, each off by default, so an app that doesn't ask for them works as before:
 

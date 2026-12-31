@@ -25,6 +25,15 @@ export type JamChange =
     }
   | { readonly type: 'stop' }
 
+export type JamOffer = {
+  readonly first?: boolean
+  /**
+  The fader this app was told to use, which it keeps, or `any` for the first
+  that is free. Without it the app has none.
+  */
+  readonly fader?: number | 'any' | undefined
+}
+
 /**
 An app's part in a jam, as `jam` on its link.
 */
@@ -37,7 +46,13 @@ export type JamPort = {
   Take part: this app can be the active one from now on. `first` puts it
   ahead of the others until someone picks one.
   */
-  offer(options?: { readonly first?: boolean }): void
+  offer(options?: JamOffer): void
+  /**
+  Which of a controller's faders is this app's volume, from 1, as the leader
+  shares them out among those that asked. Undefined until it has, and with a
+  leader from before this.
+  */
+  readonly fader?: number | undefined
   /**
   Make the next app the active one, or the one before with -1, going round.
   Only the active app's word counts, so that one button heard by every app
@@ -161,6 +176,32 @@ export type JamPlayer = {
   readonly id: string
   readonly app: string
   readonly first: boolean
+  readonly fader?: FaderWish | undefined
+}
+
+/**
+The fader an app asks for. A `fixed` one is its own whatever the others have,
+and any other makes way for that. 0 is any.
+*/
+type FaderWish = { readonly number: number; readonly fixed: boolean }
+
+/**
+A controller has a fader for this many apps: the ninth is everyone's.
+*/
+const FADERS = 8
+
+const isFader = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 1 && Number(value) <= FADERS
+
+const readWish = (value: unknown): FaderWish | undefined => {
+  if (typeof value !== 'object' || value === null) {
+    return undefined
+  }
+
+  const { number, fixed } = value as Record<string, unknown>
+  return number === 0 || isFader(number)
+    ? { number, fixed: fixed === true && number !== 0 }
+    : undefined
 }
 
 /**
@@ -179,7 +220,8 @@ const byRank = (
 What goes over the socket.
 */
 export type JamMessage =
-  | { t: 'offer'; id: string; first: boolean }
+  | { t: 'offer'; id: string; first: boolean; fader?: FaderWish }
+  | { t: 'faders'; faders: ReadonlyArray<readonly [string, number]> }
   | { t: 'switch'; id: string; step: 1 | -1 }
   | { t: 'pick'; id: string }
   | { t: 'active'; id: string; app: string; picked: boolean }
@@ -215,9 +257,33 @@ export const readJamMessage = (
   const id = text(message['id'])
   switch (message['t']) {
     case 'offer': {
+      const fader = readWish(message['fader'])
       return id === undefined
         ? undefined
-        : { t: 'offer', id, first: message['first'] === true }
+        : {
+            t: 'offer',
+            id,
+            first: message['first'] === true,
+            ...(fader !== undefined && { fader }),
+          }
+    }
+
+    case 'faders': {
+      const { faders } = message
+      return Array.isArray(faders)
+        ? {
+            t: 'faders',
+            faders: faders.flatMap((each: unknown) => {
+              const [of, number] = Array.isArray(each)
+                ? (each as unknown[])
+                : []
+              const name = text(of)
+              return name !== undefined && isFader(number)
+                ? [[name, number] as const]
+                : []
+            }),
+          }
+        : undefined
     }
 
     case 'switch': {
@@ -287,6 +353,10 @@ export class Jam<Peer> implements JamPort {
   private readonly id = randomUUID()
   private own: JamPlayer | undefined
   private readonly players = new Map<Peer, JamPlayer>()
+  /**
+  The fader of each app that has one, by id.
+  */
+  private faders: ReadonlyMap<string, number> = new Map()
   private current: { id: string; app: string } | undefined
   /**
   Whether someone picked the active app, rather than it being the first.
@@ -323,8 +393,22 @@ export class Jam<Peer> implements JamPort {
     return this.current === undefined || this.current.id === this.id
   }
 
-  offer({ first = false }: { readonly first?: boolean } = {}): void {
-    this.own = { id: this.id, app: this.app, first }
+  get fader(): number | undefined {
+    return this.faders.get(this.id)
+  }
+
+  offer({ first = false, fader }: JamOffer = {}): void {
+    this.own = {
+      id: this.id,
+      app: this.app,
+      first,
+      ...(fader !== undefined && {
+        fader:
+          fader === 'any' || !isFader(fader)
+            ? { number: 0, fixed: false }
+            : { number: fader, fixed: true },
+      }),
+    }
     if (this.current !== undefined && !this.active) {
       // Heard before this app took part: it wasn't news to anyone then.
       this.emit({ type: 'active', active: false, app: this.current.app })
@@ -333,7 +417,7 @@ export class Jam<Peer> implements JamPort {
     if (this.leads) {
       this.settle()
     } else {
-      this.wire.toLeader({ t: 'offer', id: this.id, first })
+      this.offerOwn(this.own)
     }
   }
 
@@ -491,7 +575,7 @@ export class Jam<Peer> implements JamPort {
     clearTimeout(this.handover)
     this.handover = undefined
     if (this.own !== undefined) {
-      this.wire.toLeader({ t: 'offer', id: this.id, first: this.own.first })
+      this.offerOwn(this.own)
     }
 
     if (this.ownNotes.length > 0) {
@@ -505,7 +589,12 @@ export class Jam<Peer> implements JamPort {
   heardFrom(peer: Peer, app: string, message: JamMessage): void {
     switch (message.t) {
       case 'offer': {
-        this.players.set(peer, { id: message.id, app, first: message.first })
+        this.players.set(peer, {
+          id: message.id,
+          app,
+          first: message.first,
+          fader: message.fader,
+        })
         this.settle()
         break
       }
@@ -546,7 +635,8 @@ export class Jam<Peer> implements JamPort {
       }
 
       // Only a leader says so.
-      case 'active': {
+      case 'active':
+      case 'faders': {
         break
       }
     }
@@ -559,6 +649,11 @@ export class Jam<Peer> implements JamPort {
     switch (message.t) {
       case 'active': {
         this.become(message, message.picked)
+        break
+      }
+
+      case 'faders': {
+        this.faders = new Map(message.faders)
         break
       }
 
@@ -631,6 +726,77 @@ export class Jam<Peer> implements JamPort {
     this.listeners.clear()
     this.noteListeners.clear()
     this.playListeners.clear()
+  }
+
+  /**
+  Tell the leader about this app, and the fader it has, so that it keeps it
+  when another leads.
+  */
+  private offerOwn({ id, first, fader }: JamPlayer): void {
+    const had = this.faders.get(id)
+    this.wire.toLeader({
+      t: 'offer',
+      id,
+      first,
+      ...(fader !== undefined && {
+        fader:
+          had === undefined || fader.fixed
+            ? fader
+            : { number: had, fixed: false },
+      }),
+    })
+  }
+
+  /**
+  Give each app that asks a fader of its own, and tell everyone. One that has
+  one keeps it, unless an app that was told to use it comes.
+  */
+  private shareFaders(): void {
+    const players = [
+      ...(this.own ? [this.own] : []),
+      ...this.players.values(),
+    ].filter(({ fader }) => fader !== undefined)
+    const faders = new Map<string, number>()
+    const taken = new Set<number>()
+    const give = (id: string, number: number | undefined) => {
+      if (number === undefined || !(number > 0) || taken.has(number)) {
+        return
+      }
+
+      taken.add(number)
+      faders.set(id, number)
+    }
+
+    for (const { id, fader } of players) {
+      if (!fader!.fixed) {
+        continue
+      }
+
+      // Two that were told the same share it.
+      taken.add(fader!.number)
+      faders.set(id, fader!.number)
+    }
+
+    const others = players.filter(({ fader }) => !fader!.fixed)
+    for (const { id, fader } of others) {
+      give(id, this.faders.get(id) ?? fader!.number)
+    }
+
+    for (const { id } of others) {
+      if (!faders.has(id)) {
+        give(
+          id,
+          Array.from({ length: FADERS }, (_, index) => index + 1).find(
+            (number) => !taken.has(number)
+          )
+        )
+      }
+    }
+
+    this.faders = faders
+    if (faders.size > 0) {
+      this.wire.toAll({ t: 'faders', faders: [...faders] })
+    }
   }
 
   private tellNotes(): void {
@@ -732,6 +898,7 @@ export class Jam<Peer> implements JamPort {
       return
     }
 
+    this.shareFaders()
     const line = this.line()
     const { current } = this
     const isThere = line.some(({ id }) => id === current?.id)

@@ -12,10 +12,12 @@ import {
   FxSink,
   type Hello,
   MAX_BLOCK_FRAMES,
+  parseLevel,
   RateConverter,
   sharedClock,
   toStereo,
 } from '../fx-link.js'
+import { OutputLevel } from '../output-level.js'
 import type { Renderer } from '../stream.js'
 
 /**
@@ -304,6 +306,108 @@ test('FxSend keeps what tFx says for the screen, and forgets it when tFx goes', 
   stop()
   send.setState({ type: 'state', strip: 'x', look: 'Room', delay: 0 })
   t.is(listened.length, 2, 'a stopped listener hears no more')
+})
+
+test('an app and tFx keep one volume, and a mute goes with tFx', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-fx-'))
+  const address = path.join(folder, 'tfx.sock')
+  const heard: unknown[] = []
+  let peer: net.Socket | undefined
+  const server = net.createServer((socket) => {
+    peer = socket
+    const reader = new FrameReader({
+      onMessage(message) {
+        const level = parseLevel(message)
+        if (level !== undefined) {
+          heard.push(level)
+        }
+      },
+      onAudio() {
+        // Not looked at.
+      },
+      onError() {
+        socket.destroy()
+      },
+    })
+    socket.on('data', (chunk: Uint8Array) => {
+      reader.push(chunk)
+    })
+  })
+  await new Promise<void>((resolve) => {
+    server.listen(address, resolve)
+  })
+  const level = new OutputLevel()
+  level.volume = 0.8
+  const sink = new FxSink({
+    app: 'tbass',
+    sampleRate: FX_RATE,
+    address,
+    retryMs: 60_000,
+    level,
+  })
+  t.teardown(() => {
+    sink.close()
+    server.close()
+    fs.rmSync(folder, { recursive: true, force: true })
+  })
+  await waitFor(() => heard.length > 0)
+  level.volume = 0.5
+  await waitFor(() => heard.length > 1)
+  peer!.write(encodeMessage({ type: 'level', volume: 0.3, muted: true }))
+  await waitFor(() => level.muted)
+  t.is(level.volume, 0.3)
+  level.volume = 0.6
+  await waitFor(() => heard.length > 2)
+  // What tFx said itself isn't said back to it.
+  t.deepEqual(heard, [
+    { volume: 0.8, muted: false },
+    { volume: 0.5, muted: false },
+    { volume: 0.6, muted: true },
+  ])
+  peer!.destroy()
+  await waitFor(() => !level.muted)
+  t.is(level.volume, 0.6)
+})
+
+test('only what can be read of a level is taken', (t) => {
+  t.is(parseLevel({ type: 'state', volume: 1 }), undefined)
+  t.deepEqual(parseLevel({ type: 'level', volume: 2, muted: 'yes' }), {})
+  t.deepEqual(parseLevel({ type: 'level', volume: 0 }), { volume: 0 })
+})
+
+test('tFx hears an app at its volume, and nothing of one it muted', (t) => {
+  const level = new OutputLevel()
+  const sent: Float32Array[] = []
+  const send = new FxSend(
+    {
+      frame: 0,
+      render: (frames) => new Float32Array(frames * 2).fill(0.5),
+    },
+    {
+      app: 'tbass',
+      sampleRate: FX_RATE,
+      channels: 2,
+      level,
+      sink: {
+        linked: true,
+        send(_time, audio) {
+          sent.push(audio)
+          return true
+        },
+        close() {
+          // Nothing to close.
+        },
+      },
+    }
+  )
+  send.heardFrame = () => 0
+  level.setFromFx({ muted: true })
+  const own = send.render(FX_RATE)
+  t.is(own.at(-1), 0.5, 'the stream does that to its own')
+  t.true(Math.abs(sent.at(-1)!.at(-1)!) < 1e-4)
+  level.setFromFx({ muted: false, volume: 0.5 })
+  send.render(FX_RATE)
+  t.true(Math.abs(sent.at(-1)!.at(-1)! - 0.125) < 0.001)
 })
 
 test('FxSink drops blocks while nothing is listening', (t) => {

@@ -1,6 +1,7 @@
 import process from 'node:process'
 import test from 'ava'
 import {
+  MIDI_GROUPS,
   MidiInput,
   midiDeviceName,
   midiPart,
@@ -1021,4 +1022,26 @@ test('the button port is left alone when the buttons are not wanted, when it is 
   t.deepEqual(two.openNames(), [MPK_MIDI, MPK_MIDI])
   both.input.close()
   t.is(two.inputs(), 0)
+})
+
+test('a setting without parts can take turns, and auto:all never does', (t) => {
+  for (const [want, takesTurns] of [
+    ['auto', true],
+    ['launchkey', true],
+    ['auto:all', false],
+    ['auto:keys', false],
+  ] as const) {
+    const midi = fakeMidi(LAUNCHKEY)
+    const { input, heard } = listening(midi, want)
+    t.false(input.followsActive)
+    input.takeTurns(['faders', 'pads'])
+    t.is(input.followsActive, takesTurns)
+    input.setActive(false)
+    midi.send(LAUNCHKEY, 0x90, 60, 90)
+    t.deepEqual(heard(), takesTurns ? [] : ['noteOn 60'])
+    input.close()
+  }
+
+  t.is(midiReason('auto:all'), undefined)
+  t.deepEqual(readMidiSetting('auto:all').only, [...MIDI_GROUPS])
 })
