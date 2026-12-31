@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/gfargo/tSoundKit/compare/v0.43.0...v0.44.0) (2026-12-31)
+
+
+### 🌟 New Features
+
+* take turns by default, share levels with tFx and snap loops from Quantise ([#225](https://github.com/gfargo/tSoundKit/issues/225)) ([1d87c6b](https://github.com/gfargo/tSoundKit/commit/1d87c6b515c99aeeddc1b2663df61272ff102aec))
+
 ## [0.43.0](https://github.com/gfargo/tSoundKit/compare/v0.42.0...v0.43.0) (2026-12-30)
 
 
