@@ -433,7 +433,7 @@ export const followJam = ({
     }
 
     const { kind, number } = event.control ?? {}
-    const fader = ownFader ?? jam?.fader ?? 1
+    const fader = ownFader ?? link?.fader ?? 1
     const isVolume =
       (kind === 'fader' && (number === EVERY_FADER || number === fader)) ||
       (levelKnobs && kind === 'knob' && number === VOLUME_KNOB)
@@ -569,13 +569,11 @@ export const followJam = ({
     )
   }
 
-  jam?.offer({
-    first: environment[FIRST_APP] === app,
-    fader:
-      level !== undefined && input?.listensTo?.includes('faders')
-        ? (ownFader ?? 'any')
-        : undefined,
-  })
+  if (level !== undefined && input?.listensTo?.includes('faders')) {
+    link?.askFader?.(ownFader ?? 'any')
+  }
+
+  jam?.offer({ first: environment[FIRST_APP] === app })
   return () => {
     letGo()
     for (const each of stops) {

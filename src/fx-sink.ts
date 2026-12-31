@@ -7,6 +7,7 @@ import {
   fxAddress,
   parseLevel,
   type HubState,
+  type LevelMessage,
 } from './fx-protocol.js'
 import type { OutputLevel } from './output-level.js'
 
@@ -51,7 +52,7 @@ export class FxSink {
     this.stopLevel = options.level?.listen(({ what, from }) => {
       // TFx knows what it said itself.
       if (what === 'volume' && from === 'app') {
-        this.tellLevel()
+        this.tellLevel({ volume: options.level?.volume })
       }
     })
     this.connect()
@@ -84,14 +85,14 @@ export class FxSink {
     this.socket?.destroy()
   }
 
-  private tellLevel(): void {
-    const { level } = this.options
-    if (level === undefined || !this.connected) {
-      return
+  /**
+  The mute is said only on connecting: only tFx changes it, and one that
+  crossed with a fader's move would seem taken back.
+  */
+  private tellLevel(level: Omit<LevelMessage, 'type'>): void {
+    if (this.connected) {
+      this.socket?.write(encodeMessage({ type: 'level', ...level }))
     }
-
-    const { volume, muted } = level
-    this.socket?.write(encodeMessage({ type: 'level', volume, muted }))
   }
 
   private connect(): void {
@@ -141,7 +142,10 @@ export class FxSink {
           mode: 'sends',
         })
       )
-      this.tellLevel()
+      const { level } = this.options
+      if (level !== undefined) {
+        this.tellLevel({ volume: level.volume, muted: level.muted })
+      }
     })
     socket.on('data', (chunk: Uint8Array) => {
       reader.push(chunk)
@@ -152,7 +156,7 @@ export class FxSink {
     socket.on('close', () => {
       const was = this.connected
       this.connected = false
-      this.options.level?.setFromFx({ muted: false })
+      this.options.level?.leaveFx()
       if (was || this.state) {
         this.state = undefined
         this.options.onState?.(undefined)

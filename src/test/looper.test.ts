@@ -1403,6 +1403,18 @@ test('holding Quantise snaps again from where the notes were played', (t) => {
   t.deepEqual(ticksOf(looper), played)
 })
 
+test('looking for a snap that is not there leaves the undo order alone', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = offGrid(engine, looper)
+  engine.advanceTo(loopStart + 2 * BAR + 250 * TICK)
+  looper.noteEnd(looper.noteStart(67))
+  looper.undoLayer()
+  t.is(looper.undoSnap(), undefined)
+  t.deepEqual(looper.bringBack(), { result: 'layer' })
+  const undone = looper.undoNote()
+  t.is(undone.result === 'undone' ? undone.note.midi : 0, 67)
+})
+
 test('a note recorded since a snap is not taken for it', (t) => {
   const { engine, looper } = newLooper()
   const loopStart = offGrid(engine, looper)

@@ -173,6 +173,7 @@ export class FxSend implements Renderer {
     if (heardFrame === undefined || !this.sink.linked) {
       // Start again cleanly when tFx comes back.
       this.toRate.reset()
+      this.level.reset()
       return audio
     }
 

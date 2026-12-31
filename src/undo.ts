@@ -125,6 +125,13 @@ export class UndoHistory<T> {
   }
 
   /**
+  The newest item `matches` accepts, left where it is.
+  */
+  newest(matches: (item: T) => boolean = () => true): T | undefined {
+    return this.items.findLast((item) => matches(item))
+  }
+
+  /**
   Remove and return the newest item, or the newest one `matches` accepts.
   Returns nothing when there is none left to take back. `bringBack` returns
   it again.

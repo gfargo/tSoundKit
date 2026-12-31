@@ -25,6 +25,10 @@ export type LevelChange = {
 
 export class OutputLevel {
   private volumeValue = 1
+  /**
+  Where the app itself last had it.
+  */
+  private ownVolume = 1
   private toneValue = 1
   private mutedValue = false
   private readonly listeners = new Set<(change: LevelChange) => void>()
@@ -99,6 +103,17 @@ export class OutputLevel {
   }
 
   /**
+  TFx is gone: a mute goes with it, and so does a volume it turned all the way
+  down, as an app without a fader could never be heard again.
+  */
+  leaveFx(): void {
+    this.setFromFx({
+      muted: false,
+      volume: this.volumeValue === 0 ? this.ownVolume : undefined,
+    })
+  }
+
+  /**
   Hear each change. Returns a function that stops listening.
   */
   listen(listener: (change: LevelChange) => void): () => void {
@@ -110,6 +125,10 @@ export class OutputLevel {
 
   private setVolume(value: number, from: LevelChange['from']): void {
     const volume = clamp(value)
+    if (from === 'app') {
+      this.ownVolume = volume
+    }
+
     if (volume === this.volumeValue) {
       return
     }
@@ -159,6 +178,15 @@ export class LevelFilter {
     this.gain = gainOf(level)
     this.open = level.tone
     this.stages = new Float64Array(channels * 2)
+  }
+
+  /**
+  Go to the level as it is now at once, for sound that starts anew.
+  */
+  reset(): void {
+    this.gain = gainOf(this.level)
+    this.open = this.level.tone
+    this.stages.fill(0)
   }
 
   process(audio: Float32Array): Float32Array {

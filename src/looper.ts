@@ -862,17 +862,12 @@ export class Looper<Sound = never> {
   or undefined when it was something else.
   */
   undoSnap(): number | undefined {
-    const newest = this.history.takeBack({
-      matches: (each) => this.isKept(each),
-    })
+    const newest = this.history.newest((each) => this.isKept(each))
     if (newest === undefined || !isSnap(newest)) {
-      if (newest !== undefined) {
-        this.history.bringBack()
-      }
-
       return undefined
     }
 
+    this.history.takeBack({ matches: (each) => each === newest })
     const moved = this.moveNotes(newest.moves, 'from')
     this.takenBack.push({ kind: 'snap' })
     return moved

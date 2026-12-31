@@ -629,6 +629,30 @@ test.serial('faders are kept as others come, go and lead', async (t) => {
   jam.quit()
 })
 
+test.serial('an app that always listens has its own fader too', async (t) => {
+  const jam = await jamOf('faders-all', ['tdrums', 'tbass', 'tpiano'], {
+    want: { tbass: 'auto:all' },
+  })
+  const faders = () => jam.players.map(({ link }) => link.jam.fader)
+  await until(() => faders().join(' ') === '1 2 3')
+  t.deepEqual(faders(), [1, 2, 3])
+  // It still takes no turn.
+  t.false(jam.players[1]!.input.followsActive)
+  jam.quit()
+})
+
+test.serial('with more apps than faders, the last one has none', async (t) => {
+  const names = Array.from({ length: 9 }, (_, index) => `app${index}`)
+  const jam = await jamOf('faders-nine', names, { want: 'auto' })
+  await until(() => jam.players[8]!.link.jam.fader === 0)
+  t.is(jam.players[8]!.link.jam.fader, 0)
+  jam.midi.send(LAUNCHKEY, 0xb0, 71, 64)
+  t.is(jam.players[0]!.levels.length, 1)
+  t.is(jam.players[8]!.levels.length, 0)
+  outputLevel.volume = 1
+  jam.quit()
+})
+
 test.serial(
   'an app told its fader takes it from one that was not',
   async (t) => {

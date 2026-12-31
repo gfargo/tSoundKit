@@ -361,12 +361,19 @@ test('an app and tFx keep one volume, and a mute goes with tFx', async (t) => {
   // What tFx said itself isn't said back to it.
   t.deepEqual(heard, [
     { volume: 0.8, muted: false },
-    { volume: 0.5, muted: false },
-    { volume: 0.6, muted: true },
+    { volume: 0.5 },
+    { volume: 0.6 },
   ])
   peer!.destroy()
   await waitFor(() => !level.muted)
   t.is(level.volume, 0.6)
+  // Turned all the way down there, it would have no way back.
+  level.setFromFx({ volume: 0 })
+  level.leaveFx()
+  t.is(level.volume, 0.6)
+  level.setFromFx({ volume: 0.2 })
+  level.leaveFx()
+  t.is(level.volume, 0.2)
 })
 
 test('only what can be read of a level is taken', (t) => {
@@ -408,6 +415,13 @@ test('tFx hears an app at its volume, and nothing of one it muted', (t) => {
   level.setFromFx({ muted: false, volume: 0.5 })
   send.render(FX_RATE)
   t.true(Math.abs(sent.at(-1)!.at(-1)! - 0.125) < 0.001)
+  // Muted while nothing went to tFx: not a blip of it as that starts again.
+  send.heardFrame = undefined
+  level.setFromFx({ muted: true })
+  send.render(100)
+  send.heardFrame = () => 0
+  send.render(100)
+  t.is(sent.at(-1)![0], 0)
 })
 
 test('FxSink drops blocks while nothing is listening', (t) => {
