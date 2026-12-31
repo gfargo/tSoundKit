@@ -78,6 +78,12 @@ jam where no app has them all the time.
 */
 export const MIDI_ACTIVE_KNOBS = 'active-knobs'
 
+/**
+The word for all of them, all the time. A setting without parts takes turns in
+a jam, and this one doesn't.
+*/
+export const MIDI_ALL = 'all'
+
 const ACTIVE_GROUPS: ReadonlyMap<string, readonly MidiGroup[]> = new Map([
   [MIDI_ACTIVE, ['keys', 'buttons']],
   [MIDI_ACTIVE_KNOBS, ['knobs']],
@@ -110,11 +116,16 @@ export const readMidiSetting = (
           .slice(colon + 1)
           .toLowerCase()
           .split('+')
-  const named = groups.filter((group) => isGroup(group))
+  const named = groups.includes(MIDI_ALL)
+    ? MIDI_GROUPS
+    : groups.filter((group) => isGroup(group))
   const follows = groups.flatMap((group) => ACTIVE_GROUPS.get(group) ?? [])
   if (
     groups.length === 0 ||
-    groups.some((group) => !(ACTIVE_GROUPS.has(group) || isGroup(group)))
+    groups.some(
+      (group) =>
+        !(group === MIDI_ALL || ACTIVE_GROUPS.has(group) || isGroup(group))
+    )
   ) {
     return { device: text }
   }
@@ -141,7 +152,7 @@ export const midiReason = (value: string | undefined): string | undefined => {
   // What follows `auto:` can't be a name, so it is a part that isn't one.
   return value !== undefined &&
     /^\s*auto:/iv.test(readMidiSetting(value).device)
-    ? `can only listen to ${[...MIDI_GROUPS, ...ACTIVE_GROUPS.keys()].join(', ')}, joined by +, as in auto:keys+pads`
+    ? `can only listen to ${[...MIDI_GROUPS, MIDI_ALL, ...ACTIVE_GROUPS.keys()].join(', ')}, joined by +, as in auto:keys+pads`
     : undefined
 }
 
@@ -527,7 +538,12 @@ export class MidiInput {
   /**
   The parts listened to only while the app is the active one of a jam.
   */
-  private readonly whenActive: ReadonlySet<MidiGroup>
+  private whenActive: ReadonlySet<MidiGroup>
+  /**
+  Whether the setting names no parts, and so leaves it to a jam which of them
+  take turns.
+  */
+  private readonly isWhole: boolean
   private activeValue = true
   private readonly scanner: MidiPort
   private readonly timer: ReturnType<typeof setInterval>
@@ -604,6 +620,7 @@ export class MidiInput {
     const setting = readMidiSetting(want)
     this.only = new Set(setting.only ?? only)
     this.whenActive = new Set(setting.active)
+    this.isWhole = setting.only === undefined
     this.usesLights = lights && driver.Output !== undefined
     this.lightsOptions = lightsOptions
     this.scanner = new driver.Input()
@@ -666,6 +683,20 @@ export class MidiInput {
   */
   get followsActive(): boolean {
     return this.whenActive.size > 0
+  }
+
+  /**
+  Take turns with the other apps of a jam, for a setting that names no parts,
+  such as `auto`: from now on the app hears the device only while it is the
+  active one, but for the parts in `always`. A setting that names parts, as
+  `auto:all` does, already says which, and stays as it is.
+  */
+  takeTurns(always: readonly MidiGroup[] = ['faders']): void {
+    if (this.isWhole) {
+      this.whenActive = new Set(
+        this.listensTo.filter((group) => !always.includes(group))
+      )
+    }
   }
 
   /**

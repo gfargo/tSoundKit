@@ -83,7 +83,23 @@ export type HubState = {
   delay: number
 }
 
-export type Message = Hello | HubState | { type: 'bye'; reason: string }
+/**
+How loud an app is. The app says so once it has said hello and whenever its
+volume moves, and tFx says so when it is changed there. Either end leaves it
+alone when it is from before this, so an app that never says it can't be
+turned down or muted from tFx.
+*/
+export type LevelMessage = {
+  type: 'level'
+  /**
+  0 to 1, as the app's fader is.
+  */
+  volume?: number
+  muted?: boolean
+}
+
+export type Message =
+  Hello | HubState | LevelMessage | { type: 'bye'; reason: string }
 
 export type AudioBlock = {
   stream: number
@@ -185,6 +201,24 @@ export const parseHello = (value: unknown): Hello | string => {
     ...(name !== undefined && { name: name.toLowerCase() }),
     sampleRate,
     mode: 'sends',
+  }
+}
+
+/**
+What a message says of an app's level, or undefined when it isn't about that.
+A part that can't be read is left out.
+*/
+export const parseLevel = (
+  value: unknown
+): Omit<LevelMessage, 'type'> | undefined => {
+  if (!isRecord(value) || value['type'] !== 'level') {
+    return undefined
+  }
+
+  const { volume, muted } = value
+  return {
+    ...(typeof volume === 'number' && volume >= 0 && volume <= 1 && { volume }),
+    ...(typeof muted === 'boolean' && { muted }),
   }
 }
 

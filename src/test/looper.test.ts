@@ -1361,6 +1361,74 @@ test('snapping the loop says why when there is nothing to snap', (t) => {
   t.deepEqual(looper.undoNote(), { result: 'unsnapped', moved: 3 })
 })
 
+test("a controller's Quantise snaps the loop, and leaves the grid as it is", (t) => {
+  const { engine, looper } = newLooper()
+  // Nothing to snap yet: it is for the notes to come.
+  t.deepEqual(looper.pressQuantize(), { result: 'grid', quantize: '1/4' })
+  looper.quantize = 'off'
+  offGrid(engine, looper)
+  const played = ticksOf(looper)
+  t.deepEqual(looper.pressQuantize(), {
+    result: 'snapped',
+    moved: 3,
+    quantize: '1/16',
+  })
+  t.is(looper.quantize, 'off')
+  t.is(looper.undoSnap(), 3)
+  t.deepEqual(ticksOf(looper), played)
+  // The layers are the button's next step, and still there.
+  t.is(looper.undoSnap(), undefined)
+  t.deepEqual(ticksOf(looper), played)
+  looper.quantize = '1/32'
+  t.like(looper.pressQuantize(), { result: 'snapped', quantize: '1/32' })
+})
+
+test('holding Quantise snaps again from where the notes were played', (t) => {
+  const { engine, looper } = newLooper()
+  offGrid(engine, looper)
+  const played = ticksOf(looper)
+  // Without a snap before it, only the grid moves on.
+  t.deepEqual(looper.holdQuantize(), { quantize: '1/4' })
+  t.deepEqual(ticksOf(looper), played)
+  looper.pressQuantize()
+  t.deepEqual(looper.holdQuantize(), { quantize: '1/8', moved: 3 })
+  t.deepEqual(looper.holdQuantize(), { quantize: '1/16', moved: 3 })
+  t.deepEqual(ticksOf(looper), [
+    [60, 0],
+    [62, 24],
+    [64, 120],
+  ])
+  looper.holdQuantize()
+  t.deepEqual(looper.holdQuantize(), { quantize: 'off', moved: 0 })
+  t.deepEqual(ticksOf(looper), played)
+})
+
+test('looking for a snap that is not there leaves the undo order alone', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = offGrid(engine, looper)
+  engine.advanceTo(loopStart + 2 * BAR + 250 * TICK)
+  looper.noteEnd(looper.noteStart(67))
+  looper.undoLayer()
+  t.is(looper.undoSnap(), undefined)
+  t.deepEqual(looper.bringBack(), { result: 'layer' })
+  const undone = looper.undoNote()
+  t.is(undone.result === 'undone' ? undone.note.midi : 0, 67)
+})
+
+test('a note recorded since a snap is not taken for it', (t) => {
+  const { engine, looper } = newLooper()
+  const loopStart = offGrid(engine, looper)
+  looper.pressQuantize()
+  engine.advanceTo(loopStart + 2 * BAR + 250 * TICK)
+  looper.noteEnd(looper.noteStart(67))
+  const notes = ticksOf(looper)
+  t.is(looper.undoSnap(), undefined)
+  t.deepEqual(ticksOf(looper), notes)
+  // Nor is it lost to the undo that comes after.
+  t.is(looper.undoNote().result, 'undone')
+  t.is(looper.undoSnap(), 3)
+})
+
 test('Backspace takes back notes recorded after a snap before the snap', (t) => {
   const { engine, looper } = newLooper()
   const loopStart = offGrid(engine, looper)

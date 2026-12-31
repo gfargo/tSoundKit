@@ -5,6 +5,7 @@ import {
   type HubState,
 } from './fx-protocol.js'
 import { FxSink } from './fx-sink.js'
+import { LevelFilter, outputLevel, type OutputLevel } from './output-level.js'
 import type { Renderer } from './stream.js'
 
 // Everything in the protocol, `HubState` included: what tFx says about the
@@ -45,6 +46,11 @@ export type FxSendOptions = {
   */
   onState?(state: HubState | undefined): void
   /**
+  The volume and tone tFx hears the app at, and turns. Default `outputLevel`,
+  which the app's stream plays at.
+  */
+  level?: OutputLevel
+  /**
   Where the blocks go. Only for tests; normally an `FxSink` on `address`.
   */
   sink?: Pick<FxSink, 'send' | 'close' | 'linked'>
@@ -75,6 +81,7 @@ export class FxSend implements Renderer {
   heardFrame: (() => number) | undefined
   private readonly sink: Pick<FxSink, 'send' | 'close' | 'linked'>
   private readonly toRate: RateConverter
+  private readonly level: LevelFilter
   private stateValue: HubState | undefined
   private readonly stateListeners = new Set<
     (state: HubState | undefined) => void
@@ -98,11 +105,17 @@ export class FxSend implements Renderer {
         sampleRate: FX_RATE,
         address: options.address,
         retryMs: options.retryMs,
+        level: options.level ?? outputLevel,
         onState: (state) => {
           this.setState(state)
         },
       })
     this.toRate = new RateConverter(options.sampleRate)
+    this.level = new LevelFilter(
+      options.level ?? outputLevel,
+      options.sampleRate,
+      FX_CHANNELS
+    )
   }
 
   get frame(): number {
@@ -160,11 +173,16 @@ export class FxSend implements Renderer {
     if (heardFrame === undefined || !this.sink.linked) {
       // Start again cleanly when tFx comes back.
       this.toRate.reset()
+      this.level.reset()
       return audio
     }
 
     const time = sharedClock() + (from - heardFrame()) / this.options.sampleRate
-    const stereo = this.toRate.convert(toStereo(audio, this.options.channels))
+    // The stream puts the app's own sound at its level after this, so the copy
+    // needs it too: an app turned down would keep all of its reverb.
+    const stereo = this.toRate.convert(
+      this.level.process(toStereo(audio, this.options.channels))
+    )
     for (
       let start = 0;
       start < stereo.length / FX_CHANNELS;

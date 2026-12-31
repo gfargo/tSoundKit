@@ -48,15 +48,31 @@ Apps in one jam, all hearing the same controller.
 const jamOf = async (
   name: string,
   apps: readonly string[],
-  { first, want = 'auto:active' }: { first?: string; want?: string } = {}
+  {
+    first,
+    want = 'auto:active',
+    faders = {},
+    keepsPads = [],
+    platform = 'darwin',
+  }: {
+    first?: string
+    want?: string | Readonly<Record<string, string>>
+    faders?: Readonly<Record<string, string>>
+    keepsPads?: readonly string[]
+    platform?: NodeJS.Platform
+  } = {}
 ) => {
   const where = address(name)
   const midi = fakeMidi(LAUNCHKEY)
   const join = async (app: string) => {
     const link = await joinSync({ app, tempo: 120, address: where })
-    const input = new MidiInput(midi.driver, { want, pollMs: 60_000 })
+    const input = new MidiInput(midi.driver, {
+      want: typeof want === 'string' ? want : (want[app] ?? 'auto'),
+      pollMs: 60_000,
+    })
     const heard: string[] = []
     const buttons: JamButton[] = []
+    const levels: string[] = []
     let stops = 0
     let shown = 0
     let time = 0
@@ -88,10 +104,19 @@ const jamOf = async (
         }
       },
       now: () => time,
-      environment: first === undefined ? {} : { [FIRST_APP]: first },
+      level(text) {
+        levels.push(text)
+      },
+      keepsPads: keepsPads.includes(app),
+      platform,
+      environment: {
+        ...(first !== undefined && { [FIRST_APP]: first }),
+        ...(faders[app] !== undefined && { [FADER]: faders[app] }),
+      },
     })
     return {
       app,
+      levels,
       link,
       input,
       heard,
@@ -513,11 +538,147 @@ test.serial("going to an app's pane makes it the active one", async (t) => {
 })
 
 test.serial('an app that always listens leaves the others be', async (t) => {
-  const jam = await jamOf('focus-always', ['tbass', 'tpiano'], { want: 'auto' })
+  const jam = await jamOf('focus-always', ['tbass', 'tpiano'], {
+    want: 'auto:all',
+  })
   await delay(60)
   jam.players[0]!.focus()
   await delay(60)
   t.true(jam.players[1]!.link.jam.active)
+  jam.quit()
+})
+
+test.serial(
+  'an app started by itself takes turns with the jam, and has its own fader',
+  async (t) => {
+    // As tmusic starts the first two, and someone the last, in another window.
+    const jam = await jamOf('outside', ['tpiano', 'tbass', 'tdrums'], {
+      want: { tpiano: 'auto:faders+active', tbass: 'auto:faders+active' },
+      faders: { tpiano: '1', tbass: '2' },
+      keepsPads: ['tdrums'],
+    })
+    const [piano, bass, drums] = jam.players
+    t.deepEqual(await jam.becomes('tpiano'), ['tpiano'])
+    jam.press(RECORD)
+    jam.midi.send(LAUNCHKEY, 0x90, 40, 90)
+    jam.midi.send(LAUNCHKEY, 0x80, 40, 0)
+    t.deepEqual(
+      jam.players.map(({ heard, buttons }) => [...heard, ...buttons]),
+      [['40', 'record'], [], []]
+    )
+    // Its pads play along all the same.
+    jam.midi.send(LAUNCHKEY, 0x99, 36, 90)
+    t.deepEqual(
+      jam.players.map(({ heard }) => heard.at(-1)),
+      ['40', undefined, '36']
+    )
+    // The device buttons reach it, and then only it hears the others.
+    jam.press(DEVICE_LOCK)
+    t.deepEqual(await jam.becomes('tdrums'), ['tdrums'])
+    jam.press(PLAY)
+    t.deepEqual(
+      jam.players.map(({ buttons }) => buttons),
+      [['record'], [], ['play']]
+    )
+
+    await until(() => drums!.link.jam.fader === 3)
+    t.deepEqual(
+      jam.players.map(({ link }) => link.jam.fader),
+      [1, 2, 3]
+    )
+    for (const { levels } of jam.players) {
+      levels.length = 0
+    }
+
+    // The third fader of a Launchkey MK3.
+    jam.midi.send(LAUNCHKEY, 0xb0, 73, 64)
+    t.deepEqual(piano!.levels, [])
+    t.deepEqual(bass!.levels, [])
+    t.deepEqual(drums!.levels, ['Volume 50%'])
+    outputLevel.volume = 1
+    jam.quit()
+  }
+)
+
+test.serial('on Windows, the one app with the device keeps it', async (t) => {
+  const jam = await jamOf('windows', ['tdrums', 'tpiano'], {
+    want: 'auto',
+    platform: 'win32',
+  })
+  await delay(60)
+  t.deepEqual(
+    jam.players.map(({ input }) => input.followsActive),
+    [false, false]
+  )
+  jam.quit()
+})
+
+test.serial('faders are kept as others come, go and lead', async (t) => {
+  const jam = await jamOf('faders', ['tdrums', 'tbass', 'tsynth'], {
+    want: 'auto',
+  })
+  const faders = () => jam.players.map(({ link }) => link.jam.fader)
+  await until(() => faders().join(' ') === '1 2 3')
+  t.deepEqual(faders(), [1, 2, 3])
+  // The leader goes: the others keep theirs, and the free one is given again.
+  jam.players.shift()!.quit()
+  await until(() => jam.players.some(({ link }) => link.role === 'leader'))
+  jam.players.push(await jam.join('tpiano'))
+  await until(() => faders().join(' ') === '2 3 1')
+  t.deepEqual(faders(), [2, 3, 1])
+  jam.quit()
+})
+
+test.serial('an app that always listens has its own fader too', async (t) => {
+  const jam = await jamOf('faders-all', ['tdrums', 'tbass', 'tpiano'], {
+    want: { tbass: 'auto:all' },
+  })
+  const faders = () => jam.players.map(({ link }) => link.jam.fader)
+  await until(() => faders().join(' ') === '1 2 3')
+  t.deepEqual(faders(), [1, 2, 3])
+  // It still takes no turn.
+  t.false(jam.players[1]!.input.followsActive)
+  jam.quit()
+})
+
+test.serial('with more apps than faders, the last one has none', async (t) => {
+  const names = Array.from({ length: 9 }, (_, index) => `app${index}`)
+  const jam = await jamOf('faders-nine', names, { want: 'auto' })
+  await until(() => jam.players[8]!.link.jam.fader === 0)
+  t.is(jam.players[8]!.link.jam.fader, 0)
+  jam.midi.send(LAUNCHKEY, 0xb0, 71, 64)
+  t.is(jam.players[0]!.levels.length, 1)
+  t.is(jam.players[8]!.levels.length, 0)
+  outputLevel.volume = 1
+  jam.quit()
+})
+
+test.serial(
+  'an app told its fader takes it from one that was not',
+  async (t) => {
+    const jam = await jamOf('faders-told', ['tdrums', 'tpiano'], {
+      want: 'auto',
+      faders: { tpiano: '1' },
+    })
+    const faders = () => jam.players.map(({ link }) => link.jam.fader)
+    await until(() => faders().join(' ') === '2 1')
+    t.deepEqual(faders(), [2, 1])
+    jam.quit()
+  }
+)
+
+test.serial('an app says what tFx did to its volume', async (t) => {
+  const jam = await jamOf('fx-level', ['tbass'])
+  const [bass] = jam.players
+  outputLevel.setFromFx({ volume: 0.4 })
+  outputLevel.setFromFx({ muted: true })
+  outputLevel.setFromFx({ muted: false, volume: 1 })
+  t.deepEqual(bass!.levels, [
+    'Volume 40%, from tFx',
+    'Muted in tFx: M there brings it back',
+    'Volume 100%, from tFx',
+    'Not muted in tFx any more',
+  ])
   jam.quit()
 })
 

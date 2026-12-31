@@ -69,3 +69,29 @@ test('the header says when the volume is down', (t) => {
   level.volume = NaN
   t.is(level.volume, 1)
 })
+
+test('a mute from tFx is silent, and the volume is there after', (t) => {
+  const level = new OutputLevel()
+  const changes: string[] = []
+  const stop = level.listen(({ what, from }) => {
+    changes.push(`${from} ${what}`)
+  })
+  const filter = new LevelFilter(level, RATE, 2)
+  const peak = () => {
+    const audio = filter.process(tone(440))
+    return peakOf(audio)
+  }
+
+  level.volume = 0.5
+  level.setFromFx({ muted: true })
+  t.is(level.text, 'muted in tFx')
+  t.true(peak() < 1e-4)
+  level.setFromFx({ muted: false, volume: 0.5 })
+  t.is(level.text, 'vol 50%')
+  const back = peak()
+  t.true(Math.abs(back - 0.125) < 0.001)
+  t.deepEqual(changes, ['app volume', 'tfx muted', 'tfx muted'])
+  stop()
+  level.volume = 1
+  t.is(changes.length, 3)
+})

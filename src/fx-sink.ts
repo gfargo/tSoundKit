@@ -5,8 +5,11 @@ import {
   FrameReader,
   FX_PROTOCOL,
   fxAddress,
+  parseLevel,
   type HubState,
+  type LevelMessage,
 } from './fx-protocol.js'
+import type { OutputLevel } from './output-level.js'
 
 /**
 An app's end of the link: it finds tFx, says hello, and sends its blocks
@@ -22,6 +25,11 @@ export type FxSinkOptions = {
   address?: string
   retryMs?: number
   onState?(state: HubState | undefined): void
+  /**
+  The app's volume, for tFx to show and turn. Without it tFx only changes what
+  its buses get. An app muted there is heard again when tFx goes.
+  */
+  level?: OutputLevel
 }
 
 /**
@@ -38,8 +46,15 @@ export class FxSink {
   private connected = false
   private closed = false
   private retry: NodeJS.Timeout | undefined
+  private readonly stopLevel: (() => void) | undefined
 
   constructor(private readonly options: FxSinkOptions) {
+    this.stopLevel = options.level?.listen(({ what, from }) => {
+      // TFx knows what it said itself.
+      if (what === 'volume' && from === 'app') {
+        this.tellLevel({ volume: options.level?.volume })
+      }
+    })
     this.connect()
   }
 
@@ -66,7 +81,18 @@ export class FxSink {
   close(): void {
     this.closed = true
     clearTimeout(this.retry)
+    this.stopLevel?.()
     this.socket?.destroy()
+  }
+
+  /**
+  The mute is said only on connecting: only tFx changes it, and one that
+  crossed with a fader's move would seem taken back.
+  */
+  private tellLevel(level: Omit<LevelMessage, 'type'>): void {
+    if (this.connected) {
+      this.socket?.write(encodeMessage({ type: 'level', ...level }))
+    }
   }
 
   private connect(): void {
@@ -83,6 +109,12 @@ export class FxSink {
     socket.unref()
     const reader = new FrameReader({
       onMessage: (message) => {
+        const level = parseLevel(message)
+        if (level !== undefined) {
+          this.options.level?.setFromFx(level)
+          return
+        }
+
         const value = message as { type?: unknown }
         if (value.type !== 'state') {
           return
@@ -110,6 +142,10 @@ export class FxSink {
           mode: 'sends',
         })
       )
+      const { level } = this.options
+      if (level !== undefined) {
+        this.tellLevel({ volume: level.volume, muted: level.muted })
+      }
     })
     socket.on('data', (chunk: Uint8Array) => {
       reader.push(chunk)
@@ -120,6 +156,7 @@ export class FxSink {
     socket.on('close', () => {
       const was = this.connected
       this.connected = false
+      this.options.level?.leaveFx()
       if (was || this.state) {
         this.state = undefined
         this.options.onState?.(undefined)
