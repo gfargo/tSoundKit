@@ -31,7 +31,8 @@ export type RollNote = {
   accent: boolean
   newest: boolean
   /**
-  The one being edited: it stands out from the rest, over any other there.
+  Being edited: it stands out from the rest, over any other there. A loop too
+  long to tell 1/16 notes apart shows the bars around the picked notes.
   */
   picked?: boolean
 }
@@ -294,6 +295,49 @@ const cellsPerBar = (
       (cells) => lines === 0 || cells % lines === 0 || lines % cells === 0
     ) ?? fitting[0]
   )
+}
+
+/**
+Cells a beat has at the least while notes are picked: one for a 1/16 note.
+*/
+const PICKED_CELLS_PER_BEAT = 4
+
+/**
+The bars to draw: all of them, unless notes are picked for editing in a loop
+too long to tell 1/16 notes apart. Then it is as many as can be told apart,
+with the picked notes in them. The bars turn like pages, so the roll stands
+still while the next note picked is on the same one.
+*/
+const barsInView = ({
+  notes,
+  bars,
+  barTicks,
+  columns,
+  beatsPerBar,
+}: {
+  notes: readonly RollNote[]
+  bars: number
+  barTicks: number
+  columns: number
+  beatsPerBar: number
+}): { first: number; bars: number } => {
+  const all = { first: 0, bars }
+  const fitting = Math.max(
+    1,
+    Math.floor(columns / (PICKED_CELLS_PER_BEAT * beatsPerBar))
+  )
+  const pickedBars = notes
+    .filter((note) => note.picked)
+    .map((note) => Math.min(bars - 1, Math.floor(note.tick / barTicks)))
+  if (pickedBars.length === 0 || fitting >= bars) {
+    return all
+  }
+
+  const from = Math.min(...pickedBars)
+  const to = Math.max(...pickedBars)
+  const count = Math.max(fitting, to - from + 1)
+  const page = Math.min(Math.floor(from / count) * count, bars - count)
+  return { first: to < page + count ? page : from, bars: count }
 }
 
 /**
@@ -651,8 +695,9 @@ export const layoutRoll = (layout: RollLayout): RollCell[][] => {
   const loop = loopTicks > 0 ? loopTicks : barTicks
   const bars = Math.max(1, Math.round(loop / barTicks))
   const snap = quantizeTicks(quantize)
+  const view = barsInView({ notes, bars, barTicks, columns, beatsPerBar })
   const perBar = cellsPerBar(
-    bars,
+    view.bars,
     columns,
     snap > 0 ? barTicks / snap : 0,
     beatsPerBar
@@ -683,11 +728,17 @@ export const layoutRoll = (layout: RollLayout): RollCell[][] => {
   }
 
   const { marks, lit, picked } = markNotes(notes, rows, shape, position)
+  const inView = <Cell,>(row: readonly Cell[]): readonly Cell[] =>
+    perBar === undefined || view.bars === bars
+      ? row
+      : row.slice(view.first * perBar, (view.first + view.bars) * perBar)
+  const firstCell = (view.first * cells) / bars
   return [
-    header,
+    [...header.slice(0, labelWidth), ...inView(header.slice(labelWidth))],
     ...rows.map((row, index): RollCell[] => [
       ...labelCells(row, layout, labelWidth),
-      ...marks[index]!.map((mark, cell) => {
+      ...inView(marks[index]!).map((mark, column) => {
+        const cell = firstCell + column
         if (mark === 0) {
           return { ...grid[cell]! }
         }
