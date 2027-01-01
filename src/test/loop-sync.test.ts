@@ -304,7 +304,7 @@ test('with a follower, one tempo follower keeps the looper in range', (t) => {
   t.false(follower.inTime)
   link.change(90, 'tdrums')
   t.is(looper.tempo, 90)
-  t.true(said.includes('tdrums set the tempo to 90 BPM'))
+  t.true(said.includes('tDrums set the tempo to 90 BPM'))
   // The looper's own change goes through the follower to the link.
   looper.setTempo(110)
   t.deepEqual(link.tempos, [110])

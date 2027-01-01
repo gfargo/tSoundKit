@@ -87,6 +87,18 @@ export const readCopyName = (name: string): Copy => {
     : { app, number: Number(number) }
 }
 
+/**
+How an app joined as `name` writes its own name: `tPiano` for `tpiano`, and
+`tPiano 2` for `tpiano-2`.
+*/
+export const appTitle = (name: string): string => {
+  const { app, number } = readCopyName(name)
+  const title = /^t[a-z]/v.test(app)
+    ? `t${app[1]!.toUpperCase()}${app.slice(2)}`
+    : app
+  return number === 1 ? title : `${title} ${number}`
+}
+
 export type ClaimOptions = ConfigPlaceOptions & {
   /**
   Where each number is held. Only for tests.

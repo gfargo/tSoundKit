@@ -195,16 +195,16 @@ test('the old syncStatus keeps its wording', (t) => {
 })
 
 test('appsNews leaves this app out on both sides', (t) => {
-  t.is(appsNews(['tbass'], ['tbass', 'tpiano']), 'tpiano joined in time')
-  t.is(appsNews(['tdrums', 'tbass'], ['tbass'], 'tbass'), 'tdrums left')
+  t.is(appsNews(['tbass'], ['tbass', 'tpiano']), 'tPiano joined in time')
+  t.is(appsNews(['tdrums', 'tbass'], ['tbass'], 'tbass'), 'tDrums left')
   // Leading now, this app moves to the front: not news.
   t.is(appsNews(['tdrums', 'tbass'], ['tbass', 'tdrums'], 'tbass'), undefined)
   t.is(appsNews([], ['tbass'], 'tbass'), undefined)
   // A second copy of this app joining is news.
-  t.is(appsNews(['tbass'], ['tbass', 'tbass'], 'tbass'), 'tbass joined in time')
+  t.is(appsNews(['tbass'], ['tbass', 'tbass'], 'tbass'), 'tBass joined in time')
   t.is(
     appsNews(['tbass'], ['tbass', 'tdrums', 'tband'], 'tbass'),
-    'tdrums, tband joined in time'
+    'tDrums, tBand joined in time'
   )
 })
 
@@ -226,7 +226,7 @@ test('another app’s tempo change is taken and said once', (t) => {
   t.deepEqual(log, [
     'tempo 100',
     'realign true',
-    'say tdrums set the tempo to 100 BPM',
+    'say tDrums set the tempo to 100 BPM',
     'changed',
   ])
   // This app's own change, back from the leader: nothing said.
@@ -237,8 +237,8 @@ test('another app’s tempo change is taken and said once', (t) => {
 })
 
 test('a tempo is said whole, as the header shows it', (t) => {
-  t.is(syncMessages.tempo('tpiano', 124.6), 'tpiano set the tempo to 125 BPM')
-  t.is(syncMessages.tempo('tpiano', 120), 'tpiano set the tempo to 120 BPM')
+  t.is(syncMessages.tempo('tpiano', 124.6), 'tPiano set the tempo to 125 BPM')
+  t.is(syncMessages.tempo('tpiano', 120), 'tPiano set the tempo to 120 BPM')
   // Out of time keeps its tenth, so 240.4 isn't said as the top of the range.
   t.is(
     syncMessages.outOfTime('tBass', 240.4, { min: 40, max: 240 }),
@@ -288,9 +288,9 @@ test('taking the lead and apps coming and going are said', (t) => {
   t.deepEqual(
     log.filter((line) => line.startsWith('say')),
     [
-      'say tpiano joined in time',
+      'say tPiano joined in time',
       'say The leader quit, so tBass leads now',
-      'say tpiano left',
+      'say tPiano left',
     ]
   )
 })
@@ -320,9 +320,9 @@ test('news can go its own way, to wait while another message shows', (t) => {
   link.role = 'leader'
   link.apps = ['tbass', 'tpiano']
   link.emit({ reason: 'leader' })
-  t.deepEqual(said, ['tdrums set the tempo to 100 BPM'])
+  t.deepEqual(said, ['tDrums set the tempo to 100 BPM'])
   t.deepEqual(held, [
-    'tpiano joined in time',
+    'tPiano joined in time',
     'The leader quit, so tBass leads now',
   ])
   follower.dispose()
@@ -347,11 +347,11 @@ test('with a MessageBoard, news waits its turn there and the rest is said there'
   // The player is still reading the notice: the news waits.
   t.like(messages.current(), { text: 'Press \\ again to clear' })
   now += NOTICE_MS
-  t.like(messages.current(), { text: 'tpiano joined in time' })
+  t.like(messages.current(), { text: 'tPiano joined in time' })
   // A tempo change is said at once.
   link.grid = { ...link.grid, tempo: 100 }
   link.emit({ reason: 'tempo', app: 'tdrums' })
-  t.like(messages.current(), { text: 'tdrums set the tempo to 100 BPM' })
+  t.like(messages.current(), { text: 'tDrums set the tempo to 100 BPM' })
   link.grid = { ...link.grid, tempo: 300 }
   link.emit({ reason: 'tempo', app: 'tdrums' })
   t.like(messages.problems, [{ id: 'sync', kind: 'problem' }])

@@ -187,7 +187,7 @@ test("another app's tempo is taken without being passed back", (t) => {
   link.change(72, 'tdrums')
   t.is(looper.tempo, 72)
   t.deepEqual(link.tempos, [])
-  t.deepEqual(remote, ['tdrums set the tempo to 72 BPM'])
+  t.deepEqual(remote, ['tDrums set the tempo to 72 BPM'])
 })
 
 test('a tempo set here goes to the other apps once', (t) => {

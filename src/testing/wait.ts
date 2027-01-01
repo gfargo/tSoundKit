@@ -53,7 +53,7 @@ Whether the frame `frame` gives comes to show `text` (or match it) within
 `ms`, as `eventually` counts it.
 
 ```ts
-t.true(await shows(lastFrame, 'tdrums joined in time'))
+t.true(await shows(lastFrame, 'tDrums joined in time'))
 ```
 */
 export const shows = async (
