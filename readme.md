@@ -1269,7 +1269,7 @@ Give it each key before the app's own while `editor.active`, show one of `NOTE_E
 
 ← and → pick a note, Shift with them picks more and Tab picks all. What follows is done to every picked note: ↑ and ↓ change the pitch, `,` and `.` move it, `[` and `]` change the length, `{` and `}` the loudness, `I` copies to just after, and Delete removes. Transposing stops for all of them when one reaches the end of the keys, so a chord keeps its shape.
 
-Changes go through `looper.changeNotes`, `looper.removeNotes` and `looper.copyNotes`, which one `undoNote` takes back whole, and `bringBack` does again, with the results `unedited`, `unremoved`, `edited` and `removed`. `notes` says how many there were when it was more than one. An app that keeps its notes some other way can give the editor an `EditableLoop` in place of a `Looper`.
+Changes go through `looper.changeNotes`, `looper.removeNotes` and `looper.copyNotes`, which one `undoNote` takes back whole, and `bringBack` does again, with the results `unedited`, `unremoved`, `edited` and `removed`. `notes` says how many there were when it was more than one. An app that keeps its notes some other way can give the editor an `EditableLoop` in place of a `Looper`. Each note has to stay the same object for as long as it is in the loop. tBass does this over a step pattern, where a length is a run of slides, and tBand over chords, each of which is one note to the editor: its `name` option names all the notes of one.
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 

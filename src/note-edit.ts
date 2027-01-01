@@ -90,6 +90,11 @@ export type NoteEditOptions<Sound> = {
   */
   readonly label: (midi: number) => string
   /**
+  One note's name in full, when `label` can't tell all of it: an app that
+  keeps a chord as one note names each of its notes. `label` unless given.
+  */
+  readonly name?: (note: Readonly<LoopNote<Sound>>) => string
+  /**
   Play a note that was picked or changed pitch, so the player hears which it
   is. Not called while the loop plays.
   */
@@ -503,9 +508,7 @@ export class NoteEditor<Sound = never> {
     }
 
     const name =
-      notes.length > 1
-        ? `${notes.length} notes`
-        : this.options.label(picked.midi)
+      notes.length > 1 ? `${notes.length} notes` : this.nameOf(picked)
     this.lastTick = notes[0]!.tick
     this.looper.removeNotes(notes)
     this.note = undefined
@@ -544,7 +547,7 @@ export class NoteEditor<Sound = never> {
         const { note, notes = 1 } = undone
         this.lastTick = note.tick
         return {
-          say: `Took back ${notes > 1 ? `${notes} notes` : this.options.label(note.midi)}`,
+          say: `Took back ${notes > 1 ? `${notes} notes` : this.nameOf(note)}`,
         }
       }
 
@@ -601,11 +604,16 @@ export class NoteEditor<Sound = never> {
     }
   }
 
+  private nameOf(note: Readonly<LoopNote<Sound>>): string {
+    const { name, label } = this.options
+    return name?.(note) ?? label(note.midi)
+  }
+
   private pickedName(): string {
-    const notes = this.pickedNotes
-    return notes.length > 1
-      ? `${notes.length} notes`
-      : this.options.label(notes[0]?.midi ?? 0)
+    const [first, ...more] = this.pickedNotes
+    return first === undefined || more.length > 0
+      ? `${more.length + 1} notes`
+      : this.nameOf(first)
   }
 
   /**
@@ -633,7 +641,7 @@ export class NoteEditor<Sound = never> {
       return `${count === notes.length ? `All ${count}` : `${count} of ${notes.length}`} notes: ${low === high ? low : `${low} to ${high}`}, from ${place}`
     }
 
-    return `Note ${notes.indexOf(picked) + 1} of ${notes.length}: ${label(picked.midi)} at ${place}, ${lengthText(picked.length / PPQ)} long`
+    return `Note ${notes.indexOf(picked) + 1} of ${notes.length}: ${this.nameOf(picked)} at ${place}, ${lengthText(picked.length / PPQ)} long`
   }
 }
 
