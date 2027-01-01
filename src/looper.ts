@@ -129,6 +129,7 @@ What taking back the newest note did.
   `notes` how many there are. Copies go in one go too, as `undone`.
 - `used-up`: notes remain, but every note the history kept is gone.
 - `uncleared`: the loop just cleared came back, with `notes` notes.
+- `undoubled`: a loop made twice as long is `bars` long again.
 - `nothing`: nothing is recorded.
 */
 export type NoteUndo<Sound = never> =
@@ -140,6 +141,7 @@ export type NoteUndo<Sound = never> =
       notes?: number
     }
   | { result: 'uncleared'; notes: number }
+  | { result: 'undoubled'; bars: number }
   | { result: 'used-up' | 'nothing' }
 
 /**
@@ -149,6 +151,7 @@ What bringing back the last thing taken back did.
 - `snapped`: a snap taken back was done again, moving `moved` notes.
 - `edited`, `removed`: an edit taken back was done again.
 - `cleared`: a clear taken back was done again: the loop is cleared.
+- `doubled`: a doubling taken back was done again: it is `bars` long.
 - `nothing`: nothing was taken back since the last note was recorded.
 */
 export type BringBack<Sound = never> =
@@ -161,6 +164,7 @@ export type BringBack<Sound = never> =
       notes?: number
     }
   | { result: 'cleared' }
+  | { result: 'doubled'; bars: number }
   | { result: 'nothing' }
 
 /**
@@ -198,6 +202,22 @@ export type Capture =
   | { result: 'loop'; notes: number; bars: number; tempo: number }
   | { result: 'layer'; notes: number }
   | { result: 'recording' | 'stopped' | 'nothing' }
+
+/**
+What doubling the loop did:
+- `doubled`: it is `bars` long now, the second half a copy of the first.
+- `recording`: the first take isn't closed, so it has no length to double.
+- `too-long`: twice as long is over `MAX_DOUBLED_BARS`.
+- `no-loop`: there is nothing to double.
+*/
+export type DoubleLoop =
+  | { result: 'doubled'; bars: number }
+  | { result: 'recording' | 'too-long' | 'no-loop' }
+
+/**
+The longest loop `doubleLoop` makes, in bars.
+*/
+export const MAX_DOUBLED_BARS = 64
 
 /**
 Where `pickLoop` left things: the loop picked is the one there is `now`, or
@@ -245,7 +265,19 @@ all of it back at once.
 */
 type LoopEdit<Sound> = { edits: Array<NoteEdit<Sound>> }
 
-type HistoryItem<Sound> = LoopNote<Sound> | LoopSnap<Sound> | LoopEdit<Sound>
+/**
+The loop made twice as long, kept in the history like an edit: the copies that
+are its second half, and the layer each is in.
+*/
+type LoopDouble<Sound> = {
+  copies: Array<{ layer: Layer<Sound>; notes: Array<LoopNote<Sound>> }>
+}
+
+type HistoryItem<Sound> =
+  LoopNote<Sound> | LoopSnap<Sound> | LoopEdit<Sound> | LoopDouble<Sound>
+
+const isDouble = <Sound>(item: HistoryItem<Sound>): item is LoopDouble<Sound> =>
+  'copies' in item
 
 const isSnap = <Sound>(item: HistoryItem<Sound>): item is LoopSnap<Sound> =>
   'moves' in item
@@ -932,6 +964,58 @@ export class Looper<Sound = never> {
   }
 
   /**
+  Make the loop twice as long, the second half a copy of the first, so the
+  second time round can go another way. It plays on without a break. Recording
+  over it ends first. `undoNote` makes it as long as it was.
+  */
+  doubleLoop(heard = this.heard): DoubleLoop {
+    if (this.state === 'first') {
+      return { result: 'recording' }
+    }
+
+    if (!this.hasLoop || this.layerCount === 0) {
+      return { result: 'no-loop' }
+    }
+
+    if (this.bars * 2 > MAX_DOUBLED_BARS) {
+      return { result: 'too-long' }
+    }
+
+    if (this.recordingNow) {
+      this.closeTake(heard)
+    }
+
+    this.endBringingBack()
+    const double: LoopDouble<Sound> = {
+      copies: this.layers.map((layer) => ({
+        layer,
+        notes: layer.notes.map((note) => ({
+          ...note,
+          tick: note.tick + this.loopTicks,
+        })),
+      })),
+    }
+    this.lengthen(double)
+    this.history.add(double)
+    return { result: 'doubled', bars: this.bars }
+  }
+
+  /**
+  Take back a doubling, when that is the newest thing done to the loop: before
+  a button that takes back a whole layer does. Returns how many bars the loop
+  has again, or undefined when it was something else.
+  */
+  undoDouble(): number | undefined {
+    const newest = this.history.newest((each) => this.isKept(each))
+    if (newest === undefined || !isDouble(newest)) {
+      return undefined
+    }
+
+    this.history.takeBack({ matches: (each) => each === newest })
+    return this.shorten(newest)
+  }
+
+  /**
   The notes that can be edited, in the order they play: the loop's own, to
   give `changeNote` and `removeNote`. Notes still held aren't among them.
   */
@@ -1091,6 +1175,60 @@ export class Looper<Sound = never> {
   */
   private edited(): void {
     this.reschedule()
+    this.changed()
+  }
+
+  /**
+  Put a doubling's copies in. A pass is twice as long from here on, so each
+  note's pass is counted again: one just recorded still waits its turn, and
+  its copy is the next time round.
+  */
+  private lengthen({ copies }: LoopDouble<Sound>): void {
+    for (const { layer, notes } of copies) {
+      for (const note of notes) {
+        const original = layer.notes[notes.indexOf(note)]
+        note.cycle = Math.floor(((original?.cycle ?? -1) - 1) / 2)
+      }
+    }
+
+    for (const layer of this.allLayers) {
+      for (const note of layer.notes) {
+        note.cycle = Math.floor(note.cycle / 2)
+      }
+    }
+
+    for (const { layer, notes } of copies) {
+      layer.notes.push(...notes)
+    }
+
+    this.changeLength(this.loopTicks * 2)
+  }
+
+  /**
+  Take a doubling's copies out. What was played over the second half since, and
+  is too old to take back, moves to the same place in the first.
+  */
+  private shorten({ copies }: LoopDouble<Sound>): number {
+    const gone = new Set(copies.flatMap(({ notes }) => notes))
+    this.takenBack.push({ kind: 'snap' })
+    this.changeLength(this.loopTicks / 2)
+    for (const layer of this.allLayers) {
+      layer.notes = layer.notes.filter((note) => !gone.has(note))
+      for (const note of layer.notes) {
+        note.cycle *= 2
+        this.fitToLoop(note)
+      }
+    }
+
+    return this.bars
+  }
+
+  /**
+  The loop goes on right where it is: both lengths sound the same there.
+  */
+  private changeLength(ticks: number): void {
+    this.loopTicks = ticks
+    this.lastCycle = this.cycleAt(this.heard)
     this.changed()
   }
 
@@ -1845,6 +1983,10 @@ export class Looper<Sound = never> {
       return this.takeBackEdit(item)
     }
 
+    if (item && isDouble(item)) {
+      return { result: 'undoubled', bars: this.shorten(item) }
+    }
+
     const note = item
     const layer = note && this.layerOf(note)
     if (!note || !layer) {
@@ -1927,6 +2069,11 @@ export class Looper<Sound = never> {
         return this.doEditAgain(snap)
       }
 
+      if (snap && isDouble(snap)) {
+        this.lengthen(snap)
+        return { result: 'doubled', bars: this.bars }
+      }
+
       return snap && isSnap(snap)
         ? { result: 'snapped', moved: this.moveNotes(snap.moves, 'to') }
         : { result: 'nothing' }
@@ -1944,7 +2091,7 @@ export class Looper<Sound = never> {
     }
 
     const note = this.history.bringBack()
-    if (!note || isSnap(note) || isEdit(note)) {
+    if (!note || isSnap(note) || isEdit(note) || isDouble(note)) {
       return { result: 'nothing' }
     }
 
@@ -2453,6 +2600,10 @@ export class Looper<Sound = never> {
           : this.layerOf('added' in edit ? edit.added : edit.edited) !==
             undefined
       )
+    }
+
+    if (isDouble(item)) {
+      return this.hasLoop
     }
 
     return isSnap(item)

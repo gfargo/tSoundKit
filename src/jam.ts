@@ -208,9 +208,11 @@ export type FollowJamOptions = {
   /**
   What holding a button does, by the button: `undo` to clear what the app
   records. A button in here is heard as it is let go of, so that holding it
-  doesn't do what a short press does first.
+  doesn't do what a short press does first. Looked up at each press: a getter
+  that gives nothing has the button act at once for now, such as Loop while it
+  ends a take.
   */
-  readonly held?: Partial<Record<JamButton, () => void>>
+  readonly held?: Partial<Record<JamButton, (() => void) | undefined>>
   /**
   Stop playing: Stop was pressed twice, here or in another app.
   */

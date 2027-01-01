@@ -116,7 +116,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/set-picker`   | The sample-set picker every app shows: the list, why a set can't play, and what to do when there are none                                                       |
 | `@gfargo/tsoundkit/looper`       | The loop recorder the keyboard apps share: count in, record, close on whole bars, overdub, take back and bring back notes and layers, and stay on the beat grid |
 | `@gfargo/tsoundkit/loop-file`    | Keep the loop between sessions: its file format, saving as you go, and a lock so two copies of an app never write over each other                               |
-| `@gfargo/tsoundkit/loop-text`    | What the apps with several loops say as one is picked, copied or captured                                                                                       |
+| `@gfargo/tsoundkit/loop-text`    | What the apps with several loops say as one is picked, copied, doubled or captured                                                                              |
 
 ## Streaming sound to a player
 
@@ -801,7 +801,7 @@ const leave = followJam({
 })
 ```
 
-- A button in `held` calls that when it is held for 0.8 seconds, and a short press gives the button as it is let go of. Any other button comes as it goes down.
+- A button in `held` calls that when it is held for 0.8 seconds, and a short press gives the button as it is let go of. Any other button comes as it goes down. `held` is looked up at each press, so a getter that gives `undefined` has a button act at once for now, such as Loop while it ends a take.
 - On a controller with Device Select and Device Lock, as a Launchkey MK3 has, those two go to the app before and after, and the track buttons pick what the app plays: `previousTrack` and `nextTrack`. On any other, the track buttons go to the app before or after.
 - The order is tDrums, tBass, tSynth, tPiano, tBand, tSampler, and round again. In tmux the active app's pane comes to the front, so the computer's keys follow.
 - It works the other way too: going to an app's window, tab or pane makes it the active app. That needs an app drawn with `renderApp` and a terminal that reports focus, as iTerm2, kitty, Ghostty, WezTerm and macOS Terminal do. tmux passes it on with `focus-events` on, which tmusic turns on.
@@ -1194,6 +1194,8 @@ looper.snapLoop() // { result: 'snapped', moved: 12, quantize: '1/16' }
 `snapLoop` (on `*`, `Shift`+`8`, in the shared key map) snaps every note already in the loop to the current grid, as if each had been played on it: the start moves, the length stays, and a note snapped onto the loop's end wraps round to its start. Notes still held stay where they are. It returns `{ result: 'snapped', moved, quantize }`, or `{ result: 'on-grid' }`, `{ result: 'grid-off' }` or `{ result: 'no-loop' }` when there is nothing to move, so an app can say "Snapped 12 notes to 1/16" or "Pick a grid with 8 first". The snap goes in the undo history like a note: `undoNote` takes it back in turn, newest first, and returns `{ result: 'unsnapped', moved }`, and `bringBack` does it again with `{ result: 'snapped', moved }`. A note moved from behind the playhead to just ahead of it waits for the next pass, so it isn't heard twice.
 
 `pressQuantize()` is what a controller's Quantise button does: it snaps the loop to the grid, or to 1/16 notes with the grid off, and leaves the grid as it is. With nothing to snap yet it moves on to the next grid. `holdQuantize()` suits holding the button: it moves on to the next grid, and straight after a snap it snaps again from where the notes were played. Call `undoSnap()` before `undoLayer()` on an Undo button, so that a snap goes back before a whole layer does.
+
+`doubleLoop()` makes the loop twice as long, the second half a copy of the first, so the second time round can go another way. It plays on without a break, and a take being recorded over the loop ends first. It returns `{ result: 'doubled', bars }`, or `{ result: 'no-loop' }`, `{ result: 'recording' }` (the first take isn't closed) or `{ result: 'too-long' }` (over `MAX_DOUBLED_BARS`, 64). It is one step for `undoNote` to take back (`{ result: 'undoubled', bars }`) and for `bringBack` to do again. On an Undo button call `undoDouble()` first, as with `undoSnap()`. `doubleLoopNow` from `@gfargo/tsoundkit/loop-text` does it and says what came of it.
 
 Three things an app can turn on, each off by default, so an app that doesn't ask for them works as before:
 

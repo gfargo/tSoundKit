@@ -1,5 +1,11 @@
 import { barsText, noteCount } from './loop-file.js'
-import type { Capture, Looper, PickLoop } from './looper.js'
+import {
+  MAX_DOUBLED_BARS,
+  type Capture,
+  type DoubleLoop,
+  type Looper,
+  type PickLoop,
+} from './looper.js'
 
 /*
 What the apps with several loops say about them, so they all say it the same
@@ -99,6 +105,80 @@ export const copyLoopNow = <Sound>(
       ? `This is loop ${to + 1} already`
       : `Loop ${to + 1} has notes: clear it first to copy there`
 }
+
+const barCount = (bars: number): string =>
+  bars === 1 ? '1 bar' : `${bars} bars`
+
+export type DoubledTextOptions = {
+  /**
+  How many bars it has now.
+  */
+  bars: number
+  /**
+  What was to be doubled. Default `loop`.
+  */
+  what?: string
+  /**
+  The key or button that takes it back, or nothing to leave that out. Default
+  `Backspace`.
+  */
+  undo?: string | undefined
+}
+
+/**
+What to say once `looper.doubleLoop` has been asked to double the loop.
+*/
+export const doubledText = (
+  doubled: DoubleLoop,
+  { bars: now, what = 'loop', undo = 'Backspace' }: DoubledTextOptions
+): string => {
+  switch (doubled.result) {
+    case 'doubled': {
+      const { bars } = doubled
+      const text = `Doubled the ${what}: ${barCount(bars)}, the second half a copy`
+      return undo === '' ? text : `${text} · ${undo} takes it back`
+    }
+
+    case 'recording': {
+      return 'Close the loop first, then double it'
+    }
+
+    case 'too-long': {
+      return `The ${what} is ${barCount(now)}: twice that is over ${MAX_DOUBLED_BARS}`
+    }
+
+    case 'no-loop': {
+      return 'There is no loop to double'
+    }
+  }
+}
+
+/**
+Make the loop twice as long and say what came of it. `undo` is the key or
+button that takes it back.
+*/
+export const doubleLoopNow = <Sound>(
+  looper: Looper<Sound>,
+  undo?: string
+): string => {
+  const doubled = looper.doubleLoop()
+  return doubledText(doubled, {
+    bars: looper.bars,
+    undo: looper.undoNotes > 0 ? undo : '',
+  })
+}
+
+/**
+What to say once a doubling is taken back.
+*/
+export const undoubledText = (bars: number): string =>
+  `The loop is ${barCount(bars)} again`
+
+/**
+What to say once a doubling taken back is done again.
+*/
+export const doubledAgainText = (bars: number): string =>
+  `Doubled the loop again: ${barCount(bars)}`
 
 /**
 What to say once `looper.capture` has captured what was played.

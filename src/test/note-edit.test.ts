@@ -51,6 +51,9 @@ test('notes are picked in the order they play, over every layer', (t) => {
   t.true(say('left')!.startsWith('Note 3 of 3: 64'))
   t.deepEqual(heard, [62, 60, 64])
   t.true(editor.isPicked({ midi: 64, tick: 2 * PPQ, length: 48 }))
+  // Shift with its key is the app's, to double the loop.
+  t.is(editor.press({ char: '7', shift: true }), 'other')
+  t.true(editor.active)
   t.is(say('escape'), 'Done editing')
   t.is(editor.picked, undefined)
 })
