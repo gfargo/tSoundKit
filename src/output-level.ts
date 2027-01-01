@@ -19,7 +19,7 @@ const clamp = (value: number): number =>
 What changed, and who changed it: the app itself, as with a fader, or tFx.
 */
 export type LevelChange = {
-  readonly what: 'volume' | 'tone' | 'muted'
+  readonly what: 'volume' | 'tone' | 'muted' | 'fader'
   readonly from: 'app' | 'tfx'
 }
 
@@ -31,6 +31,7 @@ export class OutputLevel {
   private ownVolume = 1
   private toneValue = 1
   private mutedValue = false
+  private faderValue: number | undefined
   private readonly listeners = new Set<(change: LevelChange) => void>()
 
   /**
@@ -59,6 +60,22 @@ export class OutputLevel {
 
     this.toneValue = tone
     this.emit({ what: 'tone', from: 'app' })
+  }
+
+  /**
+  Which fader of a controller the volume is on, from 1. Undefined with none.
+  */
+  get fader(): number | undefined {
+    return this.faderValue
+  }
+
+  set fader(value: number | undefined) {
+    if (value === this.faderValue) {
+      return
+    }
+
+    this.faderValue = value
+    this.emit({ what: 'fader', from: 'app' })
   }
 
   /**

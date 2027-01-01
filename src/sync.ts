@@ -476,7 +476,9 @@ export class SyncLink {
   }
 
   private shareApps(): void {
-    this.apps = [this.app, ...this.followers.values()]
+    // By name, so that two of one app are side by side.
+    const names = Array.from(this.followers, ([, app]) => app)
+    this.apps = [this.app, ...names.toSorted()]
     for (const follower of this.followers.keys()) {
       send(follower, { t: 'apps', apps: this.apps })
     }

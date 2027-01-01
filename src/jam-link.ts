@@ -52,6 +52,11 @@ export type JamPort = {
   */
   readonly fader?: number | undefined
   /**
+  Hear the fader this app has whenever it is another. Returns a function that
+  stops listening.
+  */
+  onFader?(listener: (fader: number | undefined) => void): () => void
+  /**
   Make the next app the active one, or the one before with -1, going round.
   Only the active app's word counts, so that one button heard by every app
   moves on by one.
@@ -389,6 +394,11 @@ export class Jam<Peer> implements JamPort {
   private handover: NodeJS.Timeout | undefined
   private movedAt = -Infinity
   private readonly listeners = new Set<(change: JamChange) => void>()
+
+  private readonly faderListeners = new Set<
+    (fader: number | undefined) => void
+  >()
+
   private readonly noteListeners = new Set<(heard: JamNotes) => void>()
   private readonly playListeners = new Set<(played: JamPlay) => void>()
   /**
@@ -560,6 +570,13 @@ export class Jam<Peer> implements JamPort {
 
     if (this.ownNotes.length > 0) {
       this.tellNotes()
+    }
+  }
+
+  onFader(listener: (fader: number | undefined) => void): () => void {
+    this.faderListeners.add(listener)
+    return () => {
+      this.faderListeners.delete(listener)
     }
   }
 
@@ -758,6 +775,7 @@ export class Jam<Peer> implements JamPort {
     this.handover = undefined
     this.players.clear()
     this.listeners.clear()
+    this.faderListeners.clear()
     this.noteListeners.clear()
     this.playListeners.clear()
   }
@@ -783,9 +801,17 @@ export class Jam<Peer> implements JamPort {
   }
 
   private takeFaders(faders: ReadonlyMap<string, number>): void {
+    const before = this.fader
     this.faders = faders
     this.hasAnswer = true
     this.hadFader = faders.get(this.id) ?? this.hadFader
+    if (this.fader === before) {
+      return
+    }
+
+    for (const listener of this.faderListeners) {
+      listener(this.fader)
+    }
   }
 
   /**
