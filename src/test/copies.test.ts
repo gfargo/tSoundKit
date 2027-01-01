@@ -110,7 +110,7 @@ test('the second copy goes by its own name on the link and in the words about it
     syncWords({ role: 'follower', apps }, { self: 'tpiano' })[0],
     'sync: following tpiano'
   )
-  t.is(appsNews(['tpiano-2'], apps, 'tpiano'), 'tpiano joined in time')
+  t.is(appsNews(['tpiano-2'], apps, 'tpiano'), 'tPiano joined in time')
   forgetCopy()
   t.is(
     syncWords({ role: 'leader', apps }, { self: 'tpiano' })[0],

@@ -3,7 +3,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { copyName } from './copies.js'
+import { appTitle, copyName } from './copies.js'
 import type { HeaderPart } from './header.js'
 import {
   Jam,
@@ -1192,16 +1192,16 @@ const tempoText = (tempo: number): string => String(Math.round(tempo * 10) / 10)
 
 /**
 The lines an app says about linking, the same in every app. `name` is how
-the app writes its own name, such as `tBass`; the others are named as the
-link lists them.
+the app writes its own name, such as `tBass`, and the others are named as
+they write theirs.
 */
 export const syncMessages = {
   /**
-  "tdrums set the tempo to 120 BPM": whole, as the header shows a tempo, so
+  "tDrums set the tempo to 120 BPM": whole, as the header shows a tempo, so
   124.6 BPM is said as 125.
   */
   tempo: (app: string, tempo: number): string =>
-    `${app} set the tempo to ${Math.round(tempo)} BPM`,
+    `${appTitle(app)} set the tempo to ${Math.round(tempo)} BPM`,
   /**
   "The leader quit, so tBass leads now"
   */
@@ -1247,7 +1247,7 @@ export type UnreachableSubject = {
 
 /**
 Who joined or left, from the lists of apps linked before and after:
-"tdrums, tbass joined in time" or "tpiano left". This app, `self`, is
+"tDrums, tBass joined in time" or "tPiano left". This app, `self`, is
 left out of both (once: a second tBand joining is news to the first).
 Undefined when nothing changed.
 */
@@ -1268,11 +1268,11 @@ export const appsNews = (
   }
 
   if (joined.length > 0) {
-    return `${joined.join(', ')} joined in time`
+    return `${joined.map((app) => appTitle(app)).join(', ')} joined in time`
   }
 
   if (left.length > 0) {
-    return `${left.join(', ')} left`
+    return `${left.map((app) => appTitle(app)).join(', ')} left`
   }
 
   return undefined
@@ -1338,7 +1338,7 @@ export type SyncFollowOptions = {
   say?: (message: string) => void
   /**
   News that can wait its turn: an app joining or leaving ("tpiano joined
-  in time", "tpiano left") and this app taking the lead. With `messages`,
+  in time", "tPiano left") and this app taking the lead. With `messages`,
   it waits on the board (`notice(message, {wait: true})`) until the notice
   showing has been read or has faded; else `say`. Give it to hold such news
   some other way.

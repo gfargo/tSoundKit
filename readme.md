@@ -628,7 +628,7 @@ messages.problem('No sound player: install SoX', {
 messages.resolve('player') // once one is found
 messages.notice('Exporting…', { lasting: true }) // until replaced
 messages.notice('Exported song.mid') // replaces it, and fades
-messages.notice('tpiano joined in time', { wait: true }) // after it fades
+messages.notice('tPiano joined in time', { wait: true }) // after it fades
 if (key.escape && messages.dismiss()) return // Esc hid a message
 
 function Messages({ width }: { width: number }) {
@@ -1332,7 +1332,7 @@ Grid times are when a beat is heard, so a sound for a grid line has to be schedu
 
 ### Following the others
 
-`followSync` is the `--sync` wiring every app shares: it joins, then keeps the app in time with a `SyncFollower`. The follower takes the grid's tempo when another app changes it (only within the app's `range`), says who changed it ("tdrums set the tempo to 120 BPM", the tempo whole as the header shows it), who joined or left ("tpiano joined in time", "tpiano left") and when this app takes the lead ("The leader quit, so tBass leads now"), and raises a problem when the grid's tempo is out of range ("The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep in time"), resolved once it comes back. Where play starts and how the bars line up stay with the app: `nextBar(lead)` is the grid's first bar at least `lead` seconds away, `nearestLine(time, beatsPerBar)` the nearest bar line (or beat, when the grid's bars are another length), and `realign` is called after each change.
+`followSync` is the `--sync` wiring every app shares: it joins, then keeps the app in time with a `SyncFollower`. The follower takes the grid's tempo when another app changes it (only within the app's `range`), says who changed it ("tDrums set the tempo to 120 BPM", the tempo whole as the header shows it), who joined or left ("tPiano joined in time", "tPiano left") and when this app takes the lead ("The leader quit, so tBass leads now"), and raises a problem when the grid's tempo is out of range ("The others play at 300 BPM; tBass goes from 40 to 240, so it can't keep in time"), resolved once it comes back. Where play starts and how the bars line up stay with the app: `nextBar(lead)` is the grid's first bar at least `lead` seconds away, `nearestLine(time, beatsPerBar)` the nearest bar line (or beat, when the grid's bars are another length), and `realign` is called after each change.
 
 ```ts
 import { followSync } from '@gfargo/tsoundkit/sync'
@@ -2127,7 +2127,7 @@ checkTerminal(LAUNCH)
 // ...then open the sound, ask for the theme and render.
 ```
 
-`readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line before `--`, where meow alone reads it only when it's the only word, and the help wins over every mistake on the line: `tbass --tmepo 1 --help` and `tbass -t 1 -t 2 --help` print the help. Where meow throws, `readFlags` calls `parse` again for `--help` alone, passing it `['--help']` and holding those words in `process.argv` for the call, so a `parse` that leaves `argv` to meow works as it is. `--version` works the same way.
+`readFlags` turns what meow 14 throws into one line: `-t 1 -t 2` prints `--tempo can be given only once`, and a value outside a flag's `choices` prints `--view must be one of: pads, steps`. Any other error is a bug and still throws. Given `LAUNCH`, it also refuses flags the app doesn't have, named as typed (`Unknown flag --tmepo. Did you mean --tempo? Run tbass --help`), so leave meow's `allowUnknownFlags` at its default. It also prints the help for `--help` anywhere on the line before `--`, where meow alone reads it only when it's the only word, and the help wins over every mistake on the line: `tbass --tmepo 1 --help` and `tbass -t 1 -t 2 --help` print the help. Where meow throws, `readFlags` calls `parse` again for `--help` alone, passing it `['--help']` and holding those words in `process.argv` for the call, so a `parse` that leaves `argv` to meow works as it is. `--version` works the same way.
 
 Give `LAUNCH` a `help` function and the help text is built only when `--help` is asked for: `readFlags` calls it, and passes the text to `parse` as its second argument for meow (an empty one on a plain start). Building it late lets the help read the settings file first, so it lists the keys the user bound with the `keys` setting rather than the defaults; `boundKeysHelp` below does that. Nothing else runs before the help prints, so `--help` stays quick and opens no sound or terminal.
 

@@ -68,7 +68,7 @@ export type NoticeOptions = {
   */
   readonly lasting?: boolean
   /**
-  News that can wait its turn, such as "tpiano joined in time": while
+  News that can wait its turn, such as "tPiano joined in time": while
   another notice shows, it waits until that one has faded, been hidden with
   Esc or been cleared, then shows for its own few seconds. Notices that wait
   show in the order given, and one the same as a notice showing or waiting

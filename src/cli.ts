@@ -231,19 +231,70 @@ const readNegated = <T extends ParsedCli>(
 }
 
 /**
-What to say about flags the app doesn't have: `Unknown flag --tmepo. Run
-tbass --help`, or nothing when there are none.
+How many letters to add, drop or change to make `a` into `b`.
+*/
+const editsBetween = (a: string, b: string): number => {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (const [index, letter] of [...a].entries()) {
+    const next = [index + 1]
+    for (const [at, other] of [...b].entries()) {
+      next.push(
+        Math.min(
+          next[at]! + 1,
+          row[at + 1]! + 1,
+          row[at]! + (letter === other ? 0 : 1)
+        )
+      )
+    }
+
+    row = next
+  }
+
+  return row[b.length]!
+}
+
+/**
+The flag closest to one the app doesn't have, `--tempo` for `--tmepo`, when
+one is at most two letters away and more than half the same.
+*/
+const meantFlag = (typed: string, flags: LaunchFlags): string | undefined => {
+  if (!typed.startsWith('--')) {
+    return undefined
+  }
+
+  const word = typed.slice(2).toLowerCase()
+  const [best] = [...Object.keys(flags), 'help', 'version']
+    .map((key) => {
+      const flag = flagName(key)
+      return { flag, edits: editsBetween(word, flag.slice(2)) }
+    })
+    .filter(({ flag, edits }) => edits <= 2 && edits < (flag.length - 2) / 2)
+    .toSorted((a, b) => a.edits - b.edits)
+  return best?.flag
+}
+
+/**
+What to say about flags the app doesn't have: `Unknown flag --tmepo. Did you
+mean --tempo? Run tbass --help`, or nothing when there are none. The guess
+needs the app's `flags`.
 */
 export const unknownFlagProblem = (
   unknown: readonly string[],
-  name?: string
+  name?: string,
+  flags: LaunchFlags = {}
 ): string | undefined => {
   if (unknown.length === 0) {
     return undefined
   }
 
   const list = `Unknown flag${unknown.length === 1 ? '' : 's'} ${unknown.join(', ')}`
-  return name === undefined ? list : `${list}. Run ${name} --help`
+  const meant = unknown.length === 1 ? meantFlag(unknown[0]!, flags) : undefined
+  const hint = meant === undefined ? '' : `. Did you mean ${meant}?`
+  if (name === undefined) {
+    return `${list}${hint}`
+  }
+
+  return `${list}${hint === '' ? '.' : hint} Run ${name} --help`
 }
 
 /**
@@ -394,7 +445,8 @@ export const readFlags = <T extends ParsedCli>(
       launch.flags ?? {},
       io.words
     ),
-    launch.name
+    launch.name,
+    launch.flags
   )
   if (unknown !== undefined) {
     io.error(unknown)

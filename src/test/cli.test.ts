@@ -161,7 +161,7 @@ test('any other error from the parser is left to throw', (t) => {
 test('an unknown flag is named as typed, with the app’s help', (t) => {
   t.deepEqual(read(['--tmepo', '100']), {
     code: 2,
-    errors: ['Unknown flag --tmepo. Run tbass --help'],
+    errors: ['Unknown flag --tmepo. Did you mean --tempo? Run tbass --help'],
   })
   t.deepEqual(read(['-x']), {
     code: 2,
@@ -195,6 +195,22 @@ test('unknownFlagsOf and unknownFlagProblem work on their own', (t) => {
   )
   t.is(unknownFlagProblem([]), undefined)
   t.is(unknownFlagProblem(['--a']), 'Unknown flag --a')
+  const flags = {
+    tempo: { type: 'string' },
+    countIn: { type: 'string' },
+    key: { type: 'string' },
+  } as const
+  const hint = (typed: string) => unknownFlagProblem([typed], 'tbass', flags)
+  t.is(
+    hint('--tempoo'),
+    'Unknown flag --tempoo. Did you mean --tempo? Run tbass --help'
+  )
+  t.is(
+    hint('--countin'),
+    'Unknown flag --countin. Did you mean --count-in? Run tbass --help'
+  )
+  t.is(hint('--loud'), 'Unknown flag --loud. Run tbass --help')
+  t.is(hint('-t'), 'Unknown flag -t. Run tbass --help')
 })
 
 test('without the launch options only parse errors are read', (t) => {
@@ -268,7 +284,7 @@ test('--help anywhere wins over an unknown or repeated flag', (t) => {
   ])
   t.deepEqual(shown(['--tmepo', '--', '--help']), [
     'exit 2',
-    'Unknown flag --tmepo. Run tbass --help',
+    'Unknown flag --tmepo. Did you mean --tempo? Run tbass --help',
   ])
 })
 
