@@ -427,7 +427,15 @@ export class Jam<Peer> implements JamPort {
   }
 
   get fader(): number | undefined {
-    return this.faders.get(this.id) ?? (this.hasAnswer ? 0 : undefined)
+    const given = this.faders.get(this.id)
+    if (given !== undefined) {
+      return given
+    }
+
+    // A new leader may not have heard this app ask yet: with faders left, it is
+    // about to give back the one this app had.
+    const isFull = new Set(this.faders.values()).size >= FADERS
+    return isFull ? 0 : (this.hadFader ?? (this.hasAnswer ? 0 : undefined))
   }
 
   askFader(fader: number | 'any'): void {

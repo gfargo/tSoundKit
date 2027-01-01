@@ -5,7 +5,12 @@ import test from 'ava'
 import { Text, useApp } from 'ink'
 import React, { useEffect } from 'react'
 import { KITTY_KEYBOARD } from '../keys.js'
-import { APP_RENDER_OPTIONS, rawModeEarly, startApp } from '../start.js'
+import {
+  APP_RENDER_OPTIONS,
+  rawModeEarly,
+  renderApp,
+  startApp,
+} from '../start.js'
 import { applyTheme, currentTheme, isThemeSetting } from '../theme.js'
 
 test('every app draws the same way', (t) => {
@@ -102,6 +107,27 @@ test('startApp draws the app, then shuts down and exits as runUntilExit does', a
   t.is(shutDowns, 1)
   t.deepEqual(codes, [0])
   t.is(signals.listenerCount('SIGINT'), 0, 'its signal handlers are gone')
+})
+
+test('an app draws from the top of its screen, however often it starts', (t) => {
+  const { stdout, stdin, written } = screen(40, 10)
+  const options = {
+    stdout: Object.assign(stdout, {
+      isTTY: true,
+    }) as unknown as NodeJS.WriteStream,
+    stdin: stdin as unknown as NodeJS.ReadStream,
+    interactive: true,
+    kittyKeyboard: { mode: 'disabled' },
+  } as const
+  for (const times of [1, 2]) {
+    renderApp(<Text>hello</Text>, options).unmount()
+    const starts = written().split('\u{1B}[?1049h').slice(1)
+    t.is(starts.length, times)
+    for (const start of starts) {
+      t.true(start.startsWith('\u{1B}[H'))
+      t.is(start.split('\u{1B}[H').length, 2)
+    }
+  }
 })
 
 test('applyTheme takes the setting, or asks the terminal on anything else', async (t) => {

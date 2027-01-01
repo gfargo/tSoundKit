@@ -45,6 +45,36 @@ export const rawModeEarly = (stdin: RawModeInput = process.stdin): void => {
   }
 }
 
+const ALTERNATE_SCREEN = '\u{1B}[?1049h'
+const TOP_LEFT = '\u{1B}[H'
+const fromTheTop = new WeakSet<NodeJS.WritableStream>()
+
+/**
+Starts each frame on the alternate screen at its top. The terminal leaves the
+cursor on the line it was on as it changes screens, and Ink draws from there:
+an app that doesn't fill the window began below the shell's last line. So the
+cursor goes up along with the change, as the app starts and as it comes back
+from Ctrl+Z.
+*/
+const drawFromTheTop = (stdout: NodeJS.WritableStream): void => {
+  if (fromTheTop.has(stdout)) {
+    return
+  }
+
+  fromTheTop.add(stdout)
+  const write = stdout.write.bind(stdout) as (
+    chunk: unknown,
+    ...rest: unknown[]
+  ) => boolean
+  stdout.write = (chunk: unknown, ...rest: unknown[]): boolean =>
+    write(
+      typeof chunk === 'string'
+        ? chunk.replace(ALTERNATE_SCREEN, () => ALTERNATE_SCREEN + TOP_LEFT)
+        : chunk,
+      ...rest
+    )
+}
+
 /**
 Draws the app the way every app draws (`APP_RENDER_OPTIONS`, with the
 app's own options over them), after switching to raw mode early. Returns
@@ -61,6 +91,7 @@ export const renderApp = (
   const { stdin = process.stdin, stdout = process.stdout } = options
   rawModeEarly(stdin as RawModeInput)
   terminalFocus.attach(stdin, stdout)
+  drawFromTheTop(stdout)
   return render(element, { ...APP_RENDER_OPTIONS, ...options })
 }
 
