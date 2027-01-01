@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.46.0](https://github.com/gfargo/tSoundKit/compare/v0.45.0...v0.46.0) (2027-01-01)
+
+
+### 🌟 New Features
+
+* tell tFx which fader each app is on ([#229](https://github.com/gfargo/tSoundKit/issues/229)) ([beeb3ff](https://github.com/gfargo/tSoundKit/commit/beeb3ff295f89076cbda82e17504a71f0a1adb1e))
+
+
+### 🐞 Bug Fixes
+
+* draw from the top of the screen, and keep an app's fader as the lead changes ([#231](https://github.com/gfargo/tSoundKit/issues/231)) ([e3300bd](https://github.com/gfargo/tSoundKit/commit/e3300bd0e335cec621686a50285709b2b2b58ea1))
+
 ## [0.45.0](https://github.com/gfargo/tSoundKit/compare/v0.44.0...v0.45.0) (2027-01-01)
 
 
