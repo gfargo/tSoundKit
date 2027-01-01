@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/naming-convention -- stand-ins for process.stdin and process.env */
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import test from 'ava'
 import { Text, useApp } from 'ink'
 import React, { useEffect } from 'react'
@@ -128,6 +129,44 @@ test('an app draws from the top of its screen, however often it starts', (t) => 
       t.is(start.split('\u{1B}[H').length, 2)
     }
   }
+})
+
+test('a window that changes size is drawn whole again, from the top', async (t) => {
+  const { stdout, stdin, written } = screen(40, 10)
+  const terminal = Object.assign(stdout, { isTTY: true })
+  const app = renderApp(<Text>hello</Text>, {
+    stdout: terminal as unknown as NodeJS.WriteStream,
+    stdin: stdin as unknown as NodeJS.ReadStream,
+    interactive: true,
+    kittyKeyboard: { mode: 'disabled' },
+  })
+  const resize = async (columns: number, rows: number) => {
+    const before = written().length
+    Object.assign(terminal, { columns, rows })
+    terminal.emit('resize')
+    await delay(100)
+    return written().slice(before)
+  }
+
+  // Taller, wider and narrower, though the frame itself is the same.
+  for (const [columns, rows] of [
+    [40, 20],
+    [60, 20],
+    [30, 20],
+  ] as const) {
+    // eslint-disable-next-line no-await-in-loop -- one size after another
+    const drawn = await resize(columns, rows)
+    const [, rest] = drawn.split('\u{1B}[H\u{1B}[2J\u{1B}[?7l', 2)
+    const [frame, after] = rest?.split('\u{1B}[?7h', 2) ?? []
+    t.not(after, undefined, 'lines wrap again')
+    t.true(frame?.includes('hello'), `${columns}x${rows}: ${drawn}`)
+  }
+
+  app.unmount()
+  await app.waitUntilExit()
+  // The shell's screen is left alone.
+  t.is(await resize(50, 15), '')
+  t.is(terminal.listenerCount('resize'), 0)
 })
 
 test('applyTheme takes the setting, or asks the terminal on anything else', async (t) => {
