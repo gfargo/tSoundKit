@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.0](https://github.com/gfargo/tSoundKit/compare/v0.46.0...v0.47.0) (2027-01-01)
+
+
+### 🌟 New Features
+
+* name apps in messages as their screens do, and suggest the flag meant ([#232](https://github.com/gfargo/tSoundKit/issues/232)) ([5fbef79](https://github.com/gfargo/tSoundKit/commit/5fbef79ef9085a5b308a6ece67ef9612f85568b4))
+
 ## [0.46.0](https://github.com/gfargo/tSoundKit/compare/v0.45.0...v0.46.0) (2027-01-01)
 
 
