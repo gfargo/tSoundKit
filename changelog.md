@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.1](https://github.com/gfargo/tSoundKit/compare/v0.49.0...v0.49.1) (2027-01-01)
+
+
+### 🐞 Bug Fixes
+
+* save when the window closes instead of crashing on the last frame ([#238](https://github.com/gfargo/tSoundKit/issues/238)) ([66173cb](https://github.com/gfargo/tSoundKit/commit/66173cbab6f9cf6fbee9859795fc3414d9cc001a))
+
 ## [0.49.0](https://github.com/gfargo/tSoundKit/compare/v0.48.0...v0.49.0) (2027-01-01)
 
 
