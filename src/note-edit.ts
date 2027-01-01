@@ -1,3 +1,4 @@
+import { undoubledText } from './loop-text.js'
 import {
   PPQ,
   type BringBack,
@@ -243,7 +244,8 @@ export class NoteEditor<Sound = never> {
       case 'escape':
       case 'return':
       case NOTE_EDIT_KEY: {
-        return { say: this.close() }
+        // With Shift it isn't the editor's: the apps double the loop with it.
+        return shift && name === undefined ? 'other' : { say: this.close() }
       }
 
       case 'left': {
@@ -553,6 +555,10 @@ export class NoteEditor<Sound = never> {
 
       case 'unsnapped': {
         return { say: 'Put the notes back where you played them' }
+      }
+
+      case 'undoubled': {
+        return { say: undoubledText(undone.bars) }
       }
 
       case 'uncleared':

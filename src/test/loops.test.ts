@@ -1,6 +1,6 @@
 import test from 'ava'
 import { parseLoop, serializeLoop, type LoopFormat } from '../loop-file.js'
-import { copyLoopNow } from '../loop-text.js'
+import { copyLoopNow, doubleLoopNow } from '../loop-text.js'
 import { BAR_TICKS, Looper, PPQ, type LoopSettings } from '../looper.js'
 import { FakeEngine } from './loop-helpers.js'
 
@@ -300,4 +300,119 @@ test('with a shared grid, a capture starts on its bars', (t) => {
     [3 * PPQ, 2 * PPQ],
     'a pickup wraps to the end'
   )
+})
+
+test('a doubled loop plays on without a break and sounds the same', (t) => {
+  const { engine, looper } = newLooper()
+  looper.open(loopOf(60))
+  looper.play()
+  const start = engine.frame + 96
+  engine.advanceTo(start + BAR + BEAT)
+  t.deepEqual(looper.doubleLoop(), { result: 'doubled', bars: 2 })
+  t.is(looper.state, 'playing')
+  engine.advanceTo(start + 4 * BAR + BEAT)
+  t.deepEqual(
+    engine.notesFor(60).map(({ on }) => on),
+    [0, 1, 2, 3, 4].map((bar) => start + bar * BAR)
+  )
+  t.is(looper.notes().length, 2)
+})
+
+test('doubling goes back as one step, and comes again', (t) => {
+  const { engine, looper } = newLooper()
+  looper.open(loopOf(60))
+  looper.play()
+  const start = engine.frame + 96
+  looper.doubleLoop()
+  engine.advanceTo(start + BAR + BEAT)
+  t.deepEqual(looper.undoNote(), { result: 'undoubled', bars: 1 })
+  t.is(looper.notes().length, 1)
+  engine.advanceTo(start + 2 * BAR + BEAT)
+  t.deepEqual(looper.bringBack(), { result: 'doubled', bars: 2 })
+  t.deepEqual(
+    looper.notes().map(({ tick }) => tick),
+    [0, BAR_TICKS]
+  )
+  engine.advanceTo(start + 4 * BAR + BEAT)
+  t.deepEqual(
+    engine.notesFor(60).map(({ on }) => on),
+    [0, 1, 2, 3, 4].map((bar) => start + bar * BAR)
+  )
+  t.is(looper.undoDouble(), 1)
+  t.is(looper.undoDouble(), undefined)
+})
+
+test('a note over the second half goes back before the doubling', (t) => {
+  const { engine, looper, play } = newLooper()
+  looper.open(loopOf(60))
+  looper.doubleLoop()
+  looper.record()
+  const start = engine.frame + 96
+  engine.advanceTo(start + BAR + BEAT)
+  play(64)
+  t.is(looper.undoDouble(), undefined)
+  t.is(looper.undoNote().result, 'undone')
+  t.is(looper.undoNote().result, 'undoubled')
+  t.deepEqual(midis(looper), [60])
+  // Newest first, each where it was.
+  t.is(looper.bringBack().result, 'doubled')
+  t.is(looper.bringBack().result, 'note')
+  t.is(looper.notes().find(({ midi }) => midi === 64)!.tick, BAR_TICKS + PPQ)
+})
+
+test('a copy edited goes back before the doubling', (t) => {
+  const { looper } = newLooper()
+  looper.open(loopOf(60))
+  looper.doubleLoop()
+  const copy = looper.editableNotes()[1]!
+  looper.changeNote(copy, { midi: 67 })
+  t.deepEqual(midis(looper), [60, 67])
+  t.is(looper.undoNote().result, 'unedited')
+  t.is(looper.undoNote().result, 'undoubled')
+  t.is(looper.bringBack().result, 'doubled')
+  t.is(looper.bringBack().result, 'edited')
+  t.deepEqual(midis(looper), [60, 67])
+})
+
+test('a layer taken back from a doubled loop comes back whole', (t) => {
+  const { looper } = newLooper()
+  looper.open(loopOf(60))
+  looper.doubleLoop()
+  looper.undoLayer()
+  t.is(looper.bringBack().result, 'layer')
+  t.is(looper.undoNote().result, 'undoubled')
+  t.is(looper.notes().length, 1)
+})
+
+test('doubling ends an overdub, and a note just played is heard once', (t) => {
+  const { engine, looper, play } = newLooper()
+  looper.open(loopOf(60))
+  looper.record()
+  const start = engine.frame + 96
+  engine.advanceTo(start + BAR + 2 * BEAT)
+  play(64)
+  t.is(looper.doubleLoop().result, 'doubled')
+  t.is(looper.state, 'playing')
+  engine.advanceTo(start + 4 * BAR)
+  t.deepEqual(
+    engine.notesFor(64).map(({ on }) => on),
+    [2, 3].map((bar) => start + bar * BAR + 2 * BEAT)
+  )
+})
+
+test('what cannot be doubled says why', (t) => {
+  const { engine, looper, play } = newLooper()
+  t.is(doubleLoopNow(looper), 'There is no loop to double')
+  looper.record()
+  play(60)
+  t.is(doubleLoopNow(looper), 'Close the loop first, then double it')
+  looper.record()
+  engine.advance(BEAT)
+  t.is(
+    doubleLoopNow(looper, 'Undo'),
+    'Doubled the loop: 2 bars, the second half a copy · Undo takes it back'
+  )
+  looper.open(loopOf(60, 40))
+  t.is(doubleLoopNow(looper), 'The loop is 40 bars: twice that is over 64')
+  t.is(looper.bars, 40)
 })
