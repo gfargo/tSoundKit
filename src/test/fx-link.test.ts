@@ -382,6 +382,60 @@ test('only what can be read of a level is taken', (t) => {
   t.deepEqual(parseLevel({ type: 'level', volume: 0 }), { volume: 0 })
 })
 
+test('an app answers each numbered volume with the one it has then', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsoundkit-fx-'))
+  const address = path.join(folder, 'tfx.sock')
+  const said: Array<ReturnType<typeof parseLevel>> = []
+  let peer: net.Socket | undefined
+  const server = net.createServer((socket) => {
+    peer = socket
+    const reader = new FrameReader({
+      onMessage(message) {
+        const level = parseLevel(message)
+        if (level !== undefined) {
+          said.push(level)
+        }
+      },
+      onAudio() {
+        // Not looked at.
+      },
+      onError() {
+        socket.destroy()
+      },
+    })
+    socket.on('data', (chunk: Uint8Array) => {
+      reader.push(chunk)
+    })
+  })
+  await new Promise<void>((resolve) => {
+    server.listen(address, resolve)
+  })
+  const level = new OutputLevel()
+  const sink = new FxSink({ app: 'tpiano', sampleRate: 44_100, address, level })
+  await waitFor(() => said.length === 1)
+  // Both move at once: the app's crosses tFx's on the way.
+  level.volume = 0.5
+  peer!.write(encodeMessage({ type: 'level', volume: 0.3, id: 7 }))
+  await waitFor(() => said.length === 3)
+  level.volume = 0.6
+  // The same again is answered too: tFx waits for it.
+  peer!.write(encodeMessage({ type: 'level', volume: 0.6, id: 8 }))
+  await waitFor(() => said.length === 5)
+  // A mute has no number, and no answer.
+  peer!.write(encodeMessage({ type: 'level', muted: true }))
+  await waitFor(() => level.muted)
+  t.deepEqual(said, [
+    { volume: 1, muted: false },
+    { volume: 0.5 },
+    { volume: 0.3, heard: 7 },
+    { volume: 0.6, heard: 7 },
+    { volume: 0.6, heard: 8 },
+  ])
+  sink.close()
+  server.close()
+  fs.rmSync(folder, { recursive: true })
+})
+
 test('tFx hears an app at its volume, and nothing of one it muted', (t) => {
   const level = new OutputLevel()
   const sent: Float32Array[] = []

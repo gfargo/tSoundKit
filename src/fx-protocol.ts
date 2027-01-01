@@ -96,6 +96,17 @@ export type LevelMessage = {
   */
   volume?: number
   muted?: boolean
+  /**
+  TFx numbers each volume it sets, counting up. The app answers with the
+  volume it has then, so that both show the same one even when its fader moved
+  at the same moment.
+  */
+  id?: number
+  /**
+  The last `id` the app had taken when it said this. TFx leaves out a volume
+  from before its own latest: the answer to that is on its way.
+  */
+  heard?: number
 }
 
 export type Message =
@@ -151,6 +162,9 @@ export const encodeAudio = ({
   )
   return frame
 }
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -215,10 +229,12 @@ export const parseLevel = (
     return undefined
   }
 
-  const { volume, muted } = value
+  const { volume, muted, id, heard } = value
   return {
     ...(typeof volume === 'number' && volume >= 0 && volume <= 1 && { volume }),
     ...(typeof muted === 'boolean' && { muted }),
+    ...(isCount(id) && { id }),
+    ...(isCount(heard) && { heard }),
   }
 }
 

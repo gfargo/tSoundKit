@@ -196,6 +196,41 @@ export const unknownFlagsOf = (
 }
 
 /**
+The flags whose value can be `off`, which `--no-midi` and `--no-key` say too.
+*/
+const TURNED_OFF = new Set(['midi', 'key'])
+
+/**
+What meow makes of `--no-midi` is false, where the app expects text. Those that
+can be off are, and the first that can't be is named.
+*/
+const readNegated = <T extends ParsedCli>(
+  cli: T,
+  flags: LaunchFlags
+): { readonly cli: T; readonly problem?: string } => {
+  const negated = Object.entries(flags)
+    .filter(
+      ([name, { type }]) => type === 'string' && cli.flags[name] === false
+    )
+    .map(([name]) => name)
+  const wrong = negated.find((name) => !TURNED_OFF.has(name))
+  return negated.length === 0
+    ? { cli }
+    : {
+        cli: {
+          ...cli,
+          flags: {
+            ...cli.flags,
+            ...Object.fromEntries(negated.map((name) => [name, 'off'])),
+          },
+        },
+        ...(wrong !== undefined && {
+          problem: `${flagName(wrong)} needs a value, so there is no --no-${flagName(wrong).slice(2)}`,
+        }),
+      }
+}
+
+/**
 What to say about flags the app doesn't have: `Unknown flag --tmepo. Run
 tbass --help`, or nothing when there are none.
 */
@@ -283,6 +318,8 @@ it ends in one line and exit code 2 rather than a stack trace:
 
 - a flag typed twice (meow 14 throws for `-t 1 -t 2`);
 - a value outside a flag's `choices`;
+- with `launch` given, `--no-` before a flag that takes text. `--no-midi` and
+  `--no-key` are read as `off`;
 - with `launch` given, a flag the app doesn't have. Leave meow's
   `allowUnknownFlags` at its default (allowed): meow's own report takes two
   lines and doesn't name the app.
@@ -364,7 +401,13 @@ export const readFlags = <T extends ParsedCli>(
     return io.exit(USAGE_EXIT_CODE)
   }
 
-  return cli
+  const read = readNegated(cli, launch.flags ?? {})
+  if (read.problem !== undefined) {
+    io.error(read.problem)
+    return io.exit(USAGE_EXIT_CODE)
+  }
+
+  return read.cli
 }
 
 /**

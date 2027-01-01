@@ -169,6 +169,7 @@ const bass = {
     help: slashHelp,
   }),
   own: {
+    double: { keys: chars('8', false), label: 'Double the pattern' },
     notes: {
       keys: chars('zsxdcvgbhnjm'),
       label: 'play a note (Shift: accent)',

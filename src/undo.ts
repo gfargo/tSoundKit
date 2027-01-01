@@ -162,11 +162,15 @@ export class UndoHistory<T> {
   }
 
   /**
-  Drop items that went some other way, such as with a whole layer.
+  Drop items that went some other way, such as with a whole layer. Returns
+  those that could still be taken back, oldest first, to `add` again if what
+  they went with comes back.
   */
-  forget(isGone: (item: T) => boolean): void {
-    this.items = this.items.filter((item) => !isGone(item))
+  forget(isGone: (item: T) => boolean): T[] {
+    const gone = new Set(this.items.filter((item) => isGone(item)))
+    this.items = this.items.filter((item) => !gone.has(item))
     this.takenBack = this.takenBack.filter((item) => !isGone(item))
+    return [...gone]
   }
 
   clear(): void {

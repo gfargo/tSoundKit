@@ -46,6 +46,10 @@ export class FxSink {
   private connected = false
   private closed = false
   private retry: NodeJS.Timeout | undefined
+  /**
+  The number of the last volume tFx set, when it numbers them.
+  */
+  private heard: number | undefined
   private readonly stopLevel: (() => void) | undefined
 
   constructor(private readonly options: FxSinkOptions) {
@@ -90,9 +94,37 @@ export class FxSink {
   crossed with a fader's move would seem taken back.
   */
   private tellLevel(level: Omit<LevelMessage, 'type'>): void {
-    if (this.connected) {
-      this.socket?.write(encodeMessage({ type: 'level', ...level }))
+    if (!this.connected) {
+      return
     }
+
+    const { heard } = this
+    this.socket?.write(
+      encodeMessage({
+        type: 'level',
+        ...level,
+        ...(heard !== undefined && { heard }),
+      })
+    )
+  }
+
+  /**
+  Take what tFx says. A volume with a number is answered with where it is
+  now, as the fader may have moved while it was on its way.
+  */
+  private takeLevel({ id, volume, muted }: Omit<LevelMessage, 'type'>): void {
+    const { level } = this.options
+    if (level === undefined) {
+      return
+    }
+
+    level.setFromFx({ volume, muted })
+    if (id === undefined) {
+      return
+    }
+
+    this.heard = id
+    this.tellLevel({ volume: level.volume })
   }
 
   private connect(): void {
@@ -111,7 +143,7 @@ export class FxSink {
       onMessage: (message) => {
         const level = parseLevel(message)
         if (level !== undefined) {
-          this.options.level?.setFromFx(level)
+          this.takeLevel(level)
           return
         }
 
@@ -132,6 +164,7 @@ export class FxSink {
     })
     socket.on('connect', () => {
       this.connected = true
+      this.heard = undefined
       socket.write(
         encodeMessage({
           type: 'hello',

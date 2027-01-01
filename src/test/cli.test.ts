@@ -24,6 +24,7 @@ const FLAGS = {
   bank: { type: 'string', aliases: ['patterns'] as string[] },
   view: { type: 'string', choices: ['pads', 'steps'] as string[] },
   convert: { type: 'string', isMultiple: true },
+  midi: { type: 'string' },
 } as const
 
 const LAUNCH = {
@@ -80,6 +81,17 @@ const read = (words: readonly string[]) => {
     throw error
   }
 }
+
+test('--no-midi is --midi off, and --no- before other text is named', (t) => {
+  t.is(read(['--no-midi']).cli?.flags.midi, 'off')
+  t.is(read(['--midi', 'launchkey']).cli?.flags.midi, 'launchkey')
+  t.false(read(['--no-fx']).cli?.flags.fx)
+  t.is(read([]).cli?.flags.midi, undefined)
+  t.deepEqual(read(['--no-bank']), {
+    code: 2,
+    errors: ['--bank needs a value, so there is no --no-bank'],
+  })
+})
 
 test('flagName writes a flag as it is typed', (t) => {
   t.is(flagName('sliceMode'), '--slice-mode')
