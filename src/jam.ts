@@ -582,7 +582,16 @@ export const followJam = ({
   }
 
   if (level !== undefined && input?.listensTo?.includes('faders')) {
+    const showFader = (): void => {
+      const shared = link?.fader
+      outputLevel.fader = ownFader ?? (shared === 0 ? undefined : shared)
+    }
+
+    stops.push(link?.onFader?.(showFader), () => {
+      outputLevel.fader = undefined
+    })
     link?.askFader?.(ownFader ?? 'any')
+    showFader()
   }
 
   jam?.offer({ first: environment[FIRST_APP] === copyName(app) })

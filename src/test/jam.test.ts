@@ -620,13 +620,21 @@ test.serial('faders are kept as others come, go and lead', async (t) => {
   const faders = () => jam.players.map(({ link }) => link.jam.fader)
   await until(() => faders().join(' ') === '1 2 3')
   t.deepEqual(faders(), [1, 2, 3])
+  // Each is told of its own, as it changes.
+  const told: Array<number | undefined> = []
+  jam.players[1]!.link.jam.onFader?.((fader) => {
+    told.push(fader)
+  })
+  t.true([1, 2, 3].includes(outputLevel.fader!))
   // The leader goes: the others keep theirs, and the free one is given again.
   jam.players.shift()!.quit()
   await until(() => jam.players.some(({ link }) => link.role === 'leader'))
   jam.players.push(await jam.join('tpiano'))
   await until(() => faders().join(' ') === '2 3 1')
   t.deepEqual(faders(), [2, 3, 1])
+  t.deepEqual(told, [])
   jam.quit()
+  t.is(outputLevel.fader, undefined)
 })
 
 test.serial('an app that always listens has its own fader too', async (t) => {

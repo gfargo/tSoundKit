@@ -431,6 +431,14 @@ test('an app answers each numbered volume with the one it has then', async (t) =
     { volume: 0.6, heard: 7 },
     { volume: 0.6, heard: 8 },
   ])
+  // The fader it is on, and that it has none any more.
+  level.fader = 3
+  level.fader = undefined
+  await waitFor(() => said.length === 7)
+  t.deepEqual(said.slice(5), [
+    { fader: 3, heard: 8 },
+    { fader: 0, heard: 8 },
+  ])
   sink.close()
   server.close()
   fs.rmSync(folder, { recursive: true })

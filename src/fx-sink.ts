@@ -57,6 +57,8 @@ export class FxSink {
       // TFx knows what it said itself.
       if (what === 'volume' && from === 'app') {
         this.tellLevel({ volume: options.level?.volume })
+      } else if (what === 'fader') {
+        this.tellLevel({ fader: options.level?.fader ?? 0 })
       }
     })
     this.connect()
@@ -177,7 +179,11 @@ export class FxSink {
       )
       const { level } = this.options
       if (level !== undefined) {
-        this.tellLevel({ volume: level.volume, muted: level.muted })
+        this.tellLevel({
+          volume: level.volume,
+          muted: level.muted,
+          ...(level.fader !== undefined && { fader: level.fader }),
+        })
       }
     })
     socket.on('data', (chunk: Uint8Array) => {

@@ -107,6 +107,11 @@ export type LevelMessage = {
   from before its own latest: the answer to that is on its way.
   */
   heard?: number
+  /**
+  The controller's fader this volume is on, from 1, or 0 for none. TFx lists
+  the apps in the order of their faders.
+  */
+  fader?: number
 }
 
 export type Message =
@@ -229,12 +234,13 @@ export const parseLevel = (
     return undefined
   }
 
-  const { volume, muted, id, heard } = value
+  const { volume, muted, id, heard, fader } = value
   return {
     ...(typeof volume === 'number' && volume >= 0 && volume <= 1 && { volume }),
     ...(typeof muted === 'boolean' && { muted }),
     ...(isCount(id) && { id }),
     ...(isCount(heard) && { heard }),
+    ...(isCount(fader) && { fader }),
   }
 }
 
