@@ -79,7 +79,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/fx-protocol`  | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`       | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`     | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
-| `@gfargo/tsoundkit/note-edit`    | Edit a loop's notes one at a time, with the same keys and words in every app                                                                                    |
+| `@gfargo/tsoundkit/note-edit`    | Edit a loop's notes, one or several at once, with the same keys and words in every app                                                                          |
 | `@gfargo/tsoundkit/scales`       | Scales by name, instrument or notes, and `playKey`, the one a whole jam is kept to                                                                              |
 | `@gfargo/tsoundkit/output-level` | How loud and how bright the app sounds, from a controller's fader and knob                                                                                      |
 | `@gfargo/tsoundkit/piano-roll`   | The loop on a piano roll, as tPiano and tBand draw it: a row a note or pad, the bars and beats, the playhead, and marks for each layer and accents              |
@@ -1245,7 +1245,7 @@ const follower = new SyncFollower(link, {
 const loopSync = new LoopSync({ link, clock, looper, follower })
 ```
 
-`@gfargo/tsoundkit/note-edit` edits the loop's notes, one at a time:
+`@gfargo/tsoundkit/note-edit` edits the loop's notes, one, several or all at once:
 
 ```ts
 import {
@@ -1265,7 +1265,11 @@ const result = editor.press(press) // 'other' for a key it has no use for
 if (result !== 'other' && result.say) say(result.say)
 ```
 
-Give it each key before the app's own while `editor.active`, show one of `NOTE_EDIT_HINTS` as the footer, and pass `picked: editor.isPicked(note)` with each note to the [piano roll](#the-piano-roll) so the one being edited stands out. Changes go through `looper.changeNote` and `looper.removeNote`, so `undoNote` and `bringBack` take them back and do them again, with the results `unedited`, `unremoved`, `edited` and `removed`.
+Give it each key before the app's own while `editor.active`, show one of `NOTE_EDIT_HINTS` as the footer, and pass the drawn notes through `editor.markPicked(notes)` on their way to the [piano roll](#the-piano-roll), so the ones being edited stand out. In a loop too long to tell 1/16 notes apart, the roll then shows the bars around them.
+
+← and → pick a note, Shift with them picks more and Tab picks all. What follows is done to every picked note: ↑ and ↓ change the pitch, `,` and `.` move it, `[` and `]` change the length, `{` and `}` the loudness, `I` copies to just after, and Delete removes. Transposing stops for all of them when one reaches the end of the keys, so a chord keeps its shape.
+
+Changes go through `looper.changeNotes`, `looper.removeNotes` and `looper.copyNotes`, which one `undoNote` takes back whole, and `bringBack` does again, with the results `unedited`, `unremoved`, `edited` and `removed`. `notes` says how many there were when it was more than one. An app that keeps its notes some other way can give the editor an `EditableLoop` in place of a `Looper`.
 
 `@gfargo/tsoundkit/loop-file` keeps the loop between sessions. `keepLoop` saves it a moment after each change and on quit, `readLoop` and `describeLoop` offer it again at the next start, and `lockLoop` makes sure only one copy of an app writes it.
 

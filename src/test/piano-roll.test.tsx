@@ -157,6 +157,36 @@ test('the note being edited stands out, over one drawn in the same place', (t) =
   )
 })
 
+test('a long loop shows the bars around the notes being edited', (t) => {
+  const at = (bar: number, picked = false): RollNote => ({
+    ...note(60, (bar - 1) * BAR_TICKS, PPQ / 4),
+    picked,
+  })
+  const draw = (...picked: number[]) =>
+    layoutRoll({
+      notes: Array.from({ length: 8 }, (_, index) =>
+        at(index + 1, picked.includes(index + 1))
+      ),
+      label,
+      span: PIANO,
+      loopTicks: 8 * BAR_TICKS,
+      position: undefined,
+      width: 5 + 40,
+      height: 5,
+    })
+  const bars = (rows: RollCell[][]) =>
+    texts(rows)[0]!.trim().split(/\s+/v).map(Number)
+  t.deepEqual(bars(draw()), [1, 2, 3, 4, 5, 6, 7, 8], 'all while playing')
+  t.deepEqual(bars(draw(1)), [1, 2])
+  t.deepEqual(bars(draw(2)), [1, 2], 'the same page')
+  t.deepEqual(bars(draw(8)), [7, 8])
+  t.deepEqual(bars(draw(2, 3, 4)), [2, 3, 4], 'room for all picked')
+  const rows = draw(8)
+  t.true(rows.every((row) => cellWidth(text(row)) <= 45))
+  t.is(rows[2]!.filter((cell) => cell.inverse).length, 1, 'the one in bar 8')
+  t.is(text(rows[2]!).indexOf(ROLL_GLYPHS.olderStart), 5)
+})
+
 test('the playhead shows over the bar numbers, and down the rows when asked', (t) => {
   const notes = [note(C4, 0, 2 * PPQ), note(E4, 3 * PPQ, PPQ)]
   const rows = roll({ notes, position: 0.25, recording: true })
