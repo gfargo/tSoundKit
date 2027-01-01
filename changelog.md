@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/gfargo/tSoundKit/compare/v0.48.0...v0.49.0) (2027-01-01)
+
+
+### 🌟 New Features
+
+* double a loop, the second half a copy of the first ([#236](https://github.com/gfargo/tSoundKit/issues/236)) ([9fe0112](https://github.com/gfargo/tSoundKit/commit/9fe0112e699ac1b5832bf578342e18d35c077481))
+
 ## [0.48.0](https://github.com/gfargo/tSoundKit/compare/v0.47.0...v0.48.0) (2027-01-01)
 
 
