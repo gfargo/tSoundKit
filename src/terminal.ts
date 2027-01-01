@@ -143,6 +143,60 @@ export type ExitingApp = {
   waitUntilExit: () => Promise<unknown>
 }
 
+/**
+What a read or a write fails with once the terminal is gone: its window was
+closed, its tmux pane was killed, or the connection to it dropped.
+*/
+const LOST_TERMINAL = new Set(['EIO', 'EPIPE', 'ENXIO'])
+
+/**
+One of the process's own streams, as far as `watchTerminal` uses it.
+*/
+export type TerminalStream = {
+  on: (event: 'error', listener: (error: Error) => void) => unknown
+}
+
+const watched = new WeakSet<TerminalStream>()
+const onLost = new Set<() => void>()
+let lost = false
+
+const streamFailed = (error: Error & { code?: unknown }) => {
+  if (!lost && !LOST_TERMINAL.has(String(error.code))) {
+    throw error
+  }
+
+  lost = true
+  for (const listener of onLost) {
+    listener()
+  }
+}
+
+/**
+Calls `listener` when the terminal is gone. Without this the next frame Ink
+draws fails, nothing handles that error, and Node ends the process on the
+spot, before the app has saved. The streams stay watched after the returned
+function is called, since Ink and the app's own last words may still be
+written while it shuts down.
+*/
+const watchTerminal = (
+  streams: readonly TerminalStream[],
+  listener: () => void
+): (() => void) => {
+  for (const stream of streams) {
+    if (watched.has(stream)) {
+      continue
+    }
+
+    watched.add(stream)
+    stream.on('error', streamFailed)
+  }
+
+  onLost.add(listener)
+  return () => {
+    onLost.delete(listener)
+  }
+}
+
 type SignalSource = {
   on: (signal: ExitSignal, listener: () => void) => unknown
   off: (signal: ExitSignal, listener: () => void) => unknown
@@ -165,6 +219,11 @@ export type RunUntilExitOptions = {
   */
   signalSource?: SignalSource
   exit?: (code: number) => void
+  /**
+  For tests: the streams that fail once the terminal is gone. Default:
+  stdin, stdout and stderr.
+  */
+  streams?: readonly TerminalStream[]
 }
 
 /**
@@ -246,6 +305,8 @@ exit the process with the right status.
 - SIGINT, SIGTERM, SIGHUP or SIGQUIT arrives (a kill, a closed terminal
   window): the app is unmounted, so Ink puts the terminal back, and the
   status is 128 plus the signal's number (130, 143, 129, 131).
+- The terminal goes, so reading it or drawing on it fails: the same as
+  SIGHUP, which usually comes with it.
 - The app's tree throws, so `waitUntilExit` rejects: `shutDown` still runs,
   the error is reported, and the status is 1.
 - `shutDown` returns `false` or throws: the status is 1.
@@ -260,7 +321,8 @@ unref'd), or quitting takes `FORCED_EXIT_MS` longer.
 
 A second signal while an async `shutDown` is still running ends the process
 with that signal's status: at once when `exit` is left as it is, for a
-shutdown that hangs.
+shutdown that hangs. A second SIGHUP doesn't, since one closed window can send
+two, from the system and from the shell, and the app is still saving.
 
 ```ts
 const app = render(<App />, { exitOnCtrlC: false })
@@ -279,6 +341,7 @@ export const runUntilExit = async (
     onError = reportError,
     signalSource = process,
     exit,
+    streams = [process.stdin, process.stdout, process.stderr],
   }: RunUntilExitOptions = {}
 ): Promise<void> => {
   const end =
@@ -299,7 +362,10 @@ export const runUntilExit = async (
   const listeners = signals.map((signal) => {
     const listener = () => {
       if (shuttingDown) {
-        endNow(EXIT_SIGNALS[signal])
+        if (signal !== 'SIGHUP' || caught !== 'SIGHUP') {
+          endNow(EXIT_SIGNALS[signal])
+        }
+
         return
       }
 
@@ -310,7 +376,16 @@ export const runUntilExit = async (
     signalSource.on(signal, listener)
     return [signal, listener] as const
   })
+  const stopWatching = watchTerminal(streams, () => {
+    if (shuttingDown || caught !== undefined) {
+      return
+    }
+
+    caught = 'SIGHUP'
+    app.unmount()
+  })
   const removeListeners = () => {
+    stopWatching()
     for (const [signal, listener] of listeners) {
       signalSource.off(signal, listener)
     }

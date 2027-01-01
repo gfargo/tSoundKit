@@ -193,6 +193,70 @@ test('only the signals asked for are handled', async (t) => {
   await done
 })
 
+/**
+A stream that fails as a terminal's does once its window is closed.
+*/
+const failWith = (stream: EventEmitter, code: string) =>
+  stream.emit('error', Object.assign(new Error(`write ${code}`), { code }))
+
+test.serial('a second SIGHUP leaves the app to finish saving', async (t) => {
+  const app = fakeApp()
+  const { options, codes, signals } = harness()
+  const done = runUntilExit(
+    app,
+    async () => {
+      signals.emit('SIGHUP')
+      await delay(10)
+    },
+    options
+  )
+  signals.emit('SIGHUP')
+  await done
+  t.deepEqual(codes, [129])
+})
+
+test.serial(
+  'a stream that fails for another reason still throws',
+  async (t) => {
+    // eslint-disable-next-line unicorn/prefer-event-target
+    const stream = new EventEmitter()
+    const app = fakeApp()
+    const { options } = harness()
+    const done = runUntilExit(app, () => undefined, {
+      ...options,
+      streams: [stream],
+    })
+    t.throws(() => failWith(stream, 'ENOSPC'), { message: 'write ENOSPC' })
+    app.unmount()
+    await done
+  }
+)
+
+test.serial('a terminal that is gone shuts the app down once', async (t) => {
+  // eslint-disable-next-line unicorn/prefer-event-target
+  const stream = new EventEmitter()
+  const app = fakeApp()
+  const { options, codes, reasons } = harness()
+  const done = runUntilExit(
+    app,
+    async (reason) => {
+      reasons.push(reason)
+      // What the app still writes as it closes fails too.
+      failWith(stream, 'EIO')
+      await delay(1)
+    },
+    { ...options, streams: [stream] }
+  )
+  failWith(stream, 'EIO')
+  failWith(stream, 'EIO')
+  await done
+  // And after it has ended.
+  t.notThrows(() => failWith(stream, 'EIO'))
+  t.is(app.unmounts, 1)
+  t.deepEqual(reasons, [{ signal: 'SIGHUP' }])
+  t.deepEqual(codes, [129])
+})
+
 const child = fileURLToPath(new URL('fixtures/exit-child.js', import.meta.url))
 
 const runChild = async (signal: NodeJS.Signals) =>

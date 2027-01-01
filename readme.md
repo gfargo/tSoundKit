@@ -2373,6 +2373,7 @@ await runUntilExit(app, async ({ signal, error }) => {
 | ------------------------------------ | ----------------------------------------------------------- | ------------------ |
 | The app exits                        | `shutDown({})`                                              | 0                  |
 | SIGINT, SIGTERM, SIGHUP, SIGQUIT     | unmount (Ink restores the terminal), `shutDown({ signal })` | 130, 143, 129, 131 |
+| The terminal is gone                 | as SIGHUP, with no error from drawing on it                 | 129                |
 | The tree throws                      | `shutDown({ error })`, then the error is printed            | 1                  |
 | `shutDown` returns `false` or throws |                                                             | 1                  |
 

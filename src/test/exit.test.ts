@@ -89,14 +89,17 @@ test('a process still held open after the app ends is ended with its status', as
 
 /**
 Runs a command in a terminal of its own, 80 by 24, reading all it draws, and
-exits with its status.
+exits with its status. Once it has drawn the first argument, unless that is
+empty, its window is closed.
 */
 const PTY = `
 import fcntl, os, pty, struct, sys, termios
+until = sys.argv[1].encode()
 pid, fd = pty.fork()
 if pid == 0:
     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
-    os.execv(sys.argv[1], sys.argv[1:])
+    os.execv(sys.argv[2], sys.argv[2:])
+seen = b''
 while True:
     try:
         data = os.read(fd, 65536)
@@ -104,18 +107,22 @@ while True:
         break
     if not data:
         break
+    seen += data
+    if until and until in seen:
+        os.close(fd)
+        break
 _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
 `
 
 /**
 The words to run `words` in a terminal with, or nothing where there is no
-Python to make one.
+Python to make one. The window is closed once `closeAt` is drawn.
 */
-const inTerminal = (words: readonly string[]) =>
+const inTerminal = (words: readonly string[], closeAt = '') =>
   process.platform === 'win32' || spawnSync('python3', ['-c', '']).status !== 0
     ? undefined
-    : ['-c', PTY, ...words]
+    : ['-c', PTY, closeAt, ...words]
 
 const terminalWords = inTerminal([process.execPath, '--version'])
 
@@ -146,6 +153,35 @@ const terminalWords = inTerminal([process.execPath, '--version'])
     const ms = ended - Number(fs.readFileSync(mark, 'utf8'))
     t.log(`ended ${ms} ms after it started shutting down`)
     t.true(ms < FORCED_EXIT_MS / 2, `${ms} ms`)
+  }
+)
+
+;(terminalWords === undefined ? test.skip : test)(
+  'closing the window leaves the app to save',
+  async (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tsk-close-'))
+    t.teardown(() => {
+      fs.rmSync(folder, { recursive: true, force: true })
+    })
+    const player = path.join(folder, 'player')
+    fs.writeFileSync(player, '#!/bin/sh\nexec cat > /dev/null\n', {
+      mode: 0o755,
+    })
+    const saved = path.join(folder, 'saved.txt')
+    const words = inTerminal(
+      [
+        process.execPath,
+        fixture('quit-app.js'),
+        player,
+        saved,
+        path.join(folder, 'mark'),
+        'stay',
+      ],
+      'a plain app'
+    )!
+    const { code } = await run(words, 30_000, 'python3')
+    t.is(code, 129)
+    t.is(fs.readFileSync(saved, 'utf8'), 'saved\n')
   }
 )
 
