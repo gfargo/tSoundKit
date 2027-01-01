@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.0](https://github.com/gfargo/tSoundKit/compare/v0.47.0...v0.48.0) (2027-01-01)
+
+
+### 🌟 New Features
+
+* edit several notes of a loop at once, with copy and loudness ([#234](https://github.com/gfargo/tSoundKit/issues/234)) ([52e4d8f](https://github.com/gfargo/tSoundKit/commit/52e4d8f2c3c534656131a554ab73234450756466))
+
 ## [0.47.0](https://github.com/gfargo/tSoundKit/compare/v0.46.0...v0.47.0) (2027-01-01)
 
 
