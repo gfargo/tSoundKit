@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.0](https://github.com/gfargo/tSoundKit/compare/v0.44.0...v0.45.0) (2027-01-01)
+
+
+### 🌟 New Features
+
+* run two of one app, keep faders and tFx in step, and read --no-midi ([#227](https://github.com/gfargo/tSoundKit/issues/227)) ([8586d13](https://github.com/gfargo/tSoundKit/commit/8586d135cb016e7cac8b8fb91d49524b0c1fb707))
+
 ## [0.44.0](https://github.com/gfargo/tSoundKit/compare/v0.43.0...v0.44.0) (2026-12-31)
 
 
