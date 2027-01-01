@@ -20,12 +20,14 @@ still running after `ms`, and how long it ran.
 const run = async (
   words: readonly string[],
   ms: number,
-  command = process.execPath
+  command = process.execPath,
+  environment = process.env
 ) =>
   new Promise<Ended>((resolve) => {
     const started = performance.now()
     const running = spawn(command, words, {
       stdio: ['pipe', 'pipe', 'inherit'],
+      env: environment,
     })
     let output = ''
     running.stdout.setEncoding('utf8')
@@ -179,7 +181,14 @@ const terminalWords = inTerminal([process.execPath, '--version'])
       ],
       'a plain app'
     )!
-    const { code } = await run(words, 30_000, 'python3')
+    const { code } = await run(words, 30_000, 'python3', {
+      ...process.env,
+      // Ink draws nothing until the app quits when it thinks it is on CI.
+      /* eslint-disable @typescript-eslint/naming-convention -- variables */
+      CI: 'false',
+      CONTINUOUS_INTEGRATION: 'false',
+      /* eslint-enable @typescript-eslint/naming-convention */
+    })
     t.is(code, 129)
     t.is(fs.readFileSync(saved, 'utf8'), 'saved\n')
   }
