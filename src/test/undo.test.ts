@@ -72,7 +72,10 @@ test('forgets items that went another way', (t) => {
     history.add(item)
   }
 
-  history.forget((item) => item % 2 === 0)
+  t.deepEqual(
+    history.forget((item) => item % 2 === 0),
+    [2, 4]
+  )
   t.is(history.takeBack(), 3)
   history.clear()
   t.is(history.takeBack(), undefined)

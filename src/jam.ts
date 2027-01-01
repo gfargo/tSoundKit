@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import process from 'node:process'
+import { copyName } from './copies.js'
 import { terminalFocus } from './focus.js'
 import { ANYONE, type JamPort } from './jam-link.js'
 import type { MidiGroup, MidiInput, MidiInputEvent } from './midi-input.js'
@@ -345,6 +346,17 @@ const showTmuxPane = async (environment: NodeJS.ProcessEnv): Promise<void> => {
 }
 
 /**
+What a controller's screen calls a fader or knob of an app's level. It has room
+for 16 characters.
+*/
+const levelTitle = (app: string, what: 'volume' | 'tone'): string => {
+  const title = `${app} ${what}`
+  return title.length > 16
+    ? `${app} ${what === 'volume' ? 'vol' : what}`
+    : title
+}
+
+/**
 What to say of a volume that was changed in tFx.
 */
 const fxLevelText = ({ what }: LevelChange): string => {
@@ -445,7 +457,7 @@ export const followJam = ({
     const what = isVolume ? 'volume' : 'tone'
     outputLevel[what] = event.value / 127
     const value = percent(outputLevel[what])
-    input?.turned?.(event.device, `${app} ${what}`, value)
+    input?.turned?.(event.device, levelTitle(copyName(app), what), value)
     level(`${isVolume ? 'Volume' : 'Tone'} ${value}`)
   }
 
@@ -573,7 +585,7 @@ export const followJam = ({
     link?.askFader?.(ownFader ?? 'any')
   }
 
-  jam?.offer({ first: environment[FIRST_APP] === app })
+  jam?.offer({ first: environment[FIRST_APP] === copyName(app) })
   return () => {
     letGo()
     for (const each of stops) {

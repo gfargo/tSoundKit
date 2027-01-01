@@ -602,6 +602,15 @@ export const KNOWN_KEY_DIFFERENCES: Readonly<
       },
       reason: DRUMS_CLICK,
     },
+    {
+      difference: {
+        kind: 'ownKey',
+        own: 'double',
+        key: '8',
+        action: 'quantize',
+      },
+      reason: 'With no grid to pick, 8 doubles the pattern',
+    },
   ],
   tsampler: [
     ...(

@@ -75,6 +75,7 @@ Each part is its own entry point, so an app loads only what it imports. `ink` an
 | `@gfargo/tsoundkit/harmony`      | Which chord is sounding, the chords in a scale, and which of them go well next                                                                                  |
 | `@gfargo/tsoundkit/fx`           | Effects to play through: reverb, delay, filter, drive, compressor, duck, EQ and bit crush, chains of them saved as JSON, and ready-made looks                   |
 | `@gfargo/tsoundkit/fx-link`      | Send your app's sound to tFx, the shared effects hub: the socket protocol, the sink and a renderer wrapper that sends a copy of every block                     |
+| `@gfargo/tsoundkit/copies`       | Two of one app at once: each takes a number, which names it to the other apps and keeps its files apart                                                         |
 | `@gfargo/tsoundkit/fx-protocol`  | The protocol alone, as `fx-link` also exports it: the frames apps and tFx send each other, `HubState` and the other messages, and the shared clock              |
 | `@gfargo/tsoundkit/header`       | Header parts that say only what is unusual: drop order, short forms, sound problems that never drop, and "→ tFx Dub" while linked to tFx                        |
 | `@gfargo/tsoundkit/messages`     | Notices that fade and problems that stay until Esc or until they clear, with "!" so they read the same without colour                                           |
@@ -818,6 +819,20 @@ const leave = followJam({
 - `Looper.closeTake()` is what a loop button does: it closes the take and plays on without overdubbing. `Looper.capture()` is what Capture MIDI does, `pickLoop` what the track buttons do, and `copyLoop` suits holding one ([more](#several-loops-and-capture)).
 - On Windows an app with a setting that names no parts keeps the device it opened, as no other app can open it too.
 - Every linked app needs this version. One without it is never the active one.
+
+### Two of one app
+
+Call `claimCopy` as your app starts to play, before it reads its saved work, joins the others or opens its sound. It takes the lowest number no other copy holds, and lets go of it when the process ends, even after a crash:
+
+```ts
+import { claimCopy, copyFile, copyTitle } from '@gfargo/tsoundkit/copies'
+
+await claimCopy('tpiano')
+copyTitle('tPiano') // 'tPiano', or 'tPiano 2' for the second
+copyFile('tpiano', loopPath('tpiano')) // …/loop.json, or …/loop-2.json
+```
+
+Sync, the jam link and `FxSend` use the number by themselves, so go on passing them `tpiano`: the others see the second as `tpiano-2`. Don't call it for a command that only prints or exports. `TSOUNDKIT_COPY=2` asks for a number, for a launcher that starts several at once; if that one is held, the app takes the lowest free one.
 
 ### A controller's screen and pads
 

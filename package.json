@@ -16,6 +16,7 @@
     "./cli": "./dist/cli.js",
     "./click": "./dist/click.js",
     "./confirm": "./dist/confirm.js",
+    "./copies": "./dist/copies.js",
     "./drums": "./dist/drums/index.js",
     "./dsp": "./dist/dsp.js",
     "./export-file": "./dist/export-file.js",

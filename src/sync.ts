@@ -3,6 +3,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { copyName } from './copies.js'
 import type { HeaderPart } from './header.js'
 import {
   Jam,
@@ -12,6 +13,13 @@ import {
 } from './jam-link.js'
 import { playKey, type PlayKey } from './scales.js'
 import type { MessageBoard } from './messages.js'
+import {
+  addressState,
+  fileAt,
+  privateFolder,
+  sameFile,
+  type FileIdentity,
+} from './socket-file.js'
 import { cellWidth } from './text.js'
 
 /**
@@ -118,18 +126,6 @@ export const isGrid = (value: unknown): value is SyncGrid => {
   )
 }
 
-const privateFolder = (folder: string | undefined): string | undefined => {
-  if (folder === undefined || !path.isAbsolute(folder)) {
-    return undefined
-  }
-
-  try {
-    return fs.statSync(folder).isDirectory() ? folder : undefined
-  } catch {
-    return undefined
-  }
-}
-
 /**
 Where the apps meet: a socket in the user's own runtime folder
 (`XDG_RUNTIME_DIR`) when there is one, else in the temp folder named for the
@@ -149,51 +145,6 @@ export const syncAddress = (
     ? path.join(os.tmpdir(), `tsoundkit-sync-${user.uid}.sock`)
     : path.join(folder, 'tsoundkit-sync.sock')
 }
-
-/**
-What is at a socket address on macOS and Linux: nothing, a socket this user
-owns, or something else (a file, or another user's socket) that the link
-must not talk to or remove.
-*/
-const addressState = (address: string): 'none' | 'ours' | 'foreign' => {
-  if (process.platform === 'win32') {
-    return 'ours'
-  }
-
-  let stats: fs.Stats
-  try {
-    stats = fs.lstatSync(address)
-  } catch {
-    return 'none'
-  }
-
-  const uid = process.getuid?.()
-  return stats.isSocket() && (uid === undefined || stats.uid === uid)
-    ? 'ours'
-    : 'foreign'
-}
-
-/**
-Which file is at a path, to tell one socket file from another put in its
-place. The change time tells a new file apart from an old one whose inode
-number it was given again.
-*/
-type FileIdentity = { dev: bigint; ino: bigint; ctime: bigint }
-
-const fileAt = (address: string): FileIdentity | undefined => {
-  try {
-    const stats = fs.lstatSync(address, { bigint: true })
-    return { dev: stats.dev, ino: stats.ino, ctime: stats.ctimeNs }
-  } catch {
-    return undefined
-  }
-}
-
-const sameFile = (
-  a: FileIdentity | undefined,
-  b: FileIdentity | undefined
-): boolean =>
-  a !== undefined && a.dev === b?.dev && a.ino === b.ino && a.ctime === b.ctime
 
 type Message =
   | { t: 'hello'; app: string; version: number }
@@ -341,7 +292,7 @@ export class SyncLink {
       grid: SyncGrid
     }
   ) {
-    this.app = options.app
+    this.app = copyName(options.app)
     this.clock = options.clock
     this.address = options.address
     this.grid = options.grid
@@ -1105,7 +1056,7 @@ const withoutSelf = (
   self: string | undefined
 ): string[] => {
   const rest = [...apps]
-  const index = self === undefined ? -1 : rest.indexOf(self)
+  const index = self === undefined ? -1 : rest.indexOf(copyName(self))
   if (index !== -1) {
     rest.splice(index, 1)
   }
@@ -1615,7 +1566,7 @@ export class SyncFollower {
     this.options.realign?.(change, this.inTime)
     if (reason === 'tempo') {
       // A change this app made comes back from the leader: say nothing.
-      if (moved && app !== undefined && app !== self && this.inTime) {
+      if (moved && app !== undefined && app !== copyName(self) && this.inTime) {
         say?.(syncMessages.tempo(app, grid.tempo))
       }
     } else if (reason === 'leader' && this.link.role === 'leader') {

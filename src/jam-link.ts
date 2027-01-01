@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readCopyName } from './copies.js'
 import { playKey, type PlayKey } from './scales.js'
 
 /**
@@ -160,7 +161,7 @@ isn't the player's.
 const SAME_PRESS_MS = 50
 
 const rank = (order: readonly string[], app: string): number => {
-  const index = order.indexOf(app)
+  const index = order.indexOf(readCopyName(app).app)
   return index === -1 ? order.length : index
 }
 
@@ -206,7 +207,8 @@ const readWish = (value: unknown): FaderWish | undefined => {
 }
 
 /**
-Two of one app go by their ids, so that every look at them gives one order.
+Two of one app go by their numbers, then their ids, so that every look at them
+gives one order.
 */
 const byRank = (
   order: readonly string[],
@@ -214,7 +216,12 @@ const byRank = (
   b: JamPlayer
 ): number => {
   const apart = rank(order, a.app) - rank(order, b.app)
-  return apart === 0 ? (a.id < b.id ? -1 : 1) : apart
+  if (apart !== 0) {
+    return apart
+  }
+
+  const copies = readCopyName(a.app).number - readCopyName(b.app).number
+  return copies === 0 ? (a.id < b.id ? -1 : 1) : copies
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   sharedClock,
   type HubState,
 } from './fx-protocol.js'
+import { copyName, copyNumber } from './copies.js'
 import { FxSink } from './fx-sink.js'
 import { LevelFilter, outputLevel, type OutputLevel } from './output-level.js'
 import type { Renderer } from './stream.js'
@@ -24,7 +25,8 @@ export type FxSendOptions = {
   */
   app: string
   /**
-  Its name in the jam when there are two of one app.
+  The name tFx shows it by. Default the app's, or `tband-2` for the second of
+  two (`claimCopy`).
   */
   name?: string
   /**
@@ -101,7 +103,9 @@ export class FxSend implements Renderer {
       options.sink ??
       new FxSink({
         app: options.app,
-        name: options.name,
+        name:
+          options.name ??
+          (copyNumber(options.app) > 1 ? copyName(options.app) : undefined),
         sampleRate: FX_RATE,
         address: options.address,
         retryMs: options.retryMs,
