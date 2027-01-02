@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomicAsync, writeFileNewAsync } from './autosave.js'
 import { encodeWav, Pcm16Encoder } from './wav.js'
+import { fileReason } from './text.js'
 
 /**
 The longest WAV export, in seconds: 20 minutes. The whole file is held in
@@ -102,8 +103,8 @@ rejected with:
   does"
 - too long (`wavLengthProblem`'s wording): "Too long for a WAV file: 25
   minutes, and the most is 20; nothing was saved"
-- any other error, with `file`: "Couldn't write loop.wav: ENOSPC: no space
-  left on device; nothing was saved"
+- any other error, with `file`: "Couldn't write loop.wav: the disk is full;
+  nothing was saved"
 */
 export const nothingSavedText = (
   reason: unknown,
@@ -130,7 +131,7 @@ export const nothingSavedText = (
       : `${path.basename(named)} is there already${end}`
   }
 
-  const message = error.message.trim().replace(/\.$/v, '')
+  const message = fileReason(error)
   if (message.startsWith('Too long for a WAV file')) {
     return `${message}${end}`
   }

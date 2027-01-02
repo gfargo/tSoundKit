@@ -19,6 +19,7 @@ import {
   type Looper,
   type Quantize,
 } from './looper.js'
+import { fileReason } from './text.js'
 
 /**
 The loop kept between sessions: saved in the config folder as you go and
@@ -451,7 +452,7 @@ export const readLoop = <Sound = never>(
     }
 
     return {
-      problem: `Couldn't read the last loop (${file}): ${(error as Error).message}`,
+      problem: `Couldn't read the last loop (${file}): ${fileReason(error)}`,
       short: "Couldn't read the last loop",
       broken: true,
     }

@@ -12,6 +12,7 @@ import {
   Pcm16Encoder,
   readWavInfo,
 } from './wav.js'
+import { fileReason } from './text.js'
 
 /**
 A stretch of audio in frames: from `start` up to, not including, `end`.
@@ -1364,7 +1365,7 @@ export const loadSliceSet = (
         ...(loop !== undefined && { loop }),
       })
     } catch (error) {
-      problems.push(`${slice.file}: ${(error as Error).message}`)
+      problems.push(`${slice.file}: ${fileReason(error)}`)
     }
   }
 

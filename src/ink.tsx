@@ -26,7 +26,7 @@ import {
 } from './messages.js'
 import { barWait, type BarWait } from './sync.js'
 import { noColor } from './terminal.js'
-import { cellWidth, padCells } from './text.js'
+import { cellWidth, padCells, withoutFolders } from './text.js'
 import { color as themeColor, ink, PALETTES, type ThemeToken } from './theme.js'
 
 export type { HubState } from './fx-protocol.js'
@@ -1060,9 +1060,25 @@ export type MessageLineProps = {
   readonly message: ShownMessage | undefined
   /**
   The room it has. A message longer than that uses its short wording, if
-  it has one, and is then cut at the end.
+  it has one, then leaves out the folders of its paths, and is then cut at
+  the end.
   */
   readonly width: number
+}
+
+/**
+A message's wording for `width` cells: as it is when it fits, else its
+short wording, else with its paths cut to the file's name, so that what is
+wrong with the file still shows.
+*/
+const fitMessage = (message: ShownMessage, width: number): string => {
+  const full = messageText(message)
+  if (cellWidth(full) <= width) {
+    return full
+  }
+
+  const text = message.short === undefined ? full : messageText(message, true)
+  return cellWidth(text) <= width ? text : withoutFolders(text)
 }
 
 /**
@@ -1074,11 +1090,7 @@ export function MessageLine({ message, width }: MessageLineProps) {
     return <InkText> </InkText>
   }
 
-  const full = messageText(message)
-  const text =
-    cellWidth(full) > width && message.short !== undefined
-      ? messageText(message, true)
-      : full
+  const text = fitMessage(message, width)
   return message.kind === 'problem' ? (
     <Text bold color={themeColor('error')} wrap="truncate-end">
       {text}
