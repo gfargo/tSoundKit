@@ -165,7 +165,13 @@ const streamFailed = (error: Error & { code?: unknown }) => {
     throw error
   }
 
-  lost = true
+  if (!lost) {
+    lost = true
+    // The hangup itself may come only once the app has saved and stopped
+    // listening, and would then end the process with another status.
+    process.on('SIGHUP', () => undefined)
+  }
+
   for (const listener of onLost) {
     listener()
   }
