@@ -642,7 +642,7 @@ News that can wait its turn takes `{ wait: true }`: while another notice shows, 
 
 ### Text that fits
 
-`@gfargo/tsoundkit/text` measures and cuts by terminal cells, not characters, so CJK names and emoji line up: `cellWidth(text)`, `padCells(text, width, 'left' | 'right' | 'center')`, `truncateCells(text, width, { position: 'end' | 'start' | 'middle' })`, and `fitCells(text, width)` for a fixed column. `homeShort(path)` writes the home folder as `~`, and `shortPath(path, width)` fits a path by cutting its middle, keeping the start and the file's name: "~/Music/tDr…/kick-2.wav".
+`@gfargo/tsoundkit/text` measures and cuts by terminal cells, not characters, so CJK names and emoji line up: `cellWidth(text)`, `padCells(text, width, 'left' | 'right' | 'center')`, `truncateCells(text, width, { position: 'end' | 'start' | 'middle' })`, and `fitCells(text, width)` for a fixed column. `homeShort(path)` writes the home folder as `~`, and `shortPath(path, width)` fits a path by cutting its middle, keeping the start and the file's name: "~/Music/tDr…/kick-2.wav". `withoutFolders(message)` cuts each full path in a message to its last part, as `MessageLine` does when one doesn't fit. `fileReason(error)` says why a file couldn't be read or written in plain words, such as "the disk is full", to end a message that names the file.
 
 ### Themes
 

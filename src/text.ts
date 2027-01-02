@@ -130,3 +130,44 @@ export const shortPath = (
 
   return truncateCells(short, width, { position: 'middle' })
 }
+
+/**
+A message with each full path in it cut down to its last part, so
+"/Users/ada/.config/tpiano/settings.json isn't valid JSON" reads
+"settings.json isn't valid JSON". For a line too narrow for the whole path,
+where cutting the end would lose what the message says.
+*/
+export const withoutFolders = (text: string): string =>
+  text.replaceAll(
+    /(?<![\w.\/:~])~?\/(?:(?:[^\s\/]+|[^\s",.\/:;][^",.\/:;]*)\/)+(?=[^\s\/])/gv,
+    ''
+  )
+
+const FILE_REASONS: ReadonlyMap<string, string> = new Map([
+  ['ENOENT', 'no such file or folder'],
+  ['ENOTDIR', 'part of its path is a file, not a folder'],
+  ['EISDIR', "it's a folder"],
+  ['EACCES', 'no permission'],
+  ['EPERM', 'no permission'],
+  ['EROFS', "the disk can't be written to"],
+  ['ENOSPC', 'the disk is full'],
+  ['EDQUOT', 'the disk is full'],
+  ['EMFILE', 'too many files are open'],
+  ['ENAMETOOLONG', 'the name is too long'],
+])
+
+/**
+Why a file couldn't be read or written, in plain words, to end a message
+that already names the file: "Couldn't write loop.wav: the disk is full",
+not "ENOSPC: no space left on device, write". An error that isn't the file
+system's gives its own message, without a full stop at the end.
+*/
+export const fileReason = (error: unknown): string => {
+  const { code, message } = (
+    error instanceof Error ? error : new Error(String(error))
+  ) as NodeJS.ErrnoException
+  return (
+    (code === undefined ? undefined : FILE_REASONS.get(code)) ??
+    message.trim().replace(/\.$/v, '')
+  )
+}

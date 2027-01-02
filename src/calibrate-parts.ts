@@ -7,6 +7,7 @@ import type { LatencyCheckClock, LatencyMeasurement } from './calibrate.js'
 import { clickSounds } from './click.js'
 import { updateSettings } from './settings.js'
 import type { Renderer } from './stream.js'
+import { fileReason } from './text.js'
 
 /**
 The clock a check runs on (see `LatencyCheckClock`), with a way to stop the
@@ -211,7 +212,7 @@ export const saveLatency = (
           note: `The file had a mistake in it, so the old one is kept as ${backup}`,
         }
   } catch (error) {
-    return { problem: (error as Error).message }
+    return { problem: fileReason(error) }
   }
 }
 

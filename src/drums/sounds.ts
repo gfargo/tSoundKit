@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadOneShot, resample, resampledLength, resampleInto } from '../wav.js'
+import { fileReason } from '../text.js'
 import { KITS, type Kit } from './kits.js'
 import { PADS, type PadId } from './pads.js'
 import { SYNTH_RATE, synthesize } from './synth.js'
@@ -137,7 +138,7 @@ export const loadSampleDirectory = (
       .readdirSync(directory)
       .filter((file) => file.toLowerCase().endsWith('.wav'))
   } catch (error) {
-    problems.push(`Can't read ${directory}: ${(error as Error).message}`)
+    problems.push(`Can't read ${directory}: ${fileReason(error)}`)
   }
 
   const byName = new Map(
@@ -155,7 +156,7 @@ export const loadSampleDirectory = (
       sounds[pad.id] = loadSample(path.join(directory, file))
       found.push(pad.id)
     } catch (error) {
-      problems.push(`${file}: ${(error as Error).message}`)
+      problems.push(`${file}: ${fileReason(error)}`)
     }
   }
 

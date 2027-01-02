@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { fileStamp } from './midi.js'
+import { fileReason } from './text.js'
 
 /**
 Save as you go: write a file a moment after the work changes, and once more
@@ -798,7 +799,7 @@ export const loadSavedFile = <T>(
       value: fresh(),
       isNew: true,
       keep: true,
-      problem: `Couldn't open the ${what}; ${app} started fresh and won't save over the file. ${file}: ${reasonText((error as Error).message)}.`,
+      problem: `Couldn't open the ${what}; ${app} started fresh and won't save over the file. ${file}: ${fileReason(error)}.`,
       short: `Couldn't open the ${what}; ${app} won't save over the file`,
     }
   }
@@ -841,7 +842,7 @@ export const loadSavedFile = <T>(
       value: fresh(),
       isNew: true,
       keep: true,
-      problem: `Couldn't read the ${what} or keep the file aside, so ${app} started fresh and won't save over it. ${file}: ${reasonText(reason)}; copying it aside: ${reasonText((error as Error).message)}.`,
+      problem: `Couldn't read the ${what} or keep the file aside, so ${app} started fresh and won't save over it. ${file}: ${reasonText(reason)}; copying it aside: ${fileReason(error)}.`,
       short: `Couldn't read the ${what}; ${app} won't save over the file`,
     }
   }

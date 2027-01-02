@@ -41,6 +41,17 @@ test('HeaderLine shows the parts that fit, each whole', (t) => {
   narrow.unmount()
 })
 
+test('MessageLine leaves out the folders when a path makes it too long', (t) => {
+  const text = "/Users/ada/.config/tpiano/settings.json isn't valid JSON"
+  const line = (width: number) =>
+    render(
+      <MessageLine message={{ kind: 'problem', text }} width={width} />
+    ).lastFrame()!
+  t.true(line(80).includes(text))
+  t.true(line(40).includes("! settings.json isn't valid JSON"))
+  t.false(line(40).includes('Users'))
+})
+
 test('MessageLine marks problems, and uses the short wording when narrow', (t) => {
   const problem = render(
     <MessageLine

@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'ava'
 import {
@@ -7,6 +9,8 @@ import {
   padCells,
   shortPath,
   truncateCells,
+  fileReason,
+  withoutFolders,
 } from '../text.js'
 
 const home = path.join(path.sep, 'home', 'ana')
@@ -64,4 +68,34 @@ test('shortPath keeps the start and the file name, cutting the middle', (t) => {
   const tiny = shortPath(long, 8, { home })
   t.true(cellWidth(tiny) <= 8, tiny)
   t.true(tiny.includes('…'))
+})
+
+test('withoutFolders cuts full paths to their last part, and nothing else', (t) => {
+  for (const [text, short] of [
+    [
+      "/Users/ada/.config/tpiano/settings.json isn't valid JSON",
+      "settings.json isn't valid JSON",
+    ],
+    [
+      '"quantize" in /home/ada/My Music/settings.json must be off, 1/4 or 1/8',
+      '"quantize" in settings.json must be off, 1/4 or 1/8',
+    ],
+    [
+      "Couldn't read ~/Music/kick.wav (/a/b.wav)",
+      "Couldn't read kick.wav (b.wav)",
+    ],
+    ['See https://example.com/a/b, press / or 3/4', undefined],
+    ['loops/a.wav is there already', undefined],
+  ] as const) {
+    t.is(withoutFolders(text), short ?? text)
+  }
+})
+
+test('fileReason puts the file system errors in plain words', (t) => {
+  const missing = t.throws(() => fs.readFileSync('/no/such/file.wav'))
+  t.is(fileReason(missing), 'no such file or folder')
+  const folder = t.throws(() => fs.readFileSync(os.tmpdir()))
+  t.is(fileReason(folder), "it's a folder")
+  t.is(fileReason(new Error('Not a WAV file.')), 'Not a WAV file')
+  t.is(fileReason('odd'), 'odd')
 })
