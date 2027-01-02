@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.49.2](https://github.com/gfargo/tSoundKit/compare/v0.49.1...v0.49.2) (2027-01-02)
+
+
+### 🐞 Bug Fixes
+
+* end with the right status when a closed window is heard of twice ([#242](https://github.com/gfargo/tSoundKit/issues/242)) ([784fa45](https://github.com/gfargo/tSoundKit/commit/784fa4537f92619e48bdf1cf9fd962e190cec8c9))
+* redraw the whole screen when the window changes size ([#240](https://github.com/gfargo/tSoundKit/issues/240)) ([225e487](https://github.com/gfargo/tSoundKit/commit/225e48798ddc9e126a750906e162116c1462ddf3))
+
 ## [0.49.1](https://github.com/gfargo/tSoundKit/compare/v0.49.0...v0.49.1) (2027-01-01)
 
 
