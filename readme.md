@@ -2328,7 +2328,7 @@ Leave out `keepsGoing` when nothing is playing. A size of 0, which Ink gives whe
 
 ## Starting the screen
 
-`@gfargo/tsoundkit/start` draws an app the way every app draws: `APP_RENDER_OPTIONS` puts it on the alternate screen, reads keys with the kitty keyboard protocol where the terminal has it, rewrites only the lines that changed, and leaves Ctrl+C to the app (`exitOnCtrlC: false`), which quits on its `quit` key and saves on the way out. `startApp` switches the terminal to raw mode first (Ink asks the terminal about key releases as it starts, and raw mode keeps the answer off the screen), renders, and then runs `runUntilExit` (below).
+`@gfargo/tsoundkit/start` draws an app the way every app draws: `APP_RENDER_OPTIONS` puts it on the alternate screen, reads keys with the kitty keyboard protocol where the terminal has it, rewrites only the lines that changed, and leaves Ctrl+C to the app (`exitOnCtrlC: false`), which quits on its `quit` key and saves on the way out. When the window changes size, the screen is cleared and the whole frame is drawn again from the top. `startApp` switches the terminal to raw mode first (Ink asks the terminal about key releases as it starts, and raw mode keeps the answer off the screen), renders, and then runs `runUntilExit` (below).
 
 ```tsx
 import { startApp } from '@gfargo/tsoundkit/start'

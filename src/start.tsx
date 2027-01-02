@@ -46,8 +46,16 @@ export const rawModeEarly = (stdin: RawModeInput = process.stdin): void => {
 }
 
 const ALTERNATE_SCREEN = '\u{1B}[?1049h'
+const MAIN_SCREEN = '\u{1B}[?1049l'
 const TOP_LEFT = '\u{1B}[H'
+const ERASE_SCREEN = '\u{1B}[2J'
+const WRAP_OFF = '\u{1B}[?7l'
+const WRAP_ON = '\u{1B}[?7h'
 const fromTheTop = new WeakSet<NodeJS.WritableStream>()
+/**
+The terminals showing an app's screen now, and not the shell's.
+*/
+const onAlternateScreen = new WeakSet<NodeJS.WritableStream>()
 
 /**
 Starts each frame on the alternate screen at its top. The terminal leaves the
@@ -66,13 +74,71 @@ const drawFromTheTop = (stdout: NodeJS.WritableStream): void => {
     chunk: unknown,
     ...rest: unknown[]
   ) => boolean
-  stdout.write = (chunk: unknown, ...rest: unknown[]): boolean =>
-    write(
-      typeof chunk === 'string'
-        ? chunk.replace(ALTERNATE_SCREEN, () => ALTERNATE_SCREEN + TOP_LEFT)
-        : chunk,
+  stdout.write = (chunk: unknown, ...rest: unknown[]): boolean => {
+    if (typeof chunk !== 'string') {
+      return write(chunk, ...rest)
+    }
+
+    const entered = chunk.lastIndexOf(ALTERNATE_SCREEN)
+    const left = chunk.lastIndexOf(MAIN_SCREEN)
+    if (entered > left) {
+      onAlternateScreen.add(stdout)
+    } else if (left > entered) {
+      onAlternateScreen.delete(stdout)
+    }
+
+    return write(
+      chunk.replace(ALTERNATE_SCREEN, () => ALTERNATE_SCREEN + TOP_LEFT),
       ...rest
     )
+  }
+}
+
+/**
+Draws the whole frame again, from the top, when the window changes size. Ink
+moves from one frame to the next by counting lines up from the cursor, and
+on a resize it first draws the layout made for the old size, before the app
+has laid itself out for the new one. In a narrower window those lines wrapped
+and moved everything down, and what they left behind stayed. So the screen
+is cleared first, and lines are cut at the edge, not wrapped, for that frame.
+*/
+const redrawOnResize = (
+  stdout: NodeJS.WritableStream,
+  draw: () => Instance
+): Instance => {
+  const before = () => {
+    // The shell's screen isn't the app's to erase.
+    if (!onAlternateScreen.has(stdout)) {
+      return
+    }
+
+    app.clear()
+    stdout.write(TOP_LEFT + ERASE_SCREEN + WRAP_OFF)
+  }
+
+  const after = () => {
+    if (onAlternateScreen.has(stdout)) {
+      stdout.write(WRAP_ON)
+    }
+  }
+
+  // Ink listens for a resize from `render` on, and draws in its listener.
+  stdout.on('resize', before)
+  const app = draw()
+  stdout.on('resize', after)
+  const stopAtExit = async () => {
+    try {
+      await app.waitUntilExit()
+    } catch {
+      // Whoever waits for the app reports it.
+    }
+
+    stdout.off('resize', before)
+    stdout.off('resize', after)
+  }
+
+  void stopAtExit()
+  return app
 }
 
 /**
@@ -92,7 +158,9 @@ export const renderApp = (
   rawModeEarly(stdin as RawModeInput)
   terminalFocus.attach(stdin, stdout)
   drawFromTheTop(stdout)
-  return render(element, { ...APP_RENDER_OPTIONS, ...options })
+  return redrawOnResize(stdout, () =>
+    render(element, { ...APP_RENDER_OPTIONS, ...options })
+  )
 }
 
 export type StartAppOptions = RenderOptions & {
