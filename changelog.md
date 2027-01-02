@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.3](https://github.com/gfargo/tSoundKit/compare/v0.49.2...v0.49.3) (2027-01-02)
+
+
+### 🐞 Bug Fixes
+
+* say what is wrong with a file in plain words, and in narrow windows ([#243](https://github.com/gfargo/tSoundKit/issues/243)) ([8420ae1](https://github.com/gfargo/tSoundKit/commit/8420ae109ca57b5e3e806d8010a14eef940576c1))
+
 ## [0.49.2](https://github.com/gfargo/tSoundKit/compare/v0.49.1...v0.49.2) (2027-01-02)
 
 
