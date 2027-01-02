@@ -94,7 +94,7 @@ function App() {
   }, [exit])
   return (
     <Box height={stay === undefined ? 1 : process.stdout.rows}>
-      <Text>a plain app {frame}</Text>
+      <Text>{frame > 1 ? `running ${frame}` : 'a plain app'}</Text>
     </Box>
   )
 }

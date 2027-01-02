@@ -179,7 +179,8 @@ const terminalWords = inTerminal([process.execPath, '--version'])
         path.join(folder, 'mark'),
         'stay',
       ],
-      'a plain app'
+      // Not at its first frame: it listens for the close just after that.
+      'running'
     )!
     const { code } = await run(words, 30_000, 'python3', {
       ...process.env,
